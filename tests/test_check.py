@@ -184,6 +184,15 @@ esac
         self.assertEqual(len(self.calls("run ")), 2)
         self.assertEqual(self.calls("pull"), [])
 
+    def test_a_failed_run_is_not_remembered(self):
+        docker = self.root / "bin" / "docker"
+        works = docker.read_text()
+        docker.write_text(works.replace("echo node=18.0.0", "exit 125"))
+        worker = self.worker()
+        self.assertEqual(worker.tools()["tools"], {})
+        docker.write_text(works)
+        self.assertEqual(worker.tools()["tools"], {"node": "18.0.0"})
+
     def test_an_image_that_is_not_here_is_not_fetched(self):
         self.image.unlink()
         reply = self.worker().tools()

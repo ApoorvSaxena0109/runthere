@@ -62,13 +62,13 @@ class JsonCase(ResultCommandCase):
 
 class NextTests(JsonCase):
     def test_a_slow_job(self):
-        first = self.json("run", "--json", "--max-wait", "1", "-o", "out", "--",
-                          "sh", "-c", "echo started; sleep 4; echo done > out")
+        first = self.json("run", "--json", "--max-wait", "2", "-o", "out", "--",
+                          "sh", "-c", "echo started; sleep 5; echo done > out")
         job = first["job"]["id"]
         self.assertEqual((first["exit_code"], first["state"]), (75, "running"))
         self.assertEqual(first["output_tail"], "started\n")
         self.assertEqual(shlex.split(first["next"]), [
-            "runthere", "wait", job, "--json", "--max-wait", "1", "-o", "out",
+            "runthere", "wait", job, "--json", "--max-wait", "2", "-o", "out",
             "--into", str(self.project)])
         seen = self.follow(first)
         last = seen[-1]

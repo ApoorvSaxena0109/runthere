@@ -202,9 +202,9 @@ class JobManager:
         ]
         found, complete = system.run_tools(command, dict(os.environ), str(self.root),
                                            system.TOOLS_SECONDS)
-        if complete:
+        if complete and found:  # nothing at all may mean docker failed: ask again
             self.image_tools = (image, found)
-        else:  # stopping the docker command does not stop its container
+        elif not complete:  # stopping the docker command does not stop its container
             subprocess.run([self.docker, "rm", "-f", name], capture_output=True)
         return {"tools": found, "complete": complete}
 
