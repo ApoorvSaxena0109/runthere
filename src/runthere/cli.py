@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime
 import fcntl
 import getpass
 import json
 import os
 import shlex
-import shutil
 import signal
 import socket
 import sys
@@ -20,7 +20,7 @@ from pathlib import Path
 from . import DEFAULT_PORT, RunthereError, __version__, archive, security, system
 from .auth import WorkerAuth
 from .client import Unreachable, Worker, pair
-from .jobs import FINISHED
+from .jobs import FINISHED, SECRET_NAME, find_docker
 from .store import home, private_dir, read_json, server_dir, write_json
 
 EXIT_RUNTHERE_ERROR = 125
@@ -114,7 +114,7 @@ def cmd_serve(args) -> int:
     except BlockingIOError:
         raise RunthereError("`runthere serve` is already running on this machine") from None
 
-    if args.docker and not shutil.which("docker"):
+    if args.docker and not find_docker():
         raise RunthereError("--docker was given but the docker command is not installed")
     if args.docker_gpus and not args.docker:
         raise RunthereError("--docker-gpus only makes sense together with --docker")
@@ -144,16 +144,24 @@ def cmd_serve(args) -> int:
     say("\n  Or create a token here and paste it there:  runthere new-token")
     say("\nWaiting for jobs. Press Ctrl+C to stop.")
 
+    # One ignored from outside (nohup, a background shell) stays ignored.
+    stops = [signal.SIGTERM] + [s for s in (signal.SIGINT, signal.SIGHUP)
+                                if signal.getsignal(s) != signal.SIG_IGN]
+
     def stop(signum, frame):
+        # A second signal must not cut the clean-up short and leave jobs running. A handler
+        # that does nothing, not SIG_IGN, which a job starting just now would inherit.
+        for each in stops:
+            signal.signal(each, lambda *_: None)
         raise KeyboardInterrupt
 
-    signal.signal(signal.SIGTERM, stop)
-    if signal.getsignal(signal.SIGHUP) != signal.SIG_IGN:
-        signal.signal(signal.SIGHUP, stop)
+    for each in stops:
+        signal.signal(each, stop)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        say("\nStopping; running jobs are being cancelled.")
+        with contextlib.suppress(OSError):  # the terminal may be gone
+            say("\nStopping; running jobs are being cancelled.")
     finally:
         server.server_close()
     return 0
@@ -198,6 +206,8 @@ def cmd_revoke(args) -> int:
     auth = WorkerAuth(server_dir())
     if bool(args.token_id) == args.all:
         raise RunthereError("give one token ID, or --all")
+    if args.all:
+        auth.close_pairing()  # first, or a waiting code could issue a token just afterwards
     targets = list(auth.list_tokens()) if args.all else [args.token_id]
     for token_id in targets:
         if not auth.revoke(token_id):
@@ -218,7 +228,14 @@ def cmd_tunnel(args) -> int:
 
 # --- commands on the client ------------------------------------------------
 
+def warn_visible(advice: str) -> None:
+    say("runthere: note: command-line arguments are visible to other users of this machine. "
+        + advice)
+
+
 def cmd_pair(args) -> int:
+    if args.code:
+        warn_visible("Leave out --code to be asked for it instead.")
     ip = args.ip or ask("IP address of the machine to use: ")
     code = args.code or ask("Pairing code shown on that machine: ")
     if not ip or not code:
@@ -237,6 +254,8 @@ def cmd_pair(args) -> int:
 
 def cmd_login(args) -> int:
     token = args.token
+    if token:
+        warn_visible("Run `runthere login` alone to be asked for the token instead.")
     if not token:
         if sys.stdin.isatty():
             token = getpass.getpass("Paste the token: ")
@@ -405,6 +424,8 @@ def parse_env(items: list[str]) -> dict:
             if key not in os.environ:
                 raise RunthereError(f"--env {key}: that variable is not set here")
             value = os.environ[key]
+        elif SECRET_NAME.search(key):
+            warn_visible(f"If {key} is secret, set it in your shell and use `--env {key}`.")
         env[key] = value
     return env
 
@@ -596,10 +617,12 @@ def build_parser() -> argparse.ArgumentParser:
     sub = command("pair", cmd_pair, "connect to a worker with its IP and pairing code")
     sub.add_argument("--ip")
     sub.add_argument("--port", type=int, default=DEFAULT_PORT)
-    sub.add_argument("--code")
+    sub.add_argument("--code", help="pairing code; visible to other users of this machine, "
+                                    "so leave it out to be asked")
     sub.add_argument("--name", help="what to call this worker (default: its hostname)")
     sub = command("login", cmd_login, "save a token obtained elsewhere")
-    sub.add_argument("token", nargs="?")
+    sub.add_argument("token", nargs="?", help="visible to other users of this machine as an "
+                                             "argument, so leave it out to be asked")
     sub.add_argument("--name")
     remote("token", cmd_token, "print a saved token")
     command("hosts", cmd_hosts, "list saved workers")
@@ -617,7 +640,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument("-o", "--output", action="append", default=[], metavar="PATH",
                      help="file or folder to download afterwards; repeatable")
     sub.add_argument("--env", action="append", default=[], metavar="KEY[=VALUE]",
-                     help="set a variable for the job; repeatable")
+                     help="set a variable for the job; repeatable. KEY=VALUE is visible to "
+                          "other users of this machine, so use KEY alone for secrets")
     sub.add_argument("--timeout", type=int, help="stop the job after this many seconds")
     sub.add_argument("-d", "--detach", action="store_true", help="submit, print the job ID and return")
     sub.add_argument("--no-queue", action="store_true", help="fail instead of queueing if busy")

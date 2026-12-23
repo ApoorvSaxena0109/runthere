@@ -22,7 +22,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from . import RunthereError, __version__, archive, blobs, manifest, security, system
 from .auth import WorkerAuth
-from .jobs import FINISHED, Busy, JobManager
+from .jobs import FINISHED, Busy, JobManager, env_file_problem
 from .store import write_json
 
 LOG_CHUNK = 64 * 1024
@@ -271,7 +271,9 @@ class Handler(BaseHTTPRequestHandler):
             if job["state"] not in FINISHED:
                 raise ApiError(409, "cancel the job before removing it")
             with self.server.blobs.lock(token_id):  # not while its files are being written
-                jobs.remove(job["id"])
+                if not jobs.remove(job["id"]):
+                    raise ApiError(500, "some files of this job could not be deleted on the "
+                                        "worker; delete them there, then remove it again")
             return self._json({"removed": job["id"]})
         raise ApiError(404, "not found")
 
@@ -331,6 +333,9 @@ class Handler(BaseHTTPRequestHandler):
         if sum(max(size, blobs.MIN_CHARGE) for size in contents.values()) > store.quota:
             raise ApiError(413, "the project has more files than the worker can store. "
                                 f"Exclude data with a {manifest.IGNORE_FILE} file.")
+        problem = jobs.docker_image and env_file_problem(env)
+        if problem:
+            raise ApiError(400, problem)
         if spec["dry_run"]:
             return self._json({"missing": store.missing(token_id, files)})
 

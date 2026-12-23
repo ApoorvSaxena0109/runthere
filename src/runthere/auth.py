@@ -6,6 +6,7 @@ running server without restarting it.
 
 from __future__ import annotations
 
+import contextlib
 import hmac
 import secrets
 import time
@@ -62,6 +63,12 @@ class WorkerAuth:
             "expires": expires,
             "proof": security.pairing_proof("server", pairing["code"], fingerprint, nonce),
         }
+
+    def close_pairing(self) -> None:
+        """Cancel the pairing code that is waiting to be used, if any."""
+        with locked(self.lock_path):
+            with contextlib.suppress(FileNotFoundError):
+                self.pairing_path.unlink()
 
     def issue(self, label: str, token_days: float = 30) -> tuple[str, str, float | None]:
         """Create a token directly. Only for the owner, on the worker itself."""

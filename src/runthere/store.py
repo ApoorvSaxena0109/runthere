@@ -38,6 +38,8 @@ def write_json(path: Path, data) -> None:
     try:
         with os.fdopen(fd, "w") as handle:
             json.dump(data, handle, indent=2)
+            handle.flush()
+            os.fsync(handle.fileno())  # or a crash can leave an empty file in its place
         os.replace(temporary, path)
     except BaseException:
         os.unlink(temporary)

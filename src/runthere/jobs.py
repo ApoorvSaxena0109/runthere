@@ -5,26 +5,77 @@ from __future__ import annotations
 import contextlib
 import os
 import queue
+import re
 import secrets
 import shutil
 import signal
+import stat
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
 
+from . import RunthereError, processes
 from .store import private_dir, read_json, write_json
 
 FINISHED = frozenset({"succeeded", "failed", "cancelled", "timeout", "lost"})
 
 # Jobs get a working environment, not the worker owner's API keys and secrets.
 ENV_NAMES = {"PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "TMPDIR", "TZ",
-             "LD_LIBRARY_PATH", "VIRTUAL_ENV", "HF_HOME"}
-ENV_PREFIXES = ("LC_", "CUDA_", "NVIDIA_", "CONDA_", "XDG_")
+             "LD_LIBRARY_PATH", "VIRTUAL_ENV", "HF_HOME",
+             "NVIDIA_VISIBLE_DEVICES", "NVIDIA_DRIVER_CAPABILITIES"}
+ENV_PREFIXES = ("LC_", "CUDA_", "CONDA_", "XDG_")
+SECRET_NAME = re.compile("KEY|TOKEN|SECRET|PASSW|CREDENTIAL|COOKIE", re.IGNORECASE)
+ENV_FILE = "docker.env"  # in the job folder, only while its container runs
+MAX_ENV_LINE = 65535  # bytes; `docker run --env-file` refuses longer lines
+SHUTDOWN_SECONDS = 20  # to stop every job: docker's grace period, then ours
 
 
 class Busy(Exception):
     pass
+
+
+def find_docker() -> str | None:
+    """The docker command, never one found relative to the current folder."""
+    entries = os.environ.get("PATH", os.defpath).split(os.pathsep)
+    safe = os.pathsep.join(entry for entry in entries if os.path.isabs(entry))
+    return shutil.which("docker", path=safe) if safe else None
+
+
+def _unlock(top: Path) -> None:
+    """Give the owner back the folders a job made read-only. Links are not followed:
+    chmod would change whatever they point to."""
+    pending = [str(top)]
+    while pending:
+        folder = pending.pop()
+        with contextlib.suppress(OSError):
+            mode = os.lstat(folder).st_mode
+            if not stat.S_ISDIR(mode):
+                continue
+            os.chmod(folder, stat.S_IMODE(mode) | stat.S_IRWXU)
+            with os.scandir(folder) as entries:
+                pending += [entry.path for entry in entries if entry.is_dir(follow_symlinks=False)]
+
+
+def _delete(path: Path) -> bool:
+    """Delete a file or folder a job wrote; False if something is left."""
+    _unlock(path)
+    if path.is_dir() and not path.is_symlink():
+        with contextlib.suppress(RecursionError):
+            shutil.rmtree(path, ignore_errors=True)
+    else:
+        with contextlib.suppress(OSError):
+            path.unlink()
+    return not os.path.lexists(path)
+
+
+def _readable(job, job_id: str) -> bool:
+    """Whether a job record read from disk is one we can work with."""
+    keys = ("id", "token_id", "command", "state", "created", "started", "finished",
+            "exit_code", "timeout")
+    return (isinstance(job, dict) and all(key in job for key in keys) and job["id"] == job_id
+            and isinstance(job["state"], str) and isinstance(job["created"], (int, float)))
 
 
 class JobManager:
@@ -36,6 +87,7 @@ class JobManager:
         self.slots = slots
         self.docker_image = docker_image
         self.docker_gpus = docker_gpus
+        self.docker = find_docker()
         self.is_active = is_active
         self.exists = exists
         self.lock = threading.RLock()
@@ -50,25 +102,47 @@ class JobManager:
     def _load(self) -> dict:
         jobs = {}
         for path in self.root.glob("*/job.json"):
-            job = read_json(path, None)
-            if job:
-                if job["state"] not in FINISHED:
-                    if job["state"] == "running" and shutil.which("docker"):
-                        # A container can outlive a crashed server.
-                        subprocess.run(["docker", "rm", "-f", f"runthere-{job['id']}"],
-                                       capture_output=True)
-                    job.update(state="lost", finished=time.time())
-                    write_json(path, job)
-                jobs[job["id"]] = job
+            job_id = path.parent.name
+            try:
+                job = read_json(path, None)
+            except (OSError, ValueError, RecursionError):
+                job = None
+            if not _readable(job, job_id):
+                self._stop_leftovers(job_id, {"state": "running"})
+                print(f"runthere: skipping a damaged job record: {path}", file=sys.stderr)
+                continue
+            if job["state"] not in FINISHED:
+                self._stop_leftovers(job_id, job)
+                job.update(state="lost", finished=time.time())
+                with contextlib.suppress(OSError):
+                    self._save(job)
+            jobs[job_id] = job
         return jobs
+
+    def _stop_leftovers(self, job_id: str, job: dict) -> None:
+        """Stop what a worker that crashed or was killed left running."""
+        pid = job.get("pid")
+        # The number may belong to another process by now.
+        same = type(pid) is int and pid > 1 and job.get("born") is not None
+        session = pid if same and processes.started(pid) == job["born"] else None
+        processes.kill_job(job_id, session)
+        if job["state"] == "running" and self.docker:
+            subprocess.run([self.docker, "rm", "-f", f"runthere-{job_id}"], capture_output=True)
+        with contextlib.suppress(OSError):
+            (self.directory(job_id) / ENV_FILE).unlink()
 
     def directory(self, job_id: str) -> Path:
         return self.root / job_id
 
+    def _save(self, job: dict) -> None:
+        # --env values are often secrets, and only the queued job in memory needs them.
+        record = {key: value for key, value in job.items() if key != "env"}
+        write_json(self.directory(job["id"]) / "job.json", record)
+
     def _update(self, job: dict, **changes) -> None:
         with self.lock:
             job.update(changes)
-            write_json(self.directory(job["id"]) / "job.json", job)
+            self._save(job)
 
     def active_count(self) -> int:
         with self.lock:
@@ -90,7 +164,8 @@ class JobManager:
         wanted = (command, env, timeout, digest)
         for job in self.unfinished(token_id):
             if (job["id"] not in self.cancel_requested
-                    and (job["command"], job["env"], job["timeout"], job.get("digest")) == wanted):
+                    and (job["command"], job.get("env"), job["timeout"],
+                         job.get("digest")) == wanted):
                 return job
         return None
 
@@ -141,10 +216,17 @@ class JobManager:
             if job["state"] != "running":
                 self._update(job, state="cancelled", finished=time.time())
 
-    def remove(self, job_id: str) -> None:
+    def remove(self, job_id: str) -> bool:
+        """Delete a job and its files. False, keeping the record, if some would not go."""
+        directory = self.directory(job_id)
+        _unlock(directory)
+        # The record goes last: while anything is left the job stays known, to be retried.
+        if not _delete(directory / "work"):
+            return False
         with self.lock:
             self.jobs.pop(job_id, None)
-        shutil.rmtree(self.directory(job_id), ignore_errors=True)
+        shutil.rmtree(directory, ignore_errors=True)
+        return True
 
     def purge(self, older_than_days: float) -> None:
         cutoff = time.time() - older_than_days * 86400
@@ -153,11 +235,19 @@ class JobManager:
         for job in jobs:
             if job["state"] in FINISHED and (job["finished"] or job["created"]) < cutoff:
                 self.remove(job["id"])
+        # Revoked and expired tokens cannot come back, so neither can use of their cache.
+        for cache in list(self.cache_root.iterdir()):
+            with self.lock:
+                busy = any(job["token_id"] == cache.name and job["state"] not in FINISHED
+                           for job in self.jobs.values())
+            if not busy and not self.is_active(cache.name):
+                _delete(cache)
 
     def shutdown(self) -> None:
         self.closing = True
+        deadline = time.monotonic() + SHUTDOWN_SECONDS
         for thread in self.threads:
-            thread.join(timeout=10)
+            thread.join(timeout=max(0, deadline - time.monotonic()))
 
     def _work(self) -> None:
         while not self.closing:
@@ -173,7 +263,7 @@ class JobManager:
     def _process(self, job_id: str) -> None:
         with self.lock:
             job = self.jobs.get(job_id)
-            if not job or job["state"] != "queued":
+            if self.closing or not job or job["state"] != "queued":
                 return
             if not self.is_active(job["token_id"]):
                 self._update(job, state="cancelled", finished=time.time())
@@ -193,44 +283,56 @@ class JobManager:
             job.update(state="failed", exit_code=127, finished=time.time())
 
     def _command(self, job: dict) -> tuple[list[str], dict]:
-        work = self.directory(job["id"]) / "work"
+        directory = self.directory(job["id"])
         cache = private_dir(self.cache_root / job["token_id"])
         environment = {
             key: value for key, value in os.environ.items()
-            if key in ENV_NAMES or key.startswith(ENV_PREFIXES)
+            if key in ENV_NAMES
+            or (key.startswith(ENV_PREFIXES) and not SECRET_NAME.search(key))
         }
-        job_env = {"PYTHONUNBUFFERED": "1", "RUNTHERE_JOB_ID": job["id"], **job["env"]}
+        # The job's name comes last: it is how its processes are found again.
+        job_env = {"PYTHONUNBUFFERED": "1", **job["env"], "RUNTHERE_JOB_ID": job["id"]}
 
         if not self.docker_image:
             environment.update({"RUNTHERE_CACHE": str(cache), **job_env})
             return job["command"], environment
 
+        if not self.docker:
+            raise RunthereError("the docker command is not installed")
+        # A file, not -e options: every user of this machine can read a command line.
+        _write_env_file(directory / ENV_FILE,
+                        {"HOME": "/tmp", "RUNTHERE_CACHE": "/cache", **job_env})
         argv = [
-            "docker", "run", "--rm", "--init", "--name", f"runthere-{job['id']}",
+            self.docker, "run", "--rm", "--init", "--name", f"runthere-{job['id']}",
             "--user", f"{os.getuid()}:{os.getgid()}",
             "--security-opt", "no-new-privileges", "--cap-drop", "ALL",
-            "-v", f"{work}:/work", "-w", "/work", "-v", f"{cache}:/cache",
-            "-e", "HOME=/tmp", "-e", "RUNTHERE_CACHE=/cache",
+            "-v", f"{directory / 'work'}:/work", "-w", "/work", "-v", f"{cache}:/cache",
+            "--env-file", str(directory / ENV_FILE),
         ]
         if self.docker_gpus:
             argv += ["--gpus", "all"]
-        for key, value in job_env.items():
-            argv += ["-e", f"{key}={value}"]
         return argv + [self.docker_image, *job["command"]], dict(os.environ)
 
     def _run(self, job: dict) -> None:
-        argv, environment = self._command(job)
         directory = self.directory(job["id"])
-        with open(directory / "output.log", "ab") as log:
-            process = subprocess.Popen(
-                argv, cwd=directory / "work", env=environment, stdin=subprocess.DEVNULL,
-                stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
-            )
-
         try:
-            outcome = self._supervise(job, process)
+            argv, environment = self._command(job)
+            with open(directory / "output.log", "ab") as log:
+                process = subprocess.Popen(
+                    # The docker command must not start in the folder of uploaded files.
+                    argv, cwd=directory if self.docker_image else directory / "work",
+                    env=environment, stdin=subprocess.DEVNULL, stdout=log,
+                    stderr=subprocess.STDOUT, start_new_session=True,
+                )
+            try:
+                with contextlib.suppress(OSError):  # for finding it again after a crash
+                    self._update(job, pid=process.pid, born=processes.started(process.pid))
+                outcome = self._supervise(job, process)
+            finally:
+                self._clean_up(job, process)
         finally:
-            self._clean_up(job, process)
+            with contextlib.suppress(FileNotFoundError):
+                (directory / ENV_FILE).unlink()
         code = process.wait()
         state = outcome or ("succeeded" if code == 0 else "failed")
         self._update(job, state=state, exit_code=code, finished=time.time())
@@ -257,23 +359,41 @@ class JobManager:
         return None
 
     def _terminate(self, job: dict, process: subprocess.Popen) -> None:
-        if self.docker_image:
-            subprocess.run(["docker", "stop", "-t", "5", f"runthere-{job['id']}"], capture_output=True)
-        _signal_group(process, signal.SIGTERM)
-        try:
-            process.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            _signal_group(process, signal.SIGKILL)
+        """Ask everything the job started to end; `_clean_up` kills what does not."""
+        if self.docker_image and self.docker:
+            subprocess.run([self.docker, "stop", "-t", "5", f"runthere-{job['id']}"],
+                           capture_output=True)
+        processes.send(processes.of_job(job["id"], process.pid), signal.SIGTERM)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            if process.poll() is not None and not processes.of_job(job["id"], process.pid):
+                return
+            time.sleep(0.1)
 
     def _clean_up(self, job: dict, process: subprocess.Popen) -> None:
         # Stop anything the job left running in the background.
-        _signal_group(process, signal.SIGKILL)
-        if self.docker_image:
-            subprocess.run(["docker", "rm", "-f", f"runthere-{job['id']}"], capture_output=True)
+        processes.kill_job(job["id"], process.pid)
+        if self.docker_image and self.docker:
+            subprocess.run([self.docker, "rm", "-f", f"runthere-{job['id']}"], capture_output=True)
 
 
-def _signal_group(process: subprocess.Popen, signum: int) -> None:
-    try:
-        os.killpg(process.pid, signum)
-    except (ProcessLookupError, PermissionError):
-        pass
+def env_file_problem(settings: dict) -> str | None:
+    """Why these variables cannot be handed to Docker in a file, or None."""
+    for name, value in settings.items():
+        if "\n" in value or "\r" in value:
+            return f"with Docker, the value of {name} cannot contain a line break"
+        if len(f"{name}={value}".encode("utf-8", "surrogatepass")) > MAX_ENV_LINE:
+            return f"with Docker, the value of {name} is too long (the limit is 64 KB)"
+    return None
+
+
+def _write_env_file(path: Path, settings: dict) -> None:
+    """What `docker run --env-file` reads: one KEY=VALUE per line, taken literally."""
+    problem = env_file_problem(settings)
+    if problem:
+        raise RunthereError(problem)
+    text = "".join(f"{name}={value}\n" for name, value in settings.items())
+    with contextlib.suppress(FileNotFoundError):
+        path.unlink()
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as handle:
+        handle.write(text.encode("utf-8", "surrogateescape"))
