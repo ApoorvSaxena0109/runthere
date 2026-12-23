@@ -1,0 +1,106 @@
+# Troubleshooting
+
+Messages from runthere start with `runthere:`. Find yours below. `runthere check` is a good first test: it asks the worker and reports what goes wrong.
+
+## Contents
+
+- [Installing](#installing)
+- [Starting the worker](#starting-the-worker)
+- [Pairing](#pairing)
+- [Connecting](#connecting)
+- [Running jobs](#running-jobs)
+- [Getting results](#getting-results)
+- [Exit codes](#exit-codes)
+- [Reporting a problem](#reporting-a-problem)
+
+## Installing
+
+| Problem | What to do |
+|---|---|
+| `runthere: command not found` | Run `uv tool update-shell` or `pipx ensurepath`, then open a new terminal. |
+| `pip install runthere` finds nothing | It is not on PyPI yet. See [Install](getting-started.md#install). |
+
+## Starting the worker
+
+| Message | What to do |
+|---|---|
+| `` `runthere serve` is already running on this machine `` | Use the one that is running. For a new pairing code, run `runthere code`. |
+| `cannot listen on ...: Address already in use` | Another program has the port. Start with `runthere serve --port 7723`, and pair with `--port 7723`. |
+| `No network address was found` | The machine is not on a network. Connect it and start `serve` again. |
+| `--docker was given but the docker command is not installed` | Install Docker on the worker, or leave out `--docker`. |
+
+## Pairing
+
+| Message | What to do |
+|---|---|
+| `no active pairing code` | A code works once, for 10 minutes. Run `runthere code` on the worker. |
+| `wrong pairing code` | Check the code on the worker's screen and run `runthere pair` again. |
+| `too many wrong attempts` | The code is cancelled after 5. Run `runthere code` on the worker. |
+| `no terminal input` | `pair` asks questions, so run it in your own terminal. An agent should ask you to do this. |
+| `this machine is not paired with another one yet` | Run `runthere serve` on the worker, then the `runthere pair` command it prints on this machine. |
+
+## Connecting
+
+**`cannot reach 192.168.1.42:7722`.** Check in this order:
+
+1. Is `runthere serve` still running on the worker? Is the worker awake?
+2. Does the worker's firewall allow the port? With ufw: `sudo ufw allow 7722/tcp`.
+3. Are both machines on the same network or VPN? Some guest and campus networks block machines from reaching each other. Then use a VPN or the [SSH tunnel](getting-started.md#when-the-client-cannot-reach-the-worker).
+4. Did the worker's address change? Run `runthere serve` there to see it, then on the client set `RUNTHERE_ADDRESS=new-ip:7722`, or pair again.
+5. Does `serve` show several addresses? Try another one.
+
+`RUNTHERE_ADDRESS` applies to the default worker only, and not to commands with `--host`.
+
+| Message | What to do |
+|---|---|
+| `the worker's certificate does not match the token` | Another worker now answers at that address, or someone is intercepting the connection. Nothing was sent. Find out which before you pair again. |
+| `token is invalid, expired or revoked` | Tokens last 30 days by default. Pair again, or create a new token on the worker. |
+| `the token is damaged` or `not a runthere token` | Copy the whole token, starting with `rt_`. |
+| `tunnel` ends at once with an error from ssh about forwarding | The port is taken on the other machine, perhaps by another tunnel. Use another port on both: `serve --bind 127.0.0.1 --port 7723` and `tunnel --port 7723`. |
+
+## Running jobs
+
+| Message | What to do |
+|---|---|
+| `'python' was not found on the worker (try python3)` | Write `python3`. |
+| `'...' was not found on the worker` | The program is not on the worker, or not on the `PATH` that `runthere serve` was started with. Install it there, or activate its environment and restart `serve`. |
+| A Python module is missing | Jobs use the worker's Python. Activate the environment before `runthere serve`. See [Dependencies](getting-started.md#dependencies-and-large-data). |
+| `python3 -m venv` fails about `ensurepip` | On Debian and Ubuntu, run `sudo apt install python3-venv` on the worker. |
+| Under `--docker`, your command is passed to another program | The image has an entrypoint, which applies as with `docker run`. Use another image. |
+| `refusing to upload a whole home or root directory` | `cd` into a project folder first. |
+| `the project is ... MB, over the worker's ... MB limit` | Leave data out with `.runthereignore`, or raise `serve --max-upload-mb`. |
+| `the worker does not have enough free disk space` | Free disk space on the worker, for example with `runthere rm <job-id>`. |
+| `the worker is busy` | You used `--no-queue`. Without it, the job waits its turn. |
+| `you already have 20 unfinished jobs` | Wait for some, or cancel them with `runthere cancel <job-id>`. |
+| `job ... already has this command and these files` | You are watching the job you started before. Add `--new` to start another. |
+| `job ... not found on this worker` | List jobs with `runthere jobs`. With several workers, add `--host NAME`. Finished jobs are deleted after 7 days. |
+| A job shows `lost` | `serve` stopped or the worker restarted while the job ran. Run it again. |
+
+## Getting results
+
+**`NOT written, what is here is different`.** The job changed a file that also differs here. Your file was kept. The line after the message is a command that fetches the job's version into another folder, so you can compare the two. See [the rules](reference.md#getting-results).
+
+| Problem | What to do |
+|---|---|
+| A file the job wrote is not here | Ask for it: `runthere pull <job-id> PATH`, or use `-o PATH` or `--changed` with `run`. `runthere jobs <job-id>` lists what changed. |
+| `not written:` names a dotfile or `CLAUDE.md` | These are written only when named: `runthere pull <job-id> PATH`. |
+| `--changed` downloads nothing and prints totals | The job changed more than 1000 files or 200 MB. Name what you need with `-o`. |
+| `--changed` wrote nothing after a failed job | It writes only when the job succeeds. Name the files you want with `pull`. |
+
+## Exit codes
+
+A job's own exit code is passed through. These come from runthere:
+
+| Code | Meaning |
+|---|---|
+| `75` | `--max-wait` ran out; run `runthere wait <job-id>` to carry on |
+| `124` | The job hit its `--timeout` |
+| `125` | runthere failed (network, token, upload), or a download was incomplete |
+| `127` | The command could not be started on the worker |
+| `130` | Cancelled or interrupted |
+
+After `job ... succeeded`, an exit code of 125 means only that a result was not written. Do not run the job again; read the message and use `pull`.
+
+## Reporting a problem
+
+[Open an issue](https://github.com/ApoorvSaxena0109/runthere/issues) with the command, the message, `runthere --version` and both operating systems. Issues are public: remove tokens (`rt_...`) and pairing codes. Report security problems [privately](../SECURITY.md).

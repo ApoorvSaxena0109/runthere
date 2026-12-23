@@ -1,12 +1,24 @@
 # Command reference
 
-Every command accepts `--help`. `runthere --version` prints the version.
+Every command accepts `--help`. `runthere --version` prints the version, and `runthere` alone shows where to start.
+
+New to runthere? Read [Getting started](getting-started.md) first.
+
+## Contents
+
+- [Worker commands](#worker-commands)
+- [Client commands](#client-commands)
+- [Time limits](#time-limits)
+- [Output for programs](#output-for-programs)
+- [Exit codes](#exit-codes)
+- [Environment variables](#environment-variables)
+- [Files](#files)
 
 ## Worker commands
 
 ### `runthere serve`
 
-Share this machine. Runs until Ctrl+C, SIGTERM or a closed terminal, then cancels running jobs. If it is killed outright, jobs keep running until `serve` is started again, which stops them (see [SECURITY.md](../SECURITY.md)).
+Share this machine. Runs until Ctrl+C, SIGTERM or a closed terminal, then cancels running jobs. If it is killed outright, jobs keep running until `serve` is started again, which stops them (see the [security model](security.md)).
 
 | Option | Default | Meaning |
 |---|---|---|

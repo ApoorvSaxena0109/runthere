@@ -1,0 +1,87 @@
+# Security model
+
+runthere exists to run commands sent from another machine. **Treat a token like an SSH private key.** There has been no outside security audit.
+
+## Contents
+
+- [Who is trusted](#who-is-trusted)
+- [How access is protected](#how-access-is-protected)
+- [What is not protected](#what-is-not-protected)
+- [What is stored where](#what-is-stored-where)
+- [Limits on connections and requests](#limits-on-connections-and-requests)
+- [Recommendations](#recommendations)
+- [If a token leaks](#if-a-token-leaks)
+
+## Who is trusted
+
+- **A token holder** may run any command on the worker. Without `--docker`, that is everything the worker's user can do.
+- **The network** is not trusted. Traffic is encrypted and the worker's certificate is pinned.
+- **The worker**, seen from the client, is only partly trusted. It runs your code and you take its results, but it should not be able to write wherever it likes on the client.
+- **A job's files**, seen from the worker, are not trusted.
+
+## How access is protected
+
+| Risk | Protection |
+|---|---|
+| Eavesdropping | All traffic uses TLS 1.2 or newer. |
+| Impersonating the worker | The token carries the SHA-256 fingerprint of the worker's certificate. The client checks it before sending anything. |
+| Interception during pairing | The code is never sent. Each side proves it knows the code with a slow hash bound to the worker's certificate, so a relayed proof fails. |
+| Guessing the code | 8 characters from a 32-character alphabet, single use, 10-minute lifetime, cancelled after 5 wrong attempts. |
+| Stolen worker files | Only hashes of tokens are stored on the worker. |
+| Lost token | Tokens expire after 30 days by default. `runthere revoke` takes effect at once: new requests are refused and the token's jobs are cancelled. `revoke --all` also cancels a pairing code that has not been used. |
+| Hostile uploads and downloads | Links, special files, absolute paths and `..` are rejected in both directions. Contents are checked against their SHA-256, request sizes are limited, and one token cannot read or detect another's files. |
+| A job that plants links or pipes to get at the worker's files | The worker opens a job's files one folder at a time without following links, and serves regular files only. |
+| A job or worker that tries to overwrite your files | The client checks every path and content the worker sends. It writes only inside the destination, leaves a file that differs locally unless it is what you uploaded for the job, what runthere last wrote there, or a file the job created that you named, in the folder you sent the job from, and have not touched since (on a machine with no record of the upload it has to take the worker's word for what the job started from), never writes into `.git`, `.hg` or `.svn`, and writes dotfiles, agent instruction files and key files only when you name them. Deletions are never applied. |
+| Leaking the owner's secrets to jobs | Jobs start with a short allowlist of environment variables, without names that look like keys, tokens or passwords. Without `--docker` this prevents accidents only: a job can still read your files and the environment of `runthere serve`. |
+| Secrets passed with `--env` | They are kept in memory, not in the job record. With `--docker` they reach the container through a file only you can read, deleted when the job ends, not through the command line. |
+
+## What is not protected
+
+- **Without `--docker`, there is no sandbox.** A job can read, change and delete anything your user can, including runthere's own files, and it can create new tokens. Only give tokens to yourself or people you would let log in as you.
+- **There are no limits on what a job uses.** Processor time, memory, disk space and the size of its log are not capped. `--timeout` is set by the client, not by the worker.
+- **Downloaded results are untrusted code.** A job can change any file it was given, and `--changed` brings such changes back: a build script or source file you run next runs on your machine. Read the changes first if you do not trust the job.
+- **A dishonest worker can change your uploaded files.** It can claim a job modified a file that you have not touched, and `-o` or `--changed` would then replace it.
+- **Docker mode is containment, not a guarantee.** Containers share the host kernel and keep network access.
+- **Anyone who can run `docker` on the worker is effectively root there.** Jobs never get the Docker socket, but the worker's user holds that power.
+- **Stopping a job's processes has limits without Docker.** When a job ends, is cancelled, times out, has its token revoked or `serve` stops, runthere kills everything in the job's session, including other process groups. On Linux it also finds processes that left the session but kept the job's environment. A process that detaches and clears its environment survives, and on macOS so does any process that starts its own session.
+- **A killed or crashed `serve` cannot stop anything.** Its jobs keep running until `serve` is started again, which stops them. On macOS it finds them only while the job's first process is still running.
+- **Command-line arguments are visible to other users of a machine.** This covers a pairing code given with `--code`, a token given to `login` and `--env KEY=VALUE`. Leave the code or token out to be asked for it (or pipe it in), and use `--env KEY` for secrets. A job's own command and arguments are visible on the worker.
+- **A job's output is stored and shown as it is.** A job that prints a secret leaves it in the log until the job is removed, and terminal escape sequences in a job's output reach your terminal. Docker also shows a running container's environment to anyone who can use `docker`.
+- **Anyone who can reach the port can disturb the worker.** They can use up the 5 pairing attempts, forcing you to create a new code, or hold connections open so that real requests are refused for a while.
+
+## What is stored where
+
+runthere keeps its files in `~/.runthere`, or in `RUNTHERE_HOME`. The folder is readable by its owner only.
+
+| Machine | What is there |
+|---|---|
+| Worker | The certificate and its private key, hashes of tokens, uploaded project files, job folders and logs, and each token's cache folder |
+| Client | Saved workers with their **tokens in plain text**, and for each job its worker, project folder and uploaded file hashes |
+
+Finished jobs are deleted after 7 days (`serve --keep-days`), and uploaded files that have not been used for that long are dropped. `serve` removes these when it starts and then hourly. At the same time it removes the cache of a revoked or expired token once no job of it is unfinished, and the uploaded files of a revoked token.
+
+A token is a single string that holds the worker's address and port, its certificate fingerprint and a secret.
+
+## Limits on connections and requests
+
+| Limit | Value |
+|---|---|
+| Connections at once | 64 |
+| Time for a connection to show a valid token or finish pairing | 30 seconds |
+| Uploads and result downloads at once, per token | 8 |
+| Unfinished jobs, per token | 20 |
+| Size of one project | 4096 MB (`serve --max-upload-mb`) |
+| Uploaded files kept, per token | Twice the project limit |
+
+## Recommendations
+
+- Keep the port on a trusted network, a VPN or an SSH tunnel. Do not forward it from your router to the internet.
+- Use `runthere serve --bind 127.0.0.1` when only the tunnel needs access. With a tunnel, the other users of that server can also reach the forwarded port; they still need a token or a pairing code.
+- Use `--docker` if anyone else, including an autonomous agent, holds a token.
+- Give each agent its own short-lived token: `runthere new-token --name agent --token-days 7`.
+- Stop `runthere serve` when you are not using it.
+
+## If a token leaks
+
+1. On the worker, run `runthere revoke --all`.
+2. If jobs ran that you do not recognise and the worker did not use `--docker`, treat the worker as compromised: check `runthere tokens` again, your scheduled tasks, shell start-up files and SSH `authorized_keys`.
