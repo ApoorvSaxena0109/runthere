@@ -1,0 +1,17 @@
+% title: On the machine that will do the work
+$ runthere serve
+runthere 0.1.0 is sharing this machine (desktop)
+  address      192.168.1.42   port 7722
+  isolation    none: jobs run as you
+  fingerprint  0acdcf88232af730...
+
+    Pairing code:  JUGG-TBNL
+
+    Works once, for 10 minutes. Get another with `runthere code`.
+
+  On the other machine (install runthere there first):  runthere pair --ip 192.168.1.42
+  If it cannot connect at all, allow TCP port 7722 through this machine's firewall.
+
+  Or create a token here and paste it there:  runthere new-token
+
+Waiting for jobs. Press Ctrl+C to stop.

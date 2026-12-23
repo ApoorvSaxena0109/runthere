@@ -1,0 +1,15 @@
+% title: On the machine where you work
+$ runthere pair --ip 192.168.1.42
+Pairing code shown on that machine: JUGG-TBNL
+
+Paired. Token 5da588dc expires: 2027-01-23 03:04.
+Saved worker 'desktop'.
+
+Your token (keep it secret; it can run commands on that machine):
+
+rt_eyJoIjog...
+
+Next, try it from an empty folder:
+    mkdir -p ~/runthere-test && cd ~/runthere-test && runthere run -- uname -n
+Compare the two machines:  runthere check
+So that coding agents here know about it:  runthere agent install
