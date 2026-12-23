@@ -26,6 +26,7 @@ Messages from runthere start with `runthere:`. Find yours below. `runthere check
 |---|---|
 | `` `runthere serve` is already running on this machine `` | Use the one that is running. For a new pairing code, run `runthere code`. |
 | `cannot listen on ...: Address already in use` | Another program has the port. Start with `runthere serve --port 7723`, and pair with `--port 7723`. |
+| `` `runthere serve` is for the worker, and the worker needs Linux or macOS `` | Windows can only be the client. Run the worker inside WSL2. See [Windows](getting-started.md#windows). |
 | `No network address was found` | The machine is not on a network. Connect it and start `serve` again. |
 | `--docker was given but the docker command is not installed` | Install Docker on the worker, or leave out `--docker`. |
 
@@ -74,6 +75,7 @@ Messages from runthere start with `runthere:`. Find yours below. `runthere check
 | `you already have 20 unfinished jobs` | Wait for some, or cancel them with `runthere cancel <job-id>`. |
 | `job ... already has this command and these files` | You are watching the job you started before. Add `--new` to start another. |
 | `job ... not found on this worker` | List jobs with `runthere jobs`. With several workers, add `--host NAME`. Finished jobs are deleted after 7 days. |
+| `has Windows line endings` | Save the script with LF line endings. See [Windows](getting-started.md#windows). |
 | A job shows `lost` | `serve` stopped or the worker restarted while the job ran. Run it again. |
 
 ## Getting results
@@ -85,6 +87,7 @@ Messages from runthere start with `runthere:`. Find yours below. `runthere check
 | A file the job wrote is not here | Ask for it: `runthere pull <job-id> PATH`, or use `-o PATH` or `--changed` with `run`. `runthere jobs <job-id>` lists what changed. |
 | `not written:` names a dotfile or `CLAUDE.md` | These are written only when named: `runthere pull <job-id> PATH`. |
 | `--changed` downloads nothing and prints totals | The job changed more than 1000 files or 200 MB. Name what you need with `-o`. |
+| `not written, this computer cannot hold them` | On Windows, the job made names that Windows cannot hold, or two that differ only in capitals. Have the job write other names, or pack them into an archive and download that. |
 | `--changed` wrote nothing after a failed job | It writes only when the job succeeds. Name the files you want with `pull`. |
 
 ## Exit codes

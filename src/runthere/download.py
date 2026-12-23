@@ -7,7 +7,6 @@ unless it is known to be safe to replace. Deletions are never applied.
 
 from __future__ import annotations
 
-import fcntl
 import fnmatch
 import hashlib
 import http.client
@@ -20,7 +19,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
-from . import OutOfTime, RunthereError, Unreachable, blobs, manifest, upload
+from . import OutOfTime, RunthereError, Unreachable, blobs, manifest, portable, upload
 
 JOB_ID = re.compile(r"[0-9a-f]{12}")
 MAX_CHANGED_FILES = 1000  # what --changed fetches without being asked by name
@@ -47,6 +46,7 @@ class Report:
     unchanged: int = 0  # identical already, or not changed by the job
     conflicts: list = field(default_factory=list)  # (path, why)
     skipped: list = field(default_factory=list)  # (path, why): protected
+    refused: list = field(default_factory=list)  # (path, why): Windows cannot hold the name
     listed: list = field(default_factory=list)  # changed, but the job did not succeed
     deleted: list = field(default_factory=list)  # by the job; never applied
     unmatched: list = field(default_factory=list)  # asked for, and not there
@@ -54,7 +54,7 @@ class Report:
 
     @property
     def complete(self) -> bool:
-        return not (self.conflicts or self.unmatched or self.too_large)
+        return not (self.conflicts or self.refused or self.unmatched or self.too_large)
 
 
 @dataclass
@@ -92,9 +92,13 @@ def check_job_id(job_id) -> str:
 
 def requested(path: str) -> str:
     """A path as it was typed for -o or pull, in the form the manifest uses."""
-    pure = PurePosixPath(path)
+    pure = PurePosixPath(portable.typed_path(path))
     if pure.is_absolute() or ".." in pure.parts or not pure.parts:
         raise RunthereError(f"name a file or folder inside the project, not {path!r}", "usage")
+    problem = portable.name_problem(pure.as_posix())
+    if problem:
+        raise RunthereError(f"cannot download {path!r}: {problem}. Name a path inside the project",
+                            "usage")
     try:
         return manifest.check_path(pure.as_posix())
     except RunthereError as exc:
@@ -199,7 +203,8 @@ def _local(target: Path) -> tuple[str | None, os.stat_result | None]:
         info = os.lstat(target)
         if not stat.S_ISREG(info.st_mode):
             raise _Conflict("a folder, link or special file is there")
-        return manifest.hash_file(str(target))[0], info
+        digest, _, opened, _ = manifest.hash_file(str(target))
+        return digest, opened if os.name == "nt" else info  # it knows the change time
     except FileNotFoundError:
         return None, None
     except NotADirectoryError:
@@ -214,12 +219,14 @@ def _place(wanted: _Wanted, destination: Path) -> str | None:
     parts = tuple(wanted.path.split("/"))
     target = Path(os.path.realpath(literal.parent)) / literal.name
     if not wanted.roots:  # --changed goes neither over nor through a link
-        if any(os.path.islink(destination.joinpath(*parts[:n])) for n in range(1, len(parts) + 1)):
+        if any(portable.is_link(destination.joinpath(*parts[:n])) for n in range(1, len(parts) + 1)):
             raise _Conflict("there is a symbolic link on the way")
-    if os.path.islink(literal):
+    if portable.is_link(literal):
         raise _Conflict("it is a symbolic link here")
     if not target.is_relative_to(destination):
         raise _Conflict("it leads outside the destination")
+    if portable.other_spelling(target):
+        raise _Conflict("that is the short name of another file here")
     wanted.target = target
     resolved = target.relative_to(destination).parts
     if resolved == parts:
@@ -285,6 +292,8 @@ def _gather(worker, job_id: str, roots: list, changed: bool, succeeded: bool,
 def _decide(plans: list, report: Report, submitted: float | None,
             cache: manifest.StatCache, uploaded: dict | None) -> list:
     """The files to fetch: the conflict rule."""
+    destination = Path(portable.extended(str(report.into)))  # Windows: for deep files
+
     def as_sent(plan: _Wanted) -> bool:
         """`before` is the worker's word. What was uploaded is known here."""
         return plan.local == plan.before and (uploaded is None
@@ -298,13 +307,17 @@ def _decide(plans: list, report: Report, submitted: float | None,
         if max(info.st_mtime, info.st_ctime) >= submitted:
             return False
         # Reached through a link here, it may be a file the job had by another name.
-        there = plan.target.relative_to(report.into).as_posix()
-        return uploaded is None or there not in uploaded
+        there = plan.target.relative_to(destination).as_posix()
+        if uploaded is None:
+            return True
+        if portable.WINDOWS:  # `Data.txt` was uploaded and `data.txt` is that same file
+            return portable.name_key(there) not in map(portable.name_key, uploaded)
+        return there not in uploaded
 
     fetch = []
     for plan in plans:
         try:
-            refusal = _place(plan, report.into)
+            refusal = _place(plan, destination)
             if refusal:
                 report.skipped.append((plan.path, refusal))
                 continue
@@ -351,8 +364,7 @@ def _kept(plan: _Wanted) -> int:
 
 def _claim(partial: Path):
     """The partial file, opened without following a link and locked against others."""
-    flags = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
-    fd = os.open(partial, flags, 0o600)
+    fd = portable.open_partial(partial)
     info = os.fstat(fd)
     if not stat.S_ISREG(info.st_mode):
         os.close(fd)
@@ -360,7 +372,7 @@ def _claim(partial: Path):
     handle = os.fdopen(fd, "r+b")
     try:
         try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            portable.lock(handle, blocking=False)
         except BlockingIOError:
             raise _Conflict("another download of it is running") from None
         if os.lstat(partial).st_ino != info.st_ino:  # finished by someone else meanwhile
@@ -465,8 +477,9 @@ def _receive(response, plan: _Wanted, offset: int, deadline: float | None) -> bo
                 raise _Conflict("changed here while it was being fetched")
             # Never set-id: the content is the worker's.
             mode = info.st_mode & 0o777 if info else manifest.permissions(plan.mode)
-            os.chmod(partial, mode)
-            os.replace(partial, plan.target)
+            if os.name != "nt":  # there chmod only sets read-only, which blocks the rename
+                os.chmod(partial, mode)
+            portable.replace(partial, plan.target)
         except OSError as exc:
             partial.unlink(missing_ok=True)
             raise _Conflict(f"cannot write it: {exc.strerror}") from None
@@ -555,7 +568,16 @@ def download(worker, job_id: str, destination: Path, paths=(), changed: bool = F
     plans = _gather(worker, job_id, roots, changed, succeeded, report)
 
     allowed = []
+    spelled: dict[str, str] = {}
     for plan in plans:
+        problem = portable.name_problem(plan.path)  # before the name becomes a path
+        if not problem and portable.WINDOWS:
+            first = spelled.setdefault(portable.name_key(plan.path), plan.path)
+            if first != plan.path:
+                problem = f"to Windows it is the same file as {printable(first)}"
+        if problem:
+            report.refused.append((plan.path, problem))
+            continue
         refusal = _refusal(tuple(plan.path.split("/")), plan.roots)
         if refusal:
             report.skipped.append((plan.path, refusal))

@@ -8,6 +8,7 @@ Two words are used throughout: the **worker** is the machine that does the work,
 
 - [Before you start](#before-you-start)
 - [Install](#install)
+- [Windows](#windows)
 - [Pair the machines](#pair-the-machines)
 - [Connect with a token instead of a code](#connect-with-a-token-instead-of-a-code)
 - [What is sent to the worker](#what-is-sent-to-the-worker)
@@ -25,7 +26,7 @@ Two words are used throughout: the **worker** is the machine that does the work,
 ## Before you start
 
 - Python 3.9 or newer on both machines.
-- Linux or macOS. Windows is not supported; WSL2 has not been tried.
+- The worker needs Linux or macOS. The client can be Linux, macOS or [Windows](#windows).
 - The client must be able to open a TCP connection to the worker, on port 7722 by default. Two machines on the same network or the same VPN (such as Tailscale or WireGuard) usually can. Otherwise see [the SSH tunnel](#when-the-client-cannot-reach-the-worker).
 - Optional, on the worker: Docker for isolation, and `nvidia-smi` for GPU reporting.
 
@@ -66,6 +67,31 @@ pipx install --force git+https://github.com/ApoorvSaxena0109/runthere
 ```
 
 Restart `runthere serve` afterwards. Commands may still change between versions, so install the same code on both machines.
+
+## Windows
+
+Windows can be the client: `pair`, `login`, `check`, `run`, `jobs`, `wait`, `logs`, `pull` and `agent install` run natively, in PowerShell, Command Prompt or Git Bash. It cannot be the worker. To lend a Windows PC's compute, install runthere inside [WSL2](https://learn.microsoft.com/windows/wsl/install) and start the worker there.
+
+With Python 3.9 or newer and [git](https://git-scm.com/download/win) installed, in PowerShell or Command Prompt:
+
+```powershell
+py -m pip install --user pipx
+py -m pipx ensurepath
+py -m pipx install git+https://github.com/ApoorvSaxena0109/runthere
+```
+
+Open a new terminal afterwards so that the `runthere` command is found. Windows PowerShell has no `&&`, so type the commands of the quick start one at a time.
+
+Your command runs on the worker, so write it for Linux or macOS:
+
+- Windows PowerShell 5.1 loses double quotes inside a command, as in `-- sh -c 'echo "$HOME dir"'`. Use PowerShell 7 or Git Bash, or put the command in a `.sh` file and run `-- sh that-file.sh`.
+- Use `/` in paths inside the command: `python3 src/train.py`. In `-o` and `pull`, either slash works.
+- Save shell scripts with LF line endings. With git, add `*.sh text eol=lf` to `.gitattributes`.
+- Windows records no execute permission, so files that start with `#!` are uploaded as executable and other files are not.
+
+A result whose name Windows cannot hold (such as `run:1.log` or `nul`), or that differs from another only in capitals, is not written, and runthere says which. The other files are downloaded.
+
+Without Developer Mode, Windows may not allow links: `agent install` then writes a copy of the skill for Claude Code instead of linking it.
 
 ## Pair the machines
 

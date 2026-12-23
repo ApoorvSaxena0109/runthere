@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import json
 import os
 import tempfile
 from pathlib import Path
+
+from . import portable
 
 
 def home() -> Path:
@@ -27,7 +28,7 @@ def server_dir() -> Path:
 
 def read_json(path: Path, default):
     try:
-        return json.loads(path.read_text())
+        return json.loads(portable.retry(path.read_text))
     except FileNotFoundError:
         return default
 
@@ -40,7 +41,7 @@ def write_json(path: Path, data) -> None:
             json.dump(data, handle, indent=2)
             handle.flush()
             os.fsync(handle.fileno())  # or a crash can leave an empty file in its place
-        os.replace(temporary, path)
+        portable.replace(temporary, path)
     except BaseException:
         os.unlink(temporary)
         raise
@@ -49,5 +50,8 @@ def write_json(path: Path, data) -> None:
 @contextlib.contextmanager
 def locked(path: Path):
     with open(path, "a") as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX)
-        yield
+        portable.lock(handle)
+        try:
+            yield
+        finally:
+            portable.unlock(handle)

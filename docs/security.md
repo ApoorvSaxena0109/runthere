@@ -29,7 +29,7 @@ runthere exists to run commands sent from another machine. **Treat a token like 
 | Guessing the code | 8 characters from a 32-character alphabet, single use, 10-minute lifetime, cancelled after 5 wrong attempts. |
 | Stolen worker files | Only hashes of tokens are stored on the worker. |
 | Lost token | Tokens expire after 30 days by default. `runthere revoke` takes effect at once: new requests are refused and the token's jobs are cancelled. `revoke --all` also cancels a pairing code that has not been used. |
-| Hostile uploads and downloads | Links, special files, absolute paths and `..` are rejected in both directions. Contents are checked against their SHA-256, request sizes are limited, and one token cannot read or detect another's files. |
+| Hostile uploads and downloads | Links (on Windows, junctions too), special files, absolute paths and `..` are rejected in both directions. A Windows client also refuses names that mean something else there, such as backslashes, drive letters, hidden streams and device names. Contents are checked against their SHA-256, request sizes are limited, and one token cannot read or detect another's files. |
 | A job that plants links or pipes to get at the worker's files | The worker opens a job's files one folder at a time without following links, and serves regular files only. |
 | A job or worker that tries to overwrite your files | The client checks every path and content the worker sends. It writes only inside the destination, leaves a file that differs locally unless it is what you uploaded for the job, what runthere last wrote there, or a file the job created that you named, in the folder you sent the job from, and have not touched since (on a machine with no record of the upload it has to take the worker's word for what the job started from), never writes into `.git`, `.hg` or `.svn`, and writes dotfiles, agent instruction files and key files only when you name them. Deletions are never applied. |
 | Leaking the owner's secrets to jobs | Jobs start with a short allowlist of environment variables, without names that look like keys, tokens or passwords. Without `--docker` this prevents accidents only: a job can still read your files and the environment of `runthere serve`. |
@@ -51,7 +51,7 @@ runthere exists to run commands sent from another machine. **Treat a token like 
 
 ## What is stored where
 
-runthere keeps its files in `~/.runthere`, or in `RUNTHERE_HOME`. The folder is readable by its owner only.
+runthere keeps its files in `~/.runthere`, or in `RUNTHERE_HOME`. The folder is readable by its owner only. On a Windows client it is protected by your profile folder's permissions instead: `%USERPROFILE%\.runthere` is readable by you, administrators and the system, and if you point `RUNTHERE_HOME` elsewhere, choose a folder other users cannot read.
 
 | Machine | What is there |
 |---|---|

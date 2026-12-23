@@ -12,7 +12,7 @@ import os
 import tempfile
 from pathlib import Path
 
-from . import RunthereError
+from . import RunthereError, portable
 
 SKILL = Path(__file__).with_name("SKILL.md")
 NAME = "runthere"
@@ -26,7 +26,7 @@ def _write(folder: Path) -> None:
         with os.fdopen(fd, "wb") as handle:
             handle.write(SKILL.read_bytes())
         os.chmod(temporary, 0o644)
-        os.replace(temporary, folder / "SKILL.md")
+        portable.replace(temporary, folder / "SKILL.md")
     finally:
         with contextlib.suppress(FileNotFoundError):
             os.unlink(temporary)
@@ -35,7 +35,7 @@ def _write(folder: Path) -> None:
 def _link(folder: Path, shared: Path) -> str:
     """Make `folder` show the skill in `shared`; how it was done."""
     folder.parent.mkdir(parents=True, exist_ok=True)
-    if folder.is_symlink():
+    if portable.is_link(folder):  # a junction is not a symlink, and is not followed either
         folder.unlink()  # ours by its name, wherever it pointed
     elif folder.is_dir():
         if folder.samefile(shared):  # the two skills folders are one already
@@ -46,8 +46,8 @@ def _link(folder: Path, shared: Path) -> str:
         raise RunthereError(f"{folder} is a file; remove it and try again", "usage")
     try:
         os.symlink(os.path.relpath(os.path.realpath(shared), os.path.realpath(folder.parent)),
-                   folder)
-    except OSError:
+                   folder, target_is_directory=True)
+    except (OSError, ValueError):  # no right to make links (Windows), or another drive
         _write(folder)
         return "copy"
     return "link"

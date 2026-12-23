@@ -18,7 +18,7 @@ Do not report security problems in an issue or a pull request. See [Reporting se
 
 ## Get a working copy
 
-You need git and Python 3.9 or newer, on Linux or macOS. To send a pull request, fork the repository on GitHub and clone your fork instead.
+You need git and Python 3.9 or newer, on Linux or macOS. (On Windows only the client runs, and only its tests in `tests/test_windows.py`.) To send a pull request, fork the repository on GitHub and clone your fork instead.
 
 ```bash
 git clone https://github.com/ApoorvSaxena0109/runthere.git
@@ -107,6 +107,7 @@ When you are done, press Ctrl+C in the first terminal, close both, and remove th
 | `report.py` | The `--json` output and the next command it suggests |
 | `agent.py`, `SKILL.md` | Installing the instructions for AI agents, and the instructions |
 | `store.py` | Files under `RUNTHERE_HOME` |
+| `portable.py` | What differs between Windows and the other systems |
 
 Tests are in `tests/`. User documentation is in `README.md` and `docs/`.
 
@@ -128,16 +129,16 @@ The terminal examples on the front page are recorded from the program itself, wi
 - It solves one problem and is as small as it can be.
 - A bug fix comes with a test that fails without it, and new behaviour comes with tests.
 - The client does not trust the worker, and the worker does not trust a job's files. A change to pairing, tokens, TLS, uploads or downloads needs a test for the hostile case.
-- It works with Python 3.9, on Linux and macOS, and adds no dependency.
+- It works with Python 3.9, on Linux and macOS (the client on Windows too), and adds no dependency.
 - A job's output goes to stdout and runthere's own messages go to stderr. With `--json`, stdout holds exactly one JSON object. Scripts and agents rely on this and on the exit codes.
 - A change that users can see updates `README.md` or `docs/` and adds a line to `CHANGELOG.md`. A test checks that links, anchors and the commands shown in the documents are valid.
 - Any performance number in it is one you measured, and you say how.
 
-Out of scope for now: an MCP server, splitting one job across several workers, and keyboard input to jobs. Discuss these, and Windows support, in an issue before writing code.
+Out of scope for now: an MCP server, splitting one job across several workers, and keyboard input to jobs. Discuss these, and a Windows worker, in an issue before writing code.
 
 ## Pull requests
 
-Create a branch from `main` in your fork and open a pull request against `main`. Say what changes, why, and how you tested it, including the operating system. CI runs the tests on Linux and macOS with each supported Python version, and builds and checks the package. All of it has to pass.
+Create a branch from `main` in your fork and open a pull request against `main`. Say what changes, why, and how you tested it, including the operating system. CI runs the tests on Linux and macOS with each supported Python version, runs the client's tests on Windows, and builds and checks the package. All of it has to pass.
 
 ## Releases
 

@@ -12,7 +12,7 @@ runthere is a command-line tool that runs your commands on another machine you o
 runthere run -o model/ -- python3 train.py
 ```
 
-> **Status:** early software, version 0.1.0; commands may still change. It has been tested on Linux, with the worker and the client on one computer. It has not been tried between two physical machines, on macOS or with a GPU, and it has had no outside security audit.
+> **Status:** early software, version 0.1.0; commands may still change. The tests run on Linux and macOS with the worker and the client on one computer, and on Windows for the client, which has also been run against a worker under WSL2 on the same computer. It has not been tried between two physical machines or with a GPU, and it has had no outside security audit.
 
 ## Contents
 
@@ -27,7 +27,7 @@ runthere run -o model/ -- python3 train.py
 
 ## Install
 
-Install it on **both** machines. You need Python 3.9 or newer, git, and Linux or macOS. Use either [uv](https://docs.astral.sh/uv/):
+Install it on **both** machines. You need Python 3.9 or newer and git. The worker needs Linux or macOS; the client can also be [Windows](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#windows). Use either [uv](https://docs.astral.sh/uv/):
 
 ```bash
 uv tool install git+https://github.com/ApoorvSaxena0109/runthere

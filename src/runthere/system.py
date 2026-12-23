@@ -11,7 +11,10 @@ import signal
 import socket
 import subprocess
 import tempfile
+import time
 from pathlib import Path
+
+from . import portable
 
 TOOLS_SCRIPT = Path(__file__).with_name("tools.sh")
 TOOL_NAMES = ("python3", "venv", "torch", "tensorflow", "jax", "numpy", "node", "gcc", "g++",
@@ -22,8 +25,11 @@ POWER_SUPPLIES = Path("/sys/class/power_supply")
 
 def _output(*command: str) -> str:
     """What a command of the system prints, or nothing if it cannot be run."""
-    if not shutil.which(command[0]):
+    program = portable.find_program(command[0])
+    if not program:
         return ""
+    if os.name == "nt":  # by full path: a bare name is looked for in this folder first
+        command = (program, *command[1:])
     try:
         return subprocess.run(command, capture_output=True, text=True, timeout=5,
                               check=True).stdout
@@ -42,6 +48,22 @@ def gpus() -> list[dict]:
     return found
 
 
+def _windows_memory_gb() -> dict:
+    import ctypes
+
+    class Status(ctypes.Structure):
+        _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [
+            (name, ctypes.c_ulonglong) for name in
+            ("total", "available", "page_total", "page_free", "virtual_total",
+             "virtual_free", "extended")]
+
+    status = Status(length=ctypes.sizeof(Status))
+    if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+        return {"total": None, "available": None}
+    return {"total": round(status.total / 1024**3, 1),
+            "available": round(status.available / 1024**3, 1)}
+
+
 def parse_vm_stat(text: str) -> int | None:
     """Bytes of memory that can be had without swapping, from macOS's `vm_stat`."""
     size = re.search(r"page size of (\d+) bytes", text)
@@ -53,6 +75,8 @@ def parse_vm_stat(text: str) -> int | None:
 
 
 def memory_gb() -> dict:
+    if os.name == "nt":
+        return _windows_memory_gb()
     try:
         with open("/proc/meminfo") as handle:
             values = {line.split(":")[0]: int(line.split()[1]) for line in handle}
@@ -77,8 +101,26 @@ def parse_pmset(text: str) -> dict:
     return {"source": source, "battery_percent": int(percent[1]) if percent else None}
 
 
+def _windows_power() -> dict:
+    import ctypes
+
+    class Status(ctypes.Structure):  # SYSTEM_POWER_STATUS
+        _fields_ = [(name, ctypes.c_ubyte) for name in
+                    ("line", "battery", "percent", "saver")] + [
+                    ("lifetime", ctypes.c_ulong), ("full_lifetime", ctypes.c_ulong)]
+
+    status = Status()
+    if not ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(status)):
+        return {"source": None, "battery_percent": None}
+    present = status.battery != 255 and not status.battery & 128
+    return {"source": {0: "battery", 1: "mains"}.get(status.line),
+            "battery_percent": status.percent if present and status.percent <= 100 else None}
+
+
 def power(supplies: Path = POWER_SUPPLIES) -> dict:
     """Whether this machine runs on mains or battery; None where it does not say."""
+    if supplies == POWER_SUPPLIES and os.name == "nt":
+        return _windows_power()
     if supplies == POWER_SUPPLIES and platform.system() == "Darwin":
         return parse_pmset(_output("pmset", "-g", "batt"))
 
@@ -113,7 +155,7 @@ def describe(folder: Path) -> dict:
         "hostname": socket.gethostname(),
         "os": f"{platform.system()} {platform.machine()}",
         "cpus": os.cpu_count(),
-        "load": round(os.getloadavg()[0], 2),
+        "load": round(os.getloadavg()[0], 2) if hasattr(os, "getloadavg") else None,
         "memory_gb": memory_gb(),
         "disk_free_gb": round(shutil.disk_usage(folder).free / 1024**3, 1),
         "gpus": gpus(),
@@ -152,9 +194,71 @@ def run_tools(command: list[str], env: dict, folder: str, timeout: float) -> tup
         return parse_tools(output.read(64 << 10)), complete
 
 
+# What tools.sh asks, for Windows, which has no shell to run it.
+_VERSION = re.compile(r"[0-9]+\.[0-9]+(?:\.[0-9]+)*")
+_WINDOWS_TOOLS = (("node", "--version"), ("gcc", "--version"), ("g++", "--version"),
+                  ("clang", "--version"), ("make", "--version"), ("cmake", "--version"),
+                  ("cargo", "--version"), ("go", "version"), ("java", "-version"),
+                  ("docker", "--version"), ("nvcc", "--version"))
+_PACKAGES = """
+from importlib.metadata import version
+
+for name in ("torch", "tensorflow", "jax", "numpy"):
+    try:
+        print(name + "=" + version(name), flush=True)
+    except Exception:
+        pass
+"""
+
+
+def _windows_tools(env: dict, folder: str, timeout: float) -> tuple[dict, bool]:
+    deadline = time.monotonic() + timeout
+    found: dict = {}
+
+    def ask(program: str, *arguments: str) -> tuple[int, str]:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise subprocess.TimeoutExpired(program, timeout)
+        with tempfile.TemporaryFile() as output:  # a pipe would outlive a killed program
+            try:
+                code = subprocess.run(
+                    [program, *arguments], cwd=folder, env=env, stdin=subprocess.DEVNULL,
+                    stdout=output, stderr=subprocess.STDOUT, timeout=left,
+                ).returncode
+            except OSError:
+                return 1, ""
+            output.seek(0)
+            return code, output.read(64 << 10).decode("utf-8", "replace")
+
+    def report(name: str, program: str, argument: str) -> bool:
+        version = _VERSION.search(ask(program, argument)[1])
+        if version:
+            found[name] = version[0][:40]
+        return bool(version)
+
+    try:
+        # `python3` may be the stand-in that only points at the Microsoft Store.
+        for name in ("python3", "python"):
+            python = portable.find_program(name, env.get("PATH"))
+            if python and report("python3", python, "--version"):
+                found["venv"] = "no" if ask(python, "-I", "-c", "import ensurepip, venv")[0] else "yes"
+                packages = ask(python, "-I", "-c", _PACKAGES)[1].splitlines()
+                found.update(parse_tools("".join(line.strip() + "\n" for line in packages).encode()))
+                break
+        for name, argument in _WINDOWS_TOOLS:
+            program = portable.find_program(name, env.get("PATH"))
+            if program:
+                report(name, program, argument)
+    except subprocess.TimeoutExpired:
+        return found, False
+    return found, True
+
+
 def tools(env: dict | None = None, timeout: float = TOOLS_SECONDS) -> tuple[dict, bool]:
     """The versions of common tools, as a command started from an empty folder finds them."""
     with tempfile.TemporaryDirectory(prefix="runthere-check-") as empty:
+        if os.name == "nt":
+            return _windows_tools(dict(os.environ if env is None else env), empty, timeout)
         return run_tools(["/bin/sh", "-c", TOOLS_SCRIPT.read_text()],
                          dict(os.environ if env is None else env), empty, timeout)
 

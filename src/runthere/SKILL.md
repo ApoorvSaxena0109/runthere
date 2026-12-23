@@ -39,6 +39,7 @@ The reply is one JSON object. **While `next` is not null, run it, as given.** Th
 ## What the job sees
 
 - A copy of the project folder. `.git`, `node_modules`, virtual environments, tool caches, `.env` files and private keys are not uploaded; put large data in `.runthereignore`.
+- Linux or macOS, even when this machine runs Windows. Write the command for that machine, with `/` in paths.
 - The software installed on that machine. If something is missing, choose another machine or tell the user.
 - `$RUNTHERE_CACHE`, a folder that stays between your jobs: keep datasets and environments there.
 - No keyboard input.
@@ -50,6 +51,8 @@ This builds a virtual environment once for each version of `requirements.txt`, a
 ```bash
 runthere run --json --max-wait 90 -- sh -c 'V="$RUNTHERE_CACHE/venv-$(cksum < requirements.txt | cut -d" " -f1)"; [ -f "$V/.ok" ] || { rm -rf "$V"; { python3 -m venv "$V" >/dev/null 2>&1 || { rm -rf "$V"; python3 -m venv --without-pip --system-site-packages "$V"; }; } && "$V/bin/python" -m pip install -qr requirements.txt && touch "$V/.ok"; } && . "$V/bin/activate" && python3 train.py'
 ```
+
+Windows PowerShell 5.1 (not PowerShell 7 or Git Bash) loses the double quotes inside a command. There, put a command like this one in a `.sh` file in the project and run `-- sh that-file.sh`.
 
 ## Care
 

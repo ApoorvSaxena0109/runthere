@@ -6,7 +6,6 @@ import argparse
 import contextlib
 import datetime
 import errno
-import fcntl
 import getpass
 import json
 import os
@@ -21,7 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import (DEFAULT_PORT, OutOfTime, RunthereError, __version__, agent, check, download,
-               records, report, security, system)
+               portable, records, report, security, system)
 from .auth import WorkerAuth
 from .client import Unreachable, Worker, pair
 from .jobs import FINISHED, SECRET_NAME, find_docker
@@ -33,15 +32,23 @@ EXIT_TIMEOUT = 124
 EXIT_INTERRUPTED = 130
 EXIT_STILL_RUNNING = 75
 LOG_CHUNK = 64 * 1024  # most the worker returns per log request
+EXIT_PIPE_CLOSED = 141  # as a shell reports SIGPIPE
+INTERRUPT_SECONDS = 2.0  # Windows: how long a long poll may hold Ctrl+C up
 SHOWN = 20  # entries of a list of files
 TAIL = 40  # lines of output `wait` shows
 DOWNLOAD_SECONDS = 5  # the least time given to downloading, however late the job ended
 FIRST_JOB = "mkdir -p ~/runthere-test && cd ~/runthere-test && runthere run -- uname -n"
+# One command to a line: Windows PowerShell has no && and no `mkdir -p`.
+FIRST_JOB_WINDOWS = "mkdir runthere-test\n    cd runthere-test\n    runthere run -- uname -n"
 START_HERE = """Start here:
   runthere serve                  on the machine that will do the work
   runthere pair --ip <address>    on the machine you work on, with what serve prints
   runthere run -- <command>       then, from a project folder
 Without a pairing code: `runthere new-token` there, `runthere login` here."""
+
+
+def first_job() -> str:
+    return FIRST_JOB_WINDOWS if portable.WINDOWS else FIRST_JOB
 
 
 def say(message: str = "") -> None:
@@ -223,7 +230,7 @@ def cmd_serve(args) -> int:
     directory = server_dir()
     instance = open(directory / "serve.lock", "a")
     try:
-        fcntl.flock(instance, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        portable.lock(instance, blocking=False)
     except BlockingIOError:
         raise RunthereError("`runthere serve` is already running on this machine. For a new "
                             "pairing code:  runthere code") from None
@@ -380,7 +387,7 @@ def cmd_pair(args) -> int:
     announce(name)
     say("\nYour token (keep it secret; it can run commands on that machine):\n")
     print(token, flush=True)
-    say(f"\nNext, try it from an empty folder:\n    {FIRST_JOB}")
+    say(f"\nNext, try it from an empty folder:\n    {first_job()}")
     say("Compare the two machines:  runthere check")
     say("So that coding agents here know about it:  runthere agent install")
     return 0
@@ -413,7 +420,7 @@ def cmd_agent_install(args) -> int:
 
 
 def cmd_agent_show(args) -> int:
-    args.out.data["skill"] = agent.SKILL.read_text()
+    args.out.data["skill"] = agent.SKILL.read_text(encoding="utf-8")
     if not args.json:
         print(args.out.data["skill"], end="")
     return 0
@@ -518,10 +525,11 @@ def follow(worker: Worker, job_id: str, again: str) -> tuple[str | None, int | N
     offset, failures, state = 0, 0, None
     while True:
         remaining = worker.remaining()
+        pause = None if remaining is None else min(remaining, 20)
+        if portable.WINDOWS:  # Ctrl+C is not seen until a blocked read returns
+            pause = INTERRUPT_SECONDS if pause is None else min(pause, INTERRUPT_SECONDS)
         try:
-            data, offset, state, code = worker.read_log(
-                job_id, offset, None if remaining is None else min(remaining, 20)
-            )
+            data, offset, state, code = worker.read_log(job_id, offset, pause)
             failures = 0
         except OutOfTime:
             return state, None
@@ -614,7 +622,8 @@ def note(out: report.Outcome, found: download.Report | None) -> None:
         return
     out.downloaded = sorted(found.written)
     out.conflicts = [{"path": path, "reason": why} for path, why in found.conflicts]
-    out.skipped = [{"path": path, "reason": why} for path, why in found.skipped]
+    out.skipped = [{"path": path, "reason": why}
+                   for path, why in [*found.skipped, *found.refused]]
     out.unchanged = found.unchanged
     out.data["into"] = str(found.into)
     for key in ("deleted", "listed", "unmatched"):
@@ -627,6 +636,9 @@ def note_problems(out: report.Outcome, found: download.Report) -> None:
     note(out, found)
     if found.conflicts:
         out.fail("conflict", f"{len(found.conflicts)} file(s) differ here and were not written")
+    if found.refused:
+        out.fail("conflict", f"{len(found.refused)} file(s) have names this computer cannot hold "
+                             "and were not written")
     if found.unmatched:
         out.fail("not_found", f"nothing in the job matches {', '.join(found.unmatched[:5])}")
     if found.too_large:
@@ -659,6 +671,9 @@ def tell(report_: download.Report, job_id: str, host: str | None, outputs: list[
         say_list("the job did not succeed, so --changed wrote nothing. It changed:",
                  report_.listed)
         say(f"  Fetch what you want anyway with: {report.pull_command(job_id, host, [])} PATH")
+    if report_.refused:
+        say_list("not written, this computer cannot hold them:",
+                 [f"{path}: {why}" for path, why in report_.refused])
     if report_.too_large:
         say(f"runthere: {report_.too_large}")
     if report_.deleted:
@@ -731,6 +746,25 @@ def parse_env(items: list[str]) -> dict:
     return env
 
 
+def note_windows_habits(directory: Path, command: list[str]) -> None:
+    """Point out what will not work once a Windows project runs on Linux or macOS."""
+    for word in command:
+        try:
+            local = directory / word
+            if not local.is_file():
+                continue
+            with open(local, "rb") as handle:
+                head = handle.read(4096)
+        except (OSError, ValueError):
+            continue
+        if "\\" in word:
+            say(f"runthere: note: the worker does not read \\ as a folder separator; "
+                f"write {portable.typed_path(word)}")
+        if (word.endswith(".sh") or head.startswith(b"#!")) and b"\r\n" in head:
+            say(f"runthere: note: {word} has Windows line endings, which shells on the worker "
+                "cannot run; save it with LF line endings")
+
+
 def cmd_run(args) -> int:
     out = args.out
     out.state = "not_submitted"
@@ -743,12 +777,14 @@ def cmd_run(args) -> int:
         raise RunthereError(f"{directory} is not a directory", "usage")
     if directory in (Path.home().resolve(), Path(directory.anchor)):
         raise RunthereError("refusing to upload a whole home or root directory; cd into a "
-                            f"project, or try it:\n    {FIRST_JOB}", "usage")
+                            f"project, or try it:\n    {first_job()}", "usage")
     outputs = [download.requested(path) for path in args.output]
     for path in outputs:
         if download.is_version_control(path):
             raise RunthereError(f"-o {path}: results are never written into .git, .hg or .svn",
                                 "usage")
+    if portable.WINDOWS:
+        note_windows_habits(directory, command)
 
     out.host = args.host
     env = parse_env(args.env)
@@ -989,7 +1025,7 @@ def cmd_logs(args) -> int:
             return 0
         if args.follow:
             host = ["--host", args.out.host] if args.out.host else []
-            again = shlex.join(["runthere", "logs", args.job_id, *host, "-f"])
+            again = portable.join_command(["runthere", "logs", args.job_id, *host, "-f"])
             try:
                 return follow(worker, args.job_id, again)[1]
             except KeyboardInterrupt:
@@ -1052,6 +1088,19 @@ def cmd_rm(args) -> int:
     args.out.data["removed"] = args.job_id
     say(f"Removed {args.job_id} from the worker.")
     return 0
+
+
+WORKER_COMMANDS = (cmd_serve, cmd_code, cmd_new_token, cmd_tokens, cmd_revoke, cmd_tunnel)
+
+
+def refuse_on_windows(args) -> None:
+    if portable.WINDOWS and args.handler in WORKER_COMMANDS:
+        raise RunthereError(
+            f"`runthere {args.action}` is for the worker, and the worker needs Linux or macOS. "
+            "To share this PC's compute, install runthere inside WSL2 and run it there. "
+            "Windows itself can be the client: pair, login, run, wait, logs, pull.",
+            "usage",
+        )
 
 
 # --- parser -----------------------------------------------------------------
@@ -1295,6 +1344,7 @@ def ran_out(args, exc: OutOfTime) -> int:
 def run_command(args) -> int:
     out = args.out
     try:
+        refuse_on_windows(args)
         return args.handler(args)
     except OutOfTime as exc:
         return ran_out(args, exc)
@@ -1307,9 +1357,9 @@ def run_command(args) -> int:
     except (KeyboardInterrupt, EOFError):
         say()
         return EXIT_INTERRUPTED
-    except BrokenPipeError:
-        raise
     except OSError as exc:
+        if portable.closed_pipe(exc):  # `main` deals with it
+            raise
         # Never exit 1 here: that would look like the job itself failing.
         say(f"runthere: {exc}")
         out.fail("internal", str(exc))
@@ -1324,6 +1374,10 @@ def run_command(args) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     began = time.monotonic()
+    if portable.WINDOWS:  # a name outside the console's code page must not crash us
+        for stream in (sys.stdout, sys.stderr):
+            if hasattr(stream, "reconfigure"):
+                stream.reconfigure(errors="replace")
     argv = expand_short_form(sys.argv[1:] if argv is None else list(argv))
     if not argv:
         build_parser().print_help(sys.stderr)
@@ -1341,6 +1395,9 @@ def main(argv: list[str] | None = None) -> int:
                 code, report.next_command(args, args.out, code))))
         sys.stdout.flush()  # surface a closed pipe here, not during interpreter exit
         return code
-    except BrokenPipeError:  # for example `runthere logs ID | head`
+    except OSError as exc:
+        if not portable.closed_pipe(exc):
+            raise
+        # For example `runthere logs ID | head`.
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
-        return 128 + signal.SIGPIPE
+        return EXIT_PIPE_CLOSED

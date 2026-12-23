@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import re
-import shlex
 from pathlib import Path
 
+from . import portable
 from .download import JOB_ID
 
 LIST_CAP = 50  # entries of a list; `<name>_total` has the full count
@@ -107,7 +107,7 @@ def _results(outputs: list, changed: bool, into: str | None) -> list:
     if changed:
         words.append("--changed")
     if (outputs or changed) and into:
-        words += ["--into", into]
+        words += ["--into", portable.typed_path(into)]
     return words
 
 
@@ -122,7 +122,7 @@ def wait_command(job_id: str, host: str | None, outputs: list, into: str | None,
         words += ["--host", host]
     if max_wait is not None:
         words += ["--max-wait", f"{max_wait:g}"]
-    return shlex.join(words + _results(outputs, changed, into))
+    return portable.join_command(words + _results(outputs, changed, into))
 
 
 def pull_command(job_id: str, host: str | None, paths: list, changed: bool = False,
@@ -133,8 +133,8 @@ def pull_command(job_id: str, host: str | None, paths: list, changed: bool = Fal
     if changed:
         words.append("--changed")
     if into:
-        words += ["--into", into]
-    return shlex.join(words)
+        words += ["--into", portable.typed_path(into)]
+    return portable.join_command(words)
 
 
 def _common(args, host: str | None) -> list:
@@ -145,7 +145,7 @@ def _run_command(args, host: str | None) -> str:
     """The same `run` again: it continues the upload, or attaches to the job."""
     words = ["runthere", "run", *_common(args, host)]
     wait = MAX_WAIT if args.max_wait is None else args.max_wait
-    words += ["--max-wait", f"{wait:g}", "--dir", str(Path(args.dir).resolve())]
+    words += ["--max-wait", f"{wait:g}", "--dir", portable.typed_path(str(Path(args.dir).resolve()))]
     for item in args.env:
         words += ["--env", item]
     if args.timeout is not None:
@@ -156,7 +156,7 @@ def _run_command(args, host: str | None) -> str:
         words.append("--detach")
     words += _results(args.output, args.changed, None)
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
-    return shlex.join(words + ["--", *command])
+    return portable.join_command(words + ["--", *command])
 
 
 def next_command(args, out: Outcome, exit_code: int) -> str | None:
@@ -170,7 +170,7 @@ def next_command(args, out: Outcome, exit_code: int) -> str | None:
     host = out.host or getattr(args, "host", None)
 
     def simple(*words: str, tail: tuple = ()) -> str:
-        return shlex.join(["runthere", *words, *_common(args, host), *tail])
+        return portable.join_command(["runthere", *words, *_common(args, host), *tail])
 
     if kind in ("unreachable", "auth", "certificate"):
         return simple("check")

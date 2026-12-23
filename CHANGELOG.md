@@ -17,6 +17,7 @@ First release.
 - **For programs and AI agents.** `--json` prints one object with the outcome and the next command to run; exit codes are fixed; `runthere agent install` and `agent show` provide instructions for coding agents.
 - `runthere tunnel` for a client that cannot reach the worker directly, over SSH.
 - Optional Docker isolation with `serve --docker`, and `--docker-gpus`.
+- A native Windows client. The worker can run on the same PC under WSL2.
 
 ### Security
 
@@ -27,7 +28,7 @@ First release.
 ### Known limitations
 
 - Without `--docker`, a job can do anything the worker's user can, and nothing limits what a job uses. See [the security model](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/security.md).
-- Linux and macOS only. Windows is not supported.
+- The worker needs Linux or macOS. Windows can only be the client.
 - Not yet tried between two physical machines, on macOS or on GPU hardware.
 - There is no background service: `runthere serve` stops when its terminal closes.
 - There has been no outside security audit.

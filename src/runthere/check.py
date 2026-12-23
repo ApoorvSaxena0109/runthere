@@ -113,7 +113,8 @@ def overview(workers: list, directory: Path) -> dict:
 # --- for a person ----------------------------------------------------------
 
 def _cpu(facts: dict) -> str:
-    return f"{facts['cpus']} CPUs, load {facts['load']}"
+    load = "" if facts["load"] is None else f", load {facts['load']}"  # Windows has none
+    return f"{facts['cpus']} CPUs{load}"
 
 
 def _memory(facts: dict) -> str:

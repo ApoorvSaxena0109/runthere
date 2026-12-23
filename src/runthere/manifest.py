@@ -12,7 +12,7 @@ import time
 import unicodedata
 from pathlib import Path
 
-from . import OutOfTime, RunthereError
+from . import OutOfTime, RunthereError, portable
 from .store import home, private_dir, write_json
 
 # Version control, local environments, caches and files that usually hold secrets.
@@ -151,8 +151,11 @@ def digest_of(files: list, dirs: list) -> str:
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
-# Non-blocking, or opening a FIFO would wait for a writer.
-_SAFE = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+# Non-blocking, or opening a FIFO would wait for a writer. Windows has no such flags
+# and never comes this way: `open_beneath` turns off before it, and only a worker
+# lists folders.
+if os.name != "nt":
+    _SAFE = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
 
 
 def open_folder(root: Path, relative: str = "") -> int:
@@ -176,11 +179,23 @@ def open_beneath(root: Path, relative: str) -> tuple[int, os.stat_result]:
     Job files are hostile: a job can plant links to the worker's key, or FIFOs.
     """
     folder, _, name = check_path(relative).rpartition("/")
+    if os.name == "nt":
+        try:
+            opened = portable.open_below(root, check_path(relative).split("/"))
+        except PermissionError:
+            if os.path.isdir(os.path.join(root, relative)):
+                raise RunthereError(f"not a regular file: {relative}") from None
+            raise
+        return _regular(opened, relative)
     current = open_folder(root, folder)
     try:
         opened = os.open(name, _SAFE, dir_fd=current)
     finally:
         os.close(current)
+    return _regular(opened, relative)
+
+
+def _regular(opened: int, relative: str) -> tuple[int, os.stat_result]:
     info = os.fstat(opened)
     if not stat.S_ISREG(info.st_mode):
         os.close(opened)
@@ -194,14 +209,14 @@ def _signature(info: os.stat_result) -> list[int]:
 
 def hash_file(path: str) -> tuple[str, int, os.stat_result, bool]:
     """Hash, size read, status and whether the file held still while it was read."""
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    fd = portable.open_file(path)
     with os.fdopen(fd, "rb") as handle:
-        before = os.fstat(fd)
+        before = portable.fstat(fd)
         hasher, size = hashlib.sha256(), 0
         for chunk in iter(lambda: handle.read(CHUNK), b""):
             hasher.update(chunk)
             size += len(chunk)
-        after = os.fstat(fd)
+        after = portable.fstat(fd)
     return hasher.hexdigest(), size, after, _signature(before) == _signature(after)
 
 
@@ -268,13 +283,18 @@ class StatCache:
 def file_entry(path: str, relative: str, info: os.stat_result,
                cache: StatCache | None = None) -> list:
     """The manifest line `[path, size, mode, mtime_ns, sha256]` for one file."""
+    script = False
+    if os.name == "nt":  # no execute bit and no change time in what lstat says
+        info, script = portable.examine(path)
     digest = cache.lookup(relative, info) if cache else None
     size = info.st_size
     if digest is None:
         digest, size, info, steady = hash_file(path)
         if cache and steady:
             cache.store(relative, info, digest)
-    return [relative, size, permissions(info.st_mode), max(0, info.st_mtime_ns), digest]
+    # Windows records no execute bit, and `./script` needs one on the worker.
+    mode = info.st_mode | (0o111 if script else 0)
+    return [relative, size, permissions(mode), max(0, info.st_mtime_ns), digest]
 
 
 def _unlistable(error: OSError) -> None:
@@ -289,17 +309,18 @@ def scan(root: Path, cache: StatCache | None = None,
     Raises OutOfTime at `until` (monotonic)."""
     root = root.resolve()
     patterns = load_ignores(root)
+    top = portable.extended(str(root))  # or deep files are silently missed on Windows
     files: list = []
     folders: list[str] = []
     skipped: list[str] = []
-    for current, directories, names in os.walk(root, onerror=_unlistable):
-        prefix = "" if current == str(root) else Path(current).relative_to(root).as_posix() + "/"
+    for current, directories, names in os.walk(top, onerror=_unlistable):
+        prefix = "" if current == top else Path(current).relative_to(top).as_posix() + "/"
         kept = []
         for name in sorted(directories):
             relative = prefix + name
             if ignored(relative, patterns):
                 continue
-            if os.path.islink(os.path.join(current, name)):
+            if portable.is_link(os.path.join(current, name)):
                 skipped.append(relative)
                 continue
             folders.append(check_path(relative))
