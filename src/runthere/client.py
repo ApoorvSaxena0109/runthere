@@ -8,6 +8,7 @@ import http.client
 import json
 import secrets
 import ssl
+import time
 from pathlib import Path
 from urllib.parse import quote
 
@@ -121,17 +122,27 @@ class Worker:
             self.host, self.port = host, int(port)
         self.fingerprint = details["fingerprint"]
         self.secret = details["secret"]
+        self.deadline: float | None = None  # when the caller stops waiting (monotonic)
+
+    def patience(self, seconds: float) -> float:
+        """`seconds`, or little more than what is left until the deadline."""
+        if self.deadline is None:
+            return seconds
+        return min(seconds, max(0.0, self.deadline - time.monotonic()) + 3)
 
     def _request(self, method: str, path: str, body=None, headers: dict | None = None,
                  timeout: float = 60) -> tuple[PinnedConnection, http.client.HTTPResponse]:
-        connection = PinnedConnection(self.host, self.port, self.fingerprint, CONNECT_SECONDS)
+        connection = PinnedConnection(self.host, self.port, self.fingerprint,
+                                      self.patience(CONNECT_SECONDS))
         try:
             connection.connect()
-            connection.sock.settimeout(timeout)
+            connection.sock.settimeout(self.patience(timeout))
+            begun = time.monotonic()
             connection.request(method, path, body, {
                 "Authorization": f"Bearer {self.secret}", **(headers or {})
             })
             response = connection.getresponse()
+            connection.seconds = time.monotonic() - begun
         except (OSError, http.client.HTTPException) as exc:
             connection.close()
             raise _unreachable(self.host, self.port, exc) from exc
@@ -153,6 +164,22 @@ class Worker:
 
     def status(self) -> dict:
         return _plain(self._reply("GET", "/v1/status"))
+
+    def tools(self) -> dict:
+        """The versions of the tools a job on the worker would find."""
+        return _plain(self._reply("GET", "/v1/tools", timeout=45))
+
+    def echo(self, data: bytes) -> float:
+        """Seconds the worker takes to receive `data` and answer."""
+        connection, response = self._request(
+            "POST", "/v1/echo", data, {"Content-Type": "application/octet-stream"})
+        try:
+            response.read()
+        except (OSError, http.client.HTTPException) as exc:
+            raise _unreachable(self.host, self.port, exc) from exc
+        finally:
+            connection.close()
+        return connection.seconds
 
     def jobs(self) -> list[dict]:
         return [_plain_job(job) for job in self._reply("GET", "/v1/jobs")["jobs"]]

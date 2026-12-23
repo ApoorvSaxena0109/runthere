@@ -31,6 +31,7 @@ LONG_POLL_SECONDS = 20
 MAX_JSON_BODY = 4096
 MAX_RESULT_BODY = 4 << 20  # of /files and /fetch
 MAX_FETCH = 1000  # files in one /fetch
+MAX_ECHO = 8 << 20  # for measuring the speed of the link
 MAX_CONNECTIONS = 64
 UNAUTHENTICATED_SECONDS = 30
 MAX_MANIFEST_BODY = 16 << 20
@@ -238,14 +239,21 @@ class Handler(BaseHTTPRequestHandler):
         jobs = self.server.jobs
 
         if (method, url.path) == ("GET", "/v1/status"):
+            queued, running = jobs.waiting_and_running()
             return self._json({
-                **system.describe(),
+                **system.describe(jobs.root),
                 "version": __version__,
                 "slots": jobs.slots,
-                "active_jobs": jobs.active_count(),
+                "active_jobs": queued + running,
+                "running": running,
+                "queued": queued,
                 "docker_image": jobs.docker_image,
                 "max_upload_bytes": self.server.max_upload,
             })
+        if (method, url.path) == ("GET", "/v1/tools"):
+            return self._json(jobs.tools())
+        if (method, url.path) == ("POST", "/v1/echo"):
+            return self._echo()
         if (method, url.path) == ("GET", "/v1/jobs"):
             return self._json({"jobs": [_public(job) for job in jobs.list(token_id)]})
         if (method, url.path) == ("POST", "/v1/jobs"):
@@ -290,6 +298,17 @@ class Handler(BaseHTTPRequestHandler):
             raise ApiError(401, "token is invalid, expired or revoked; pair again")
         self.request.deadline.cancel()
         return token_id
+
+    def _echo(self) -> None:
+        """Take what is sent and say how much it was."""
+        length = self._length(MAX_ECHO)
+        left = length
+        while left:
+            chunk = self.rfile.read(min(left, LOG_CHUNK))
+            if not chunk:
+                raise ApiError(400, "the request was cut off")
+            left -= len(chunk)
+        self._json({"bytes": length})
 
     def _length(self, limit: int) -> int:
         try:

@@ -42,12 +42,12 @@ runthere skill --install
 
 This writes `~/.claude/skills/runthere/SKILL.md`; use `--dir` for another skills folder, such as a project's `.claude/skills`. For agents that read an instruction file (`AGENTS.md` and similar), add the output of `runthere skill` to it.
 
-**5. Check.** Ask the agent to run `runthere status`.
+**5. Check.** Ask the agent to run `runthere check`.
 
 ## The loop an agent follows
 
 ```bash
-runthere status
+runthere check
 ```
 
 ```bash
@@ -69,7 +69,7 @@ The agent repeats `wait` until the exit code is something else.
 | Commands are killed after a time limit | `--max-wait` returns first, and the job carries on |
 | Output is read as text | Job output only on stdout; runthere's messages on stderr |
 | Success is judged by exit code | The job's exit code is passed through; runthere's own failures are 125 |
-| No interactive prompts | `run`, `status`, `wait`, `jobs`, `logs`, `pull` and `cancel` never prompt |
+| No interactive prompts | `run`, `check`, `wait`, `jobs`, `logs`, `pull` and `cancel` never prompt |
 | Long logs waste context | `logs --tail N` and `wait --tail N` |
 | State may be forgotten between turns | `jobs --json` lists every job submitted with the token |
 

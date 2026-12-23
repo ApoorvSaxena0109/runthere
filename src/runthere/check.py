@@ -1,0 +1,195 @@
+"""`runthere check`: this machine against another one, to decide where to run something."""
+
+from __future__ import annotations
+
+import os
+import secrets
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from . import RunthereError, Unreachable, system, upload
+from .report import size_text
+
+LINK_BYTES = 4 << 20  # posted to measure the speed of the link
+OVERVIEW_SECONDS = 5  # for each worker of an overview to answer
+NONSENSE = "the worker sent a reply that makes no sense"
+
+
+def here(folder: Path, with_tools: bool = True) -> dict:
+    facts = system.describe(folder)
+    if with_tools:
+        facts["tools"], facts["tools_complete"] = system.tools()
+    return facts
+
+
+def _there(worker, name: str) -> dict:
+    status = worker.status()
+    reply = worker.tools()
+    found = reply.get("tools")
+    status.update(
+        name=name, address=f"{worker.host}:{worker.port}",
+        tools={key: value for key, value in found.items() if key in system.TOOL_NAMES}
+        if isinstance(found, dict) else {},
+        tools_complete=reply.get("complete") is True,
+    )
+    if reply.get("note"):
+        status["tools_note"] = str(reply["note"])
+    return status
+
+
+def _link(worker) -> dict:
+    latency = worker.echo(b"")
+    seconds = worker.echo(os.urandom(LINK_BYTES))  # random, so nothing can compress it
+    return {"latency_ms": round(latency * 1000, 1),
+            "mb_per_s": round((LINK_BYTES >> 20) / max(seconds, 1e-6), 1)}
+
+
+def _project(worker, directory: Path, limit: int) -> dict | None:
+    """What a run from `directory` would upload; None where run refuses to."""
+    directory = directory.resolve()
+    if directory in (Path.home().resolve(), Path(directory.anchor)):
+        return None
+    project = upload.Project(directory)
+    facts = {"files": len(project.files), "bytes": project.size(), "upload_bytes": None}
+    if facts["bytes"] > limit:
+        facts["note"] = f"over the worker's {limit >> 20} MB limit"
+        return facts
+    reply = worker.post_job({
+        "command": ["true"], "env": {}, "timeout": None, "no_queue": False, "dry_run": True,
+        "new": False, "submit_id": secrets.token_hex(16),
+        "project": directory.name.encode("utf-8", "replace").decode()[:255],
+        "files": list(project.files.values()), "dirs": project.dirs,
+    }, 60)
+    sizes = {entry[4]: entry[1] for entry in project.files.values()}
+    facts["upload_bytes"] = sum(sizes[digest] - offset for digest, offset in reply["missing"])
+    return facts
+
+
+def detail(worker, name: str, directory: Path) -> dict:
+    """Everything about one worker, next to the same about this machine."""
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        local = pool.submit(here, directory)
+        data = {"there": _there(worker, name)}
+        data["here"] = local.result()
+    try:
+        data["link"] = _link(worker)
+    except RunthereError as exc:
+        data["link"] = None
+        data["link_note"] = str(exc)
+    try:
+        data["project"] = _project(worker, directory, int(data["there"]["max_upload_bytes"]))
+        if data["project"] is None:
+            data["project_note"] = "not looked at in a home or root directory"
+    except (RunthereError, OSError, KeyError, TypeError, ValueError) as exc:
+        data["project"] = None
+        data["project_note"] = str(exc)
+    return data
+
+
+def overview(workers: list, directory: Path) -> dict:
+    """One line for each `(name, is default, connect)`, asked at the same time."""
+    def ask(entry) -> dict:
+        name, default, connect = entry
+        found = {"name": name, "default": default, "reachable": True, "error": None}
+        try:
+            worker = connect()
+            worker.deadline = time.monotonic() + OVERVIEW_SECONDS
+            status = worker.status()
+            for key in ("os", "cpus", "load", "memory_gb", "disk_free_gb", "gpus", "power",
+                        "running", "queued", "slots"):
+                found[key] = status[key]
+        except RunthereError as exc:
+            found.update(reachable=not isinstance(exc, Unreachable), error=str(exc))
+        except (KeyError, TypeError, ValueError, AttributeError):
+            found["error"] = NONSENSE
+        return found
+
+    with ThreadPoolExecutor(max_workers=min(8, len(workers))) as pool:
+        answers = list(pool.map(ask, workers))
+    return {"workers": answers, "here": here(directory, with_tools=False)}
+
+
+# --- for a person ----------------------------------------------------------
+
+def _cpu(facts: dict) -> str:
+    return f"{facts['cpus']} CPUs, load {facts['load']}"
+
+
+def _memory(facts: dict) -> str:
+    memory = facts["memory_gb"]
+    free = "" if memory["available"] is None else f"{memory['available']} GB free of "
+    return f"{free}{memory['total']} GB"
+
+
+def _gpu(facts: dict) -> str:
+    return "; ".join(f"{gpu['name']} ({gpu['memory_free_mb']} of {gpu['memory_total_mb']} MB free, "
+                     f"{gpu['busy_percent']}% busy)" for gpu in facts["gpus"]) or "none detected"
+
+
+def _power(facts: dict) -> str:
+    source, percent = facts["power"]["source"], facts["power"]["battery_percent"]
+    return (source or "unknown") + ("" if percent is None else f", battery at {percent}%")
+
+
+def _state(facts: dict) -> str:
+    free = facts["running"] + facts["queued"] < facts["slots"]
+    return f"{'free' if free else 'busy'} ({facts['running']} running, {facts['queued']} queued)"
+
+
+def render(data: dict) -> list[str]:
+    """The detailed report as lines of text."""
+    there, mine = data["there"], data["here"]
+    rows = [("", "here", "there")]
+    for label, text in (("system", lambda f: f["os"]), ("CPU", _cpu), ("memory", _memory),
+                        ("disk", lambda f: f"{f['disk_free_gb']} GB free"), ("GPU", _gpu),
+                        ("power", _power)):
+        rows.append((label, text(mine), text(there)))
+    for tool in system.TOOL_NAMES:
+        if tool in mine["tools"] or tool in there["tools"]:
+            rows.append((tool, mine["tools"].get(tool, "-"), there["tools"].get(tool, "-")))
+    width = max(len(row[1]) for row in rows) + 3
+    lines = [f"worker '{there['name']}' ({there['address']}): {_state(there)}, "
+             f"{there['slots']} slot(s)"]
+    lines += [f"  {label:<8}{left:<{width}}{right}" for label, left, right in rows]
+    if there.get("docker_image"):
+        lines.append(f"  Jobs there run in {there['docker_image']}; the tools listed are those "
+                     "inside it.")
+    if there.get("tools_note"):
+        lines.append(f"  tools there: {there['tools_note']}")
+    if not (there["tools_complete"] and mine["tools_complete"]):
+        lines.append("  The list of tools is not complete.")
+    link = data["link"]
+    lines.append(f"link: {link['latency_ms']} ms latency, {link['mb_per_s']} MB/s" if link
+                 else f"link: not measured: {data['link_note']}")
+    project = data["project"]
+    if not project:
+        lines.append(f"project: {data['project_note']}")
+    else:
+        upload_text = (project["note"] if project["upload_bytes"] is None
+                       else f"{size_text(project['upload_bytes'])} not yet on the worker")
+        lines.append(f"project: {project['files']} file(s), {size_text(project['bytes'])}; "
+                     f"{upload_text}")
+    return lines
+
+
+def render_overview(data: dict) -> list[str]:
+    def summary(facts: dict) -> str:
+        return f"{facts['os']}  {_cpu(facts)}  memory {_memory(facts)}  GPU {_gpu(facts)}"
+
+    width = max(len(worker["name"]) for worker in data["workers"] + [{"name": "here"}]) + 2
+    lines = []
+    for worker in data["workers"]:
+        mark = "*" if worker["default"] else " "
+        if worker["error"]:
+            what = "unreachable" if not worker["reachable"] else "error"
+            text = f"{what}: {worker['error'].split('. Check')[0]}"
+        else:
+            try:
+                text = f"{_state(worker):<28}{summary(worker)}"
+            except (KeyError, TypeError, ValueError):
+                text = f"error: {NONSENSE}"
+        lines.append(f"{mark} {worker['name']:<{width}}{text}")
+    lines.append(f"  {'here':<{width}}{'':<28}{summary(data['here'])}")
+    lines.append("For the link speed, tools and upload size of one: runthere check --host NAME")
+    return lines

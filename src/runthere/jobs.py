@@ -16,7 +16,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import RunthereError, processes, results
+from . import RunthereError, processes, results, system
 from .store import private_dir, read_json, write_json
 
 FINISHED = frozenset({"succeeded", "failed", "cancelled", "timeout", "lost"})
@@ -34,6 +34,15 @@ SHUTDOWN_SECONDS = 20  # to stop every job: docker's grace period, then ours
 
 class Busy(Exception):
     pass
+
+
+def job_environment() -> dict:
+    """The part of this process's environment that jobs inherit."""
+    return {
+        key: value for key, value in os.environ.items()
+        if key in ENV_NAMES
+        or (key.startswith(ENV_PREFIXES) and not SECRET_NAME.search(key))
+    }
 
 
 def find_docker() -> str | None:
@@ -94,6 +103,8 @@ class JobManager:
         self.pending: queue.Queue = queue.Queue()
         self.cancel_requested: set[str] = set()
         self.closing = False
+        self.tools_lock = threading.Lock()
+        self.image_tools: tuple[str, dict] | None = None  # of the image with that ID
         self.jobs = self._load()
         self.threads = [threading.Thread(target=self._work, daemon=True) for _ in range(slots)]
         for thread in self.threads:
@@ -150,6 +161,52 @@ class JobManager:
 
     def busy(self) -> bool:
         return self.active_count() >= self.slots
+
+    def waiting_and_running(self) -> tuple[int, int]:
+        with self.lock:
+            running = sum(1 for job in self.jobs.values() if job["state"] == "running")
+            return self.active_count() - running, running
+
+    def tools(self) -> dict:
+        """What a job would find installed."""
+        with self.tools_lock:  # one at a time: it starts a dozen programs
+            if not self.docker_image:
+                found, complete = system.tools(job_environment())
+                return {"tools": found, "complete": complete}
+            return self._image_tools()
+
+    def _image_tools(self) -> dict:
+        """The same inside the Docker image, which is never fetched for this."""
+        if not self.docker:
+            return {"tools": {}, "complete": False, "note": "the docker command is not installed"}
+        try:
+            inspected = subprocess.run(
+                [self.docker, "image", "inspect", "--format", "{{.Id}}", self.docker_image],
+                capture_output=True, text=True, timeout=10,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return {"tools": {}, "complete": False, "note": "docker does not answer"}
+        image = inspected.stdout.strip()
+        if inspected.returncode or not image:
+            return {"tools": {}, "complete": False,
+                    "note": "the image is not on this machine yet; the first job fetches it"}
+        if self.image_tools and self.image_tools[0] == image:
+            return {"tools": self.image_tools[1], "complete": True}
+        name = f"runthere-check-{secrets.token_hex(6)}"
+        command = [
+            self.docker, "run", "--rm", "--pull", "never", "--network", "none", "--name", name,
+            "--user", f"{os.getuid()}:{os.getgid()}",
+            "--security-opt", "no-new-privileges", "--cap-drop", "ALL",
+            "--tmpfs", "/runthere-check", "-w", "/runthere-check", "-e", "HOME=/tmp",
+            "--entrypoint", "/bin/sh", image, "-c", system.TOOLS_SCRIPT.read_text(),
+        ]
+        found, complete = system.run_tools(command, dict(os.environ), str(self.root),
+                                           system.TOOLS_SECONDS)
+        if complete:
+            self.image_tools = (image, found)
+        else:  # stopping the docker command does not stop its container
+            subprocess.run([self.docker, "rm", "-f", name], capture_output=True)
+        return {"tools": found, "complete": complete}
 
     def submitted(self, token_id: str, submit_id: str) -> dict | None:
         """The job this submission already made, if the reply to it was lost."""
@@ -285,11 +342,7 @@ class JobManager:
     def _command(self, job: dict) -> tuple[list[str], dict]:
         directory = self.directory(job["id"])
         cache = private_dir(self.cache_root / job["token_id"])
-        environment = {
-            key: value for key, value in os.environ.items()
-            if key in ENV_NAMES
-            or (key.startswith(ENV_PREFIXES) and not SECRET_NAME.search(key))
-        }
+        environment = job_environment()
         # The job's name comes last: it is how its processes are found again.
         job_env = {"PYTHONUNBUFFERED": "1", **job["env"], "RUNTHERE_JOB_ID": job["id"]}
 

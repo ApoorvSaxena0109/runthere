@@ -80,7 +80,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual(self.ok("token").strip(), token)
         self.assertIn(f"127.0.0.1:{self.port}", self.ok("hosts"))
         self.assertIn("CPU", self.ok("status"))
-        self.assertEqual(json.loads(self.ok("status", "--json"))["slots"], 1)
+        self.assertEqual(json.loads(self.ok("status", "--json"))["data"]["there"]["slots"], 1)
 
         result = self.cli("run", "--", "sh", "-c", "echo hello; exit 3")
         self.assertEqual((result.returncode, result.stdout), (3, "hello\n"))

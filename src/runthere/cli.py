@@ -17,7 +17,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import DEFAULT_PORT, RunthereError, __version__, download, records, security, system
+from . import (DEFAULT_PORT, RunthereError, __version__, check, download, records, report,
+               security, system)
 from .auth import WorkerAuth
 from .client import Unreachable, Worker, pair
 from .jobs import FINISHED, SECRET_NAME, find_docker
@@ -95,7 +96,21 @@ def resolve_token(name: str | None) -> str:
 
 
 def connect(args) -> Worker:
-    return Worker(resolve_token(args.host), os.environ.get("RUNTHERE_ADDRESS"))
+    # The address override is for the default worker or the token in the environment:
+    # applied to a worker named with --host, it would reach the wrong certificate.
+    address = None if args.host else os.environ.get("RUNTHERE_ADDRESS")
+    return Worker(resolve_token(args.host), address)
+
+
+def saved_worker(config: dict, name: str) -> Worker:
+    address = os.environ.get("RUNTHERE_ADDRESS") if name == config["default"] else None
+    return Worker(config["hosts"][name]["token"], address)
+
+
+def several_workers(args, config: dict) -> bool:
+    """Whether a command given no --host should ask every saved worker."""
+    return (not args.host and len(config["hosts"]) > 1
+            and not os.environ.get("RUNTHERE_TOKEN"))
 
 
 def worker_name(host: str | None, token: str) -> str:
@@ -271,8 +286,13 @@ def cmd_revoke(args) -> int:
 
 def cmd_tunnel(args) -> int:
     forward = f"127.0.0.1:{args.port}:127.0.0.1:{args.port}"
+    port = "" if args.port == DEFAULT_PORT else f" --port {args.port}"
     say(f"Forwarding port {args.port} on {args.target} back to this machine.")
-    say(f"On {args.target}, pair using the IP 127.0.0.1. Keep this running; Ctrl+C closes it.")
+    say(f"On {args.target}, run:  runthere pair --ip 127.0.0.1{port}")
+    say("A second machine that tunnels into the same server needs a different port, given to "
+        "both:\n  runthere serve --bind 127.0.0.1 --port 7723  and  "
+        f"runthere tunnel {shlex.quote(args.target)} --port 7723")
+    say("Keep this running; Ctrl+C closes it.")
     os.execvp("ssh", [
         "ssh", "-N", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=30",
         "-R", forward, "--", args.target,
@@ -301,7 +321,7 @@ def cmd_pair(args) -> int:
     announce(name)
     say("\nYour token (keep it secret; it can run commands on that machine):\n")
     print(token, flush=True)
-    say("\nTry it:  runthere status")
+    say("\nTry it:  runthere check")
     return 0
 
 
@@ -372,25 +392,30 @@ def cmd_forget(args) -> int:
     return 0
 
 
-def cmd_status(args) -> int:
-    info = connect(args).status()
-    if args.json:
-        print(json.dumps(info))
-        return 0
-    memory = info["memory_gb"]
-    free = "" if memory["available"] is None else f"{memory['available']} GB free of "
-    state = "free" if info["active_jobs"] < info["slots"] else "busy"
-    print(f"{info['hostname']}  ({info['os']})  {state}: {info['active_jobs']} job(s), {info['slots']} slot(s)")
-    print(f"  CPU     {info['cpus']} cores, load {info['load']}")
-    print(f"  Memory  {free}{memory['total']} GB")
-    for gpu in info["gpus"]:
-        print(f"  GPU     {gpu['name']}, {gpu['memory_free_mb']} of {gpu['memory_total_mb']} MB free, "
-              f"{gpu['busy_percent']}% busy")
-    if not info["gpus"]:
-        print("  GPU     none detected")
-    if info["docker_image"]:
-        print(f"  Docker  jobs run in {info['docker_image']}")
+def cmd_check(args) -> int:
+    config = load_hosts()
+    if several_workers(args, config):
+        return check_all(args, config)
+    worker = connect(args)
+    name = worker_name(args.host, resolve_token(args.host))
+    args.out.data = check.detail(worker, name, Path.cwd())
+    if not args.json:
+        print("\n".join(check.render(args.out.data)))
     return 0
+
+
+def check_all(args, config: dict) -> int:
+    workers = [(name, name == config["default"], lambda name=name: saved_worker(config, name))
+               for name in config["hosts"]]
+    data = args.out.data = check.overview(workers, Path.cwd())
+    if not args.json:
+        print("\n".join(check.render_overview(data)))
+    if any(not worker["error"] for worker in data["workers"]):
+        return 0
+    kind = "internal" if any(w["reachable"] for w in data["workers"]) else "unreachable"
+    args.out.fail(kind, "no saved worker could be asked")
+    say("runthere: no saved worker could be asked")
+    return EXIT_RUNTHERE_ERROR
 
 
 def exit_status(state: str, code: int | None) -> int:
@@ -543,10 +568,6 @@ def mention_changes(worker: Worker, job_id: str, host: str | None) -> None:
             f"{deleted} file(s). See them: runthere jobs {job_id}.{again}")
 
 
-def size_text(count: int) -> str:
-    return f"{count / (1 << 20):.1f} MB" if count >= 1 << 20 else f"{(count + 1023) >> 10} KB"
-
-
 def parse_env(items: list[str]) -> dict:
     env = {}
     for item in items:
@@ -589,7 +610,7 @@ def cmd_run(args) -> int:
                   "submitted": None if sent.existing else started}
         saved = records.save(name, job_id, directory, record["submitted"], sent.manifest)
     say(f"runthere: uploaded {directory.name}/: {sent.sent_files} of {sent.files} files "
-        f"({size_text(sent.sent_bytes)} sent)")
+        f"({report.size_text(sent.sent_bytes)} sent)")
     if sent.skipped:
         say(f"runthere: not uploaded (links or special files): {', '.join(sent.skipped[:5])}")
     if sent.existing:
@@ -705,7 +726,7 @@ def cmd_jobs(args) -> int:
     if args.job_id:
         return show_job(args)
     config = load_hosts()
-    if not args.host and len(config["hosts"]) > 1 and not os.environ.get("RUNTHERE_TOKEN"):
+    if several_workers(args, config):
         return all_jobs(args, config)
     jobs = connect(args).jobs()
     if args.json:
@@ -723,9 +744,8 @@ def cmd_jobs(args) -> int:
 def all_jobs(args, config: dict) -> int:
     """The jobs on every saved worker; one that cannot be asked is noted and left out."""
     def ask_worker(name: str):
-        address = os.environ.get("RUNTHERE_ADDRESS") if name == config["default"] else None
         try:
-            return Worker(config["hosts"][name]["token"], address).jobs(), None
+            return saved_worker(config, name).jobs(), None
         except RunthereError as exc:
             return [], exc
 
@@ -775,7 +795,7 @@ def show_job(args) -> int:
         print("changed files:")
         for entry in files:
             print(f"  {entry['status']:<10}{download.printable(entry['path'])}  "
-                  f"({size_text(entry['size'])})")
+                  f"({report.size_text(entry['size'])})")
         for path in deleted:
             print(f"  {'deleted':<10}{download.printable(path)}")
     return 0
@@ -847,17 +867,20 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"runthere {__version__}")
     commands = parser.add_subparsers(dest="action", required=True, metavar="command")
 
-    def command(name: str, handler, help_text: str) -> argparse.ArgumentParser:
-        sub = commands.add_parser(name, help=help_text, description=help_text)
-        sub.set_defaults(handler=handler)
+    def command(name: str, handler, help_text: str,
+                aliases: tuple = ()) -> argparse.ArgumentParser:
+        sub = commands.add_parser(name, help=help_text, description=help_text,
+                                  aliases=list(aliases))
+        sub.set_defaults(handler=handler, command_name=name)
         return sub
 
     def code_options(sub) -> None:
         sub.add_argument("--code-ttl", type=int, default=600, help="seconds the code stays valid (default 600)")
         sub.add_argument("--token-days", type=float, default=30, help="token lifetime; 0 means no expiry (default 30)")
 
-    def remote(name: str, handler, help_text: str) -> argparse.ArgumentParser:
-        sub = command(name, handler, help_text)
+    def remote(name: str, handler, help_text: str,
+               aliases: tuple = ()) -> argparse.ArgumentParser:
+        sub = command(name, handler, help_text, aliases)
         sub.add_argument("--host", help="saved worker to use instead of the default")
         return sub
 
@@ -906,7 +929,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument("--install", action="store_true", help="install as a Claude Code skill")
     sub.add_argument("--dir", default="~/.claude/skills", help="skills folder (default: ~/.claude/skills)")
 
-    sub = remote("status", cmd_status, "show what the worker has and whether it is free")
+    sub = remote("check", cmd_check, "compare this machine with the worker (alias: status)",
+                 aliases=("status",))
     sub.add_argument("--json", action="store_true", help="machine-readable output")
     sub = remote("run", cmd_run, "run a command on the worker")
     sub.add_argument("--dir", default=".", help="project to upload (default: current directory)")
@@ -968,8 +992,11 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse(argv)
+    args.out = report.Outcome(args.command_name)
     try:
         code = args.handler(args)
+        if args.command_name == "check" and args.json:
+            print(json.dumps(args.out.envelope(code)))
         sys.stdout.flush()  # surface a closed pipe here, not during interpreter exit
         return code
     except RunthereError as exc:

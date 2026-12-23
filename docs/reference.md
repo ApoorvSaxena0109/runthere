@@ -52,6 +52,8 @@ Expiry is gentler: an expired token is refused and its queued jobs are cancelled
 
 Forward port `--port` (default 7722) on the server's loopback address back to this machine, using `ssh -R`. On the server, use the IP `127.0.0.1`. Runs until Ctrl+C. SSH options such as keys and jump hosts come from your `~/.ssh/config`.
 
+Two machines that tunnel into the same server need different ports: give the second one, for example, `runthere serve --bind 127.0.0.1 --port 7723` and `runthere tunnel user@server --port 7723`.
+
 ## Client commands
 
 Commands that talk to a worker accept `--host NAME` to choose a saved worker.
@@ -75,9 +77,20 @@ Save an existing token. Without an argument it prompts without echo, or reads a 
 
 Print the saved token; list saved workers (`*` marks the default); change the default; delete a saved worker. Forgetting does not revoke the token on the worker.
 
-### `runthere status`
+### `runthere check`
 
-Operating system, CPU count and load, memory, GPUs, running and queued jobs, and the Docker image if one is in use. `--json` for scripts.
+Compare this machine with a worker, to decide where to run something. `runthere status` is the same command.
+
+With one saved worker, with `RUNTHERE_TOKEN` set, or with `--host NAME`, it reports:
+
+- **Both machines:** operating system, CPU count and load, memory, free disk, GPUs, power source and battery, and the versions of `python3`, `node`, `gcc`, `g++`, `clang`, `make`, `cmake`, `cargo`, `go`, `java`, `docker` and `nvcc`, whether `python3` can make a virtual environment, and the `torch`, `tensorflow`, `jax` and `numpy` installed for that `python3` (read from their metadata, not imported; packages installed with `pip --user` are not seen).
+- **The worker:** running and queued jobs, slots and, with `serve --docker`, the image. The tools listed are then those inside the image. `check` never fetches an image.
+- **The link:** latency, and the speed of sending 4 MB.
+- **The project in the current directory:** files, size, and how much of it the worker does not hold yet. Nothing is uploaded and no job is made. Skipped in a home or root directory.
+
+With no `--host` and two or more saved workers, it asks all of them and prints one line for each, then one for this machine. A worker that does not answer is shown as unreachable; the command fails only if none can be asked. runthere never chooses a machine for you: pick one and pass `--host NAME`.
+
+The worker finds its tool versions with its own copy of a short shell script, in the environment jobs get, and gives up after 20 seconds, keeping what it found.
 
 ### `runthere run [options] -- command [args...]`
 
@@ -178,7 +191,7 @@ On the client:
 | Variable | Meaning |
 |---|---|
 | `RUNTHERE_TOKEN` | Token to use instead of the saved default (`--host` takes precedence) |
-| `RUNTHERE_ADDRESS` | `host:port` override, if the worker's address changed |
+| `RUNTHERE_ADDRESS` | `host:port` override for the default worker or `RUNTHERE_TOKEN`, if its address changed. Ignored with `--host` |
 | `RUNTHERE_HOME` | Where runthere keeps its files; default `~/.runthere` |
 
 Inside every job:

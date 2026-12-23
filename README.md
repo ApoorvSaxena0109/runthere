@@ -125,15 +125,23 @@ Try it:  runthere status
 ### 3. Send it work
 
 ```bash
-runthere status
+runthere check
 ```
 
+It puts the two machines side by side (CPU, memory, disk, GPU, power and installed tools), then measures the link and says how much of the current project would have to be uploaded:
+
 ```
-laptop  (Linux x86_64)  free: 0 job(s), 1 slot(s)
-  CPU     8 cores, load 0.75
-  Memory  2.8 GB free of 9.6 GB
-  GPU     none detected
+worker 'laptop' (192.168.1.42:7722): free (0 running, 0 queued), 1 slot(s)
+          here                    there
+  system  Linux x86_64            Linux x86_64
+  CPU     8 CPUs, load 0.61       8 CPUs, load 0.61
+  memory  3.7 GB free of 9.6 GB   3.7 GB free of 9.6 GB
+  ...
+link: 0.9 ms latency, 434.7 MB/s
+project: 1 file(s), 1 KB; 1 KB not yet on the worker
 ```
+
+This example is from a worker and a client on one machine, so both columns match.
 
 ```bash
 runthere run -o model.txt -- python3 train.py
@@ -179,7 +187,7 @@ A cloud or lab server usually cannot connect to a laptop behind a home or campus
 | 2 | Laptop, terminal B | `runthere tunnel you@server` |
 | 3 | Server | `runthere pair --ip 127.0.0.1` |
 
-Jobs started on the server now run on the laptop. Keep the tunnel open and the laptop awake.
+Jobs started on the server now run on the laptop. Keep the tunnel open and the laptop awake. A second machine that tunnels into the same server needs its own port: `serve --bind 127.0.0.1 --port 7723` and `tunnel --port 7723`.
 
 A mesh VPN such as Tailscale or WireGuard also works: run `runthere serve` normally and pair with the worker's VPN address.
 
@@ -198,7 +206,7 @@ Agents can rely on this behaviour:
 - stdout carries only job output; messages from runthere go to stderr.
 - The exit code is the job's own, with reserved codes for runthere's failures.
 - `--max-wait` returns before the agent's own command timeout, exits `75` and prints how to resume.
-- `status --json` and `jobs --json` give machine-readable state.
+- `check --json` and `jobs --json` give machine-readable state.
 
 See [docs/agents.md](docs/agents.md) for the full guide.
 
@@ -263,7 +271,7 @@ A container sees only the job's project folder and your cache folder. It keeps n
 |---|---|
 | `runthere pair` | Connect with IP and code |
 | `runthere login` | Save a token created elsewhere |
-| `runthere status` | CPU, memory, GPU, free or busy |
+| `runthere check` (or `status`) | This machine against the worker: hardware, tools, link, upload size. With several workers, one line each |
 | `runthere run -- <command>` | Run a command on the worker |
 | `runthere wait`, `jobs`, `logs`, `pull`, `cancel`, `rm` | Manage jobs |
 | `runthere hosts`, `use`, `forget`, `token` | Manage saved workers |
@@ -284,7 +292,7 @@ A token is permission to run code on your machine. Use runthere on a network you
 | `certificate does not match` | That address now belongs to another machine, or the connection is being intercepted. Check which, then pair again. |
 | `command not found` inside a job | Start `runthere serve` from a shell in which the command works. |
 | Worker under WSL2 is unreachable | WSL2 has its own network layer. Use `runthere tunnel` or a VPN. |
-| The worker's IP address changed | Set `RUNTHERE_ADDRESS=new-ip:7722`, or pair again. |
+| The default worker's IP address changed | Set `RUNTHERE_ADDRESS=new-ip:7722`, or pair again. |
 
 ## Status and limitations
 
