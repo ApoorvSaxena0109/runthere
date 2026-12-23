@@ -1,13 +1,15 @@
 import io
 import os
+import shutil
 import tarfile
 import tempfile
 import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from runthere import RunthereError, archive, security
+from runthere import RunthereError, archive, manifest, security
 from runthere.client import Worker, pair
 from runthere.jobs import FINISHED
 from runthere.server import WorkerServer
@@ -40,18 +42,15 @@ class ArchiveTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name).resolve()
 
-    def test_secrets_and_links_are_not_packed(self):
+    def test_secrets_and_links_are_not_uploaded(self):
         source = self.root / "source"
         source.mkdir()
         for name in ("main.py", ".env", "server.pem", "data.csv"):
             (source / name).write_text("x")
         (source / ".runthereignore").write_text("data.csv\n")
         (source / "link").symlink_to("/etc/hostname")
-        bundle = io.BytesIO()
-        skipped = archive.pack_project(source, bundle)
-        bundle.seek(0)
-        written = archive.extract(bundle, self.root / "out")
-        self.assertEqual(sorted(written), [".runthereignore", "main.py"])
+        files, _, skipped = manifest.scan(source)
+        self.assertEqual([entry[0] for entry in files], [".runthereignore", "main.py"])
         self.assertEqual(skipped, ["link"])
 
     def test_hostile_archives_are_rejected(self):
@@ -68,6 +67,40 @@ class ArchiveTests(unittest.TestCase):
         (work / "sneaky").symlink_to("/etc")
         with self.assertRaises(RunthereError):
             archive.pack_path(work, "sneaky/hostname", io.BytesIO())
+
+    def test_links_and_fifos_in_a_result_folder_are_left_out(self):
+        work = self.root / "work"
+        (work / "out").mkdir(parents=True)
+        (work / "out" / "data").write_text("result")
+        (work / "out" / "file-link").symlink_to("/etc/hostname")
+        (work / "out" / "folder-link").symlink_to("/etc")
+        os.mkfifo(work / "out" / "pipe")
+        bundle = io.BytesIO()
+        archive.pack_path(work, "out", bundle)
+        bundle.seek(0)
+        self.assertEqual(archive.extract(bundle, self.root / "into"), ["out/data"])
+        with self.assertRaises(RunthereError):
+            archive.pack_path(work, "out/pipe", io.BytesIO())
+
+    def test_a_folder_swapped_for_a_link_while_packing_is_not_followed(self):
+        outside = self.root / "outside"
+        outside.mkdir()
+        (outside / "data").write_text("private")
+        work = self.root / "work"
+        (work / "out" / "sub").mkdir(parents=True)
+        (work / "out" / "sub" / "data").write_text("result")
+        walk = os.walk
+
+        def swapping(top, *args, **kwargs):
+            for current, directories, files in walk(top, *args, **kwargs):
+                if current.endswith("sub"):  # listed, not yet read
+                    shutil.rmtree(current)
+                    os.symlink(outside, current)
+                yield current, directories, files
+
+        with mock.patch.object(archive.os, "walk", swapping):
+            with self.assertRaises(RunthereError):
+                archive.pack_path(work, "out", io.BytesIO())
 
 
 class EndToEndTests(unittest.TestCase):
@@ -102,7 +135,7 @@ class EndToEndTests(unittest.TestCase):
 
     def test_pair_run_and_download(self):
         worker = Worker(self.paired())
-        job, _, _ = worker.submit(self.project, ["sh", "double.sh", "21"])
+        job = worker.submit(self.project, ["sh", "double.sh", "21"]).job
         self.assertEqual(self.wait(worker, job["id"])["state"], "succeeded")
         self.assertEqual(worker.read_log(job["id"], 0)[0], b"start\n")
         worker.pull(job["id"], "result.txt", self.project)
@@ -110,14 +143,14 @@ class EndToEndTests(unittest.TestCase):
 
     def test_failure_timeout_and_cancel(self):
         worker = Worker(self.paired())
-        failed, _, _ = worker.submit(self.project, ["sh", "-c", "exit 3"])
+        failed = worker.submit(self.project, ["sh", "-c", "exit 3"]).job
         self.assertEqual(self.wait(worker, failed["id"])["exit_code"], 3)
-        missing, _, _ = worker.submit(self.project, ["no-such-program"])
+        missing = worker.submit(self.project, ["no-such-program"]).job
         self.assertEqual(self.wait(worker, missing["id"])["exit_code"], 127)
-        slow, _, _ = worker.submit(self.project, ["sleep", "30"], timeout=1)
+        slow = worker.submit(self.project, ["sleep", "30"], timeout=1).job
         self.assertEqual(self.wait(worker, slow["id"])["state"], "timeout")
 
-        long, _, _ = worker.submit(self.project, ["sleep", "30"])
+        long = worker.submit(self.project, ["sleep", "30"]).job
         self.wait(worker, long["id"], states={"running"})
         with self.assertRaisesRegex(RunthereError, "busy"):
             worker.submit(self.project, ["true"], no_queue=True)
@@ -128,9 +161,9 @@ class EndToEndTests(unittest.TestCase):
         os.environ["RUNTHERE_TEST_SECRET"] = "leaked"
         self.addCleanup(os.environ.pop, "RUNTHERE_TEST_SECRET")
         worker = Worker(self.paired())
-        job, _, _ = worker.submit(
+        job = worker.submit(
             self.project, ["sh", "-c", 'echo "$RUNTHERE_TEST_SECRET-$GIVEN"'], env={"GIVEN": "ok"}
-        )
+        ).job
         self.wait(worker, job["id"])
         self.assertEqual(worker.read_log(job["id"], 0)[0], b"-ok\n")
 
@@ -163,7 +196,7 @@ class EndToEndTests(unittest.TestCase):
 
     def test_one_token_cannot_see_another_tokens_jobs(self):
         first, second = Worker(self.paired()), Worker(self.paired())
-        job, _, _ = first.submit(self.project, ["true"])
+        job = first.submit(self.project, ["true"]).job
         self.wait(first, job["id"])
         self.assertEqual(second.jobs(), [])
         with self.assertRaisesRegex(RunthereError, "not found"):

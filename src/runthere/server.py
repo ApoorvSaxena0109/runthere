@@ -2,30 +2,39 @@
 
 from __future__ import annotations
 
-import base64
+import collections
+import contextlib
+import errno
 import json
 import os
 import re
 import shutil
 import socket
 import ssl
-import tarfile
 import tempfile
 import threading
 import time
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import RunthereError, __version__, archive, security, system
+from . import RunthereError, __version__, archive, blobs, manifest, security, system
 from .auth import WorkerAuth
 from .jobs import FINISHED, Busy, JobManager
+from .store import write_json
 
 LOG_CHUNK = 64 * 1024
 LONG_POLL_SECONDS = 20
 MAX_JSON_BODY = 4096
 MAX_CONNECTIONS = 64
 UNAUTHENTICATED_SECONDS = 30
+MAX_MANIFEST_BODY = 16 << 20
+MAX_MANIFEST = 48 << 20  # once inflated
+MAX_UNFINISHED = 20  # jobs of one token
+MAX_UPLOAD_REQUESTS = 8  # of one token at once
+FREE_SPACE_MARGIN = 1 << 30
+DISK_FULL = (errno.ENOSPC, errno.EDQUOT)
 JOB_ROUTE = re.compile(r"^/v1/jobs/([0-9a-f]{12})(?:/(log|files|cancel))?$")
 
 
@@ -40,26 +49,49 @@ class WorkerServer(ThreadingHTTPServer):
 
     def __init__(self, address: tuple[str, int], directory: Path, *, slots: int = 1,
                  docker_image: str | None = None, docker_gpus: bool = False,
-                 max_upload_mb: int = 2048, keep_days: float = 7):
+                 max_upload_mb: int = 4096, keep_days: float = 7):
         self.keep_days = keep_days
         self.next_purge = 0.0
         self.connections = threading.BoundedSemaphore(MAX_CONNECTIONS)
+        self.manifests = threading.BoundedSemaphore(2)  # each can take much memory to parse
+        self.uploading: collections.Counter = collections.Counter()
+        self.uploading_lock = threading.Lock()
         self.auth = WorkerAuth(directory)
         cert_path, key_path, self.fingerprint = security.ensure_certificate(directory)
         self.context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self.context.minimum_version = ssl.TLSVersion.TLSv1_2
         self.context.load_cert_chain(cert_path, key_path)
         self.max_upload = max_upload_mb * 1024 * 1024
+        self.max_body = self.max_upload + (64 << 20)  # an upload, with its frame headers
         super().__init__(address, Handler)
         self.jobs = JobManager(
             directory / "jobs", directory / "cache", slots=slots, docker_image=docker_image,
             docker_gpus=docker_gpus, is_active=self.auth.is_active, exists=self.auth.exists,
         )
+        self.blobs = blobs.BlobStore(directory / "blobs", quota=2 * self.max_upload)
+        self.fold_names = _folds_case(directory)
 
     def service_actions(self) -> None:
         if time.monotonic() >= self.next_purge:
             self.next_purge = time.monotonic() + 3600
-            self.jobs.purge(self.keep_days)
+            # Deleting can take long, and this is the thread that accepts connections.
+            threading.Thread(target=self._collect, daemon=True).start()
+
+    def _collect(self) -> None:
+        self.jobs.purge(self.keep_days)
+        self.blobs.collect(self.keep_days, self.auth.exists)
+
+    @contextlib.contextmanager
+    def upload_slot(self, token_id: str):
+        with self.uploading_lock:
+            if self.uploading[token_id] >= MAX_UPLOAD_REQUESTS:
+                raise ApiError(429, "too many uploads at once; try again shortly")
+            self.uploading[token_id] += 1
+        try:
+            yield
+        finally:
+            with self.uploading_lock:
+                self.uploading[token_id] -= 1
 
     def process_request(self, request, client_address) -> None:
         if not self.connections.acquire(blocking=False):
@@ -91,6 +123,7 @@ class WorkerServer(ThreadingHTTPServer):
             secured = self.context.wrap_socket(request, server_side=True)
             secured.deadline = deadline
             self.RequestHandlerClass(secured, client_address, self)
+            _linger(secured, self.max_body)
         except (ssl.SSLError, OSError):
             pass
         finally:
@@ -103,6 +136,54 @@ class WorkerServer(ThreadingHTTPServer):
         super().server_close()
         if hasattr(self, "jobs"):
             self.jobs.shutdown()
+
+
+def _linger(connection: socket.socket, limit: int) -> None:
+    """Swallow what the peer is still sending: closing on it would destroy the reply."""
+    connection.shutdown(socket.SHUT_WR)
+    connection.settimeout(10)
+    while limit > 0:
+        chunk = connection.recv(64 * 1024)
+        if not chunk:
+            break
+        limit -= len(chunk)
+
+
+def _folds_case(directory: Path) -> bool:
+    """Whether the filesystem here treats `a` and `A` as the same name."""
+    with tempfile.NamedTemporaryFile(prefix="probe-", dir=directory) as probe:
+        name = Path(probe.name)
+        return name.with_name(name.name.upper()).exists()
+
+
+def _submission(data: bytes, fold: bool) -> dict:
+    """The job description in the body of a submission, checked."""
+    inflater = zlib.decompressobj(31)
+    try:
+        text = inflater.decompress(data, MAX_MANIFEST + 1)
+        if len(text) > MAX_MANIFEST:
+            raise ApiError(413, "the job description is too large")
+        spec = json.loads(text)
+        command, env, timeout = spec["command"], spec["env"], spec["timeout"]
+        files, dirs = spec["files"], spec["dirs"]
+        valid = (
+            inflater.eof and not inflater.unused_data
+            and isinstance(command, list) and command
+            and all(isinstance(part, str) for part in command)
+            and isinstance(env, dict)
+            and all(re.fullmatch(r"[A-Za-z_]\w*", k) and isinstance(v, str) for k, v in env.items())
+            and (timeout is None or (type(timeout) is int and timeout > 0))
+            and all(type(spec[flag]) is bool for flag in ("no_queue", "dry_run", "new"))
+            and isinstance(spec["submit_id"], str)
+            and re.fullmatch(r"[0-9a-f]{32}", spec["submit_id"])
+            and isinstance(spec["project"], str) and len(spec["project"]) <= 255
+        )
+    except (zlib.error, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        valid = False
+    if not valid:
+        raise ApiError(400, "malformed job description")
+    manifest.validate(files, dirs, fold=fold)
+    return spec
 
 
 def _cut(connection: socket.socket) -> None:
@@ -160,6 +241,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"jobs": [_public(job) for job in jobs.list(token_id)]})
         if (method, url.path) == ("POST", "/v1/jobs"):
             return self._submit(token_id)
+        if (method, url.path) == ("POST", "/v1/blobs"):
+            return self._blobs(token_id)
 
         match = JOB_ROUTE.match(url.path)
         job = match and jobs.get(match[1], token_id)
@@ -181,7 +264,8 @@ class Handler(BaseHTTPRequestHandler):
         if method == "DELETE" and action is None:
             if job["state"] not in FINISHED:
                 raise ApiError(409, "cancel the job before removing it")
-            jobs.remove(job["id"])
+            with self.server.blobs.lock(token_id):  # not while its files are being written
+                jobs.remove(job["id"])
             return self._json({"removed": job["id"]})
         raise ApiError(404, "not found")
 
@@ -220,60 +304,104 @@ class Handler(BaseHTTPRequestHandler):
         self._json(result)
 
     def _submit(self, token_id: str) -> None:
-        length = self._length(self.server.max_upload)
-        try:
-            spec = json.loads(base64.b64decode(self.headers["X-Runthere-Spec"]))
-            command, env, timeout = spec["command"], spec.get("env", {}), spec.get("timeout")
-            valid = (
-                isinstance(command, list) and command
-                and all(isinstance(part, str) for part in command)
-                and isinstance(env, dict)
-                and all(re.fullmatch(r"[A-Za-z_]\w*", k) and isinstance(v, str) for k, v in env.items())
-                and (timeout is None or (isinstance(timeout, int) and timeout > 0))
-            )
-        except (ValueError, KeyError, TypeError, AttributeError):
-            valid = False
-        if not valid:
-            self._discard(length)
-            raise ApiError(400, "malformed job description")
+        length = self._length(MAX_MANIFEST_BODY)
+        with self.server.upload_slot(token_id):
+            data = self.rfile.read(length)
+            with self.server.manifests:
+                spec = _submission(data, self.server.fold_names)
+            self._create_job(token_id, spec)
 
-        jobs = self.server.jobs
-        try:
-            job = jobs.create(token_id, command, env, timeout, bool(spec.get("no_queue")))
-        except Busy as exc:
-            self._discard(length)
-            raise ApiError(409, str(exc)) from None
+    def _create_job(self, token_id: str, spec: dict) -> None:
+        """Answer a submission: the job, or the contents that have to be uploaded first."""
+        jobs, store = self.server.jobs, self.server.blobs
+        command, env, timeout = spec["command"], spec["env"], spec["timeout"]
+        files, dirs = spec["files"], spec["dirs"]
+        total = sum(entry[1] for entry in files)
+        if total > self.server.max_upload:
+            raise ApiError(413, f"the project is {total >> 20} MB, over the worker's "
+                                f"{self.server.max_upload >> 20} MB limit. Exclude data with "
+                                f"a {manifest.IGNORE_FILE} file.")
+        contents = {entry[4]: entry[1] for entry in files}
+        if sum(max(size, blobs.MIN_CHARGE) for size in contents.values()) > store.quota:
+            raise ApiError(413, "the project has more files than the worker can store. "
+                                f"Exclude data with a {manifest.IGNORE_FILE} file.")
+        if spec["dry_run"]:
+            return self._json({"missing": store.missing(token_id, files)})
 
-        directory = jobs.directory(job["id"])
-        try:
-            with tempfile.TemporaryFile(dir=directory) as upload:
-                remaining = length
-                while remaining:
-                    chunk = self.rfile.read(min(remaining, 1024 * 1024))
-                    if not chunk:
-                        raise ApiError(400, "upload ended early")
-                    upload.write(chunk)
-                    remaining -= len(chunk)
-                upload.seek(0)
-                archive.extract(upload, directory / "work", max_bytes=self.server.max_upload * 4)
-        except tarfile.TarError:
-            jobs.remove(job["id"])
-            raise ApiError(400, "the uploaded project is not a valid archive") from None
-        except BaseException:
-            jobs.remove(job["id"])
-            raise
+        with store.lock(token_id):  # no eviction, and no second copy of this job, meanwhile
+            job, answer = self._new_job(token_id, spec, total)
+        if answer:  # sent without the lock: a slow reader must not hold up other uploads
+            return self._json(answer)
+
         jobs.enqueue(job)
         summary = "".join(ch if ch.isprintable() else " " for ch in " ".join(command))
         self._event(f"job {job['id']} queued: {summary[:100]}")
-        self._json(_public(job), 201)
+        self._json({"job": _public(job)}, 201)
 
-    def _discard(self, length: int) -> None:
-        # Replying while the client is still sending would lose the error message.
-        while length:
-            chunk = self.rfile.read(min(length, 1024 * 1024))
-            if not chunk:
-                break
-            length -= len(chunk)
+    def _new_job(self, token_id: str, spec: dict, total: int) -> tuple[dict | None, dict | None]:
+        """A job with its files in place, or else the answer to send instead of one."""
+        jobs, store = self.server.jobs, self.server.blobs
+        command, env, timeout = spec["command"], spec["env"], spec["timeout"]
+        files, dirs = spec["files"], spec["dirs"]
+        digest = manifest.digest_of(files, dirs)
+        job = jobs.submitted(token_id, spec["submit_id"])
+        if job:  # the reply to this very request was lost: the job is still its own
+            return None, {"job": _public(job), "existing": False}
+        job = None if spec["new"] else jobs.twin(token_id, command, env, timeout, digest)
+        if job:
+            return None, {"job": _public(job), "existing": True}
+        if spec["no_queue"] and jobs.busy():
+            raise ApiError(409, "the worker is busy")
+        if len(jobs.unfinished(token_id)) >= MAX_UNFINISHED:
+            raise ApiError(409, f"you already have {MAX_UNFINISHED} unfinished jobs; "
+                                "wait for them or cancel some")
+        if shutil.disk_usage(jobs.root).free < total + FREE_SPACE_MARGIN:
+            raise ApiError(507, "the worker does not have enough free disk space")
+        missing = store.missing(token_id, files)
+        if missing:
+            return None, {"missing": missing}
+        try:
+            job = jobs.create(token_id, command, env, timeout, spec["no_queue"],
+                              submit_id=spec["submit_id"], digest=digest,
+                              project=spec["project"])
+        except Busy as exc:
+            raise ApiError(409, str(exc)) from None
+        except OSError as exc:
+            if exc.errno not in DISK_FULL:
+                raise
+            raise ApiError(507, "the worker's disk is full") from None
+        directory = jobs.directory(job["id"])
+        try:
+            record, bad = store.materialise(token_id, files, dirs, directory / "work")
+            write_json(directory / "files.json", record)
+        except OSError as exc:
+            jobs.remove(job["id"])
+            status = 507 if exc.errno in DISK_FULL else 400
+            raise ApiError(status, f"could not write the project: {exc.strerror}") from None
+        except BaseException:
+            jobs.remove(job["id"])
+            raise
+        if bad:  # damaged in the store: ask for those again
+            jobs.remove(job["id"])
+            return None, {"missing": store.missing(token_id, files)}
+        return job, None
+
+    def _blobs(self, token_id: str) -> None:
+        length = self._length(self.server.max_body)
+        body = blobs.Body(self.rfile, length, self.headers.get("Content-Encoding") == "gzip")
+        try:
+            with self.server.upload_slot(token_id):
+                reply = self.server.blobs.receive(
+                    token_id, body, self.server.max_upload,
+                    live=lambda: self.server.auth.is_active(token_id),
+                )
+        except blobs.Revoked:
+            raise ApiError(401, "token is invalid, expired or revoked; pair again") from None
+        except OSError as exc:
+            if exc.errno not in DISK_FULL:
+                raise
+            raise ApiError(507, "the worker's disk is full") from None
+        self._json(reply)
 
     def _log(self, job: dict, query: dict) -> None:
         try:

@@ -159,6 +159,42 @@ class CliTests(unittest.TestCase):
         done = self.cli("wait", job)
         self.assertEqual((done.returncode, done.stdout), (0, "survived\n"), done.stderr)
 
+    def test_a_rerun_uploads_nothing_new(self):
+        self.pair()
+        (self.project / "data.txt").write_text("some data\n")
+        for sent in ("1 of 1 files (1 KB sent)", "0 of 1 files (0 KB sent)"):
+            result = self.cli("run", "--", "cat", "data.txt")
+            self.assertEqual((result.returncode, result.stdout), (0, "some data\n"), result.stderr)
+            self.assertIn(f"uploaded project/: {sent}", result.stderr)
+
+    def test_the_same_run_attaches_unless_new(self):
+        self.pair()
+        first = self.ok("run", "-d", "--", "sleep", "30").strip()
+        again = self.cli("run", "-d", "--", "sleep", "30")
+        self.assertEqual(again.stdout.strip(), first, again.stderr)
+        self.assertIn("Use --new", again.stderr)
+
+        busy = self.cli("run", "--no-queue", "--", "true")
+        self.assertEqual(busy.returncode, 125)
+        self.assertIn("busy", busy.stderr)
+        self.assertNotIn("uploaded", busy.stderr)
+
+        second = self.ok("run", "-d", "--new", "--", "sleep", "30").strip()
+        self.assertNotEqual(second, first)
+        for job in (second, first):
+            self.ok("cancel", job)
+
+    def test_ctrl_c_leaves_a_job_it_only_attached_to(self):
+        self.pair()
+        job = self.ok("run", "-d", "--", "sleep", "30").strip()
+        process, attached = self.start_run("sleep", "30")
+        self.assertEqual(attached, job)
+        time.sleep(1)
+        process.send_signal(signal.SIGINT)
+        self.assertEqual(process.wait(30), 130)
+        self.assertIn(self.state(job), ("queued", "running"))
+        self.ok("cancel", job)
+
     def test_long_output_tail_and_closed_pipe(self):
         self.pair()
         result = self.cli("run", "--", "sh", "-c", "seq 1 60000")

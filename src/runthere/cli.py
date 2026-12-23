@@ -393,6 +393,10 @@ def download(worker: Worker, job_id: str, paths: list[str], into: Path, exit_cod
     return exit_code
 
 
+def size_text(count: int) -> str:
+    return f"{count / (1 << 20):.1f} MB" if count >= 1 << 20 else f"{(count + 1023) >> 10} KB"
+
+
 def parse_env(items: list[str]) -> dict:
     env = {}
     for item in items:
@@ -417,12 +421,16 @@ def cmd_run(args) -> int:
     outputs = [archive.safe_relative(path) for path in args.output]
 
     worker = connect(args)
-    job, skipped, size = worker.submit(
-        directory, command, parse_env(args.env), args.timeout, args.no_wait
-    )
-    say(f"runthere: uploaded {directory.name}/ ({max(1, size >> 10)} KB compressed)")
-    if skipped:
-        say(f"runthere: not uploaded (links or special files): {', '.join(skipped[:5])}")
+    sent = worker.submit(directory, command, parse_env(args.env), args.timeout,
+                         args.no_queue, args.new, args.max_wait)
+    job = sent.job
+    say(f"runthere: uploaded {directory.name}/: {sent.sent_files} of {sent.files} files "
+        f"({size_text(sent.sent_bytes)} sent)")
+    if sent.skipped:
+        say(f"runthere: not uploaded (links or special files): {', '.join(sent.skipped[:5])}")
+    if sent.existing:
+        say(f"runthere: job {job['id']} already has this command and these files "
+            f"({job['state']}); attaching to it. Use --new to run another.")
     say(f"runthere: job {job['id']} on {worker.host}: {shlex.join(command)}")
     into = None if directory == Path.cwd().resolve() else str(directory)
     again = wait_command(job["id"], args.host, outputs, into)
@@ -434,8 +442,11 @@ def cmd_run(args) -> int:
     try:
         exit_code = follow(worker, job["id"], args.max_wait)
     except KeyboardInterrupt:
-        worker.cancel(job["id"])
-        say(f"\nrunthere: cancelled job {job['id']}")
+        if sent.existing:  # another run started it and may still be waiting for it
+            say(f"\nrunthere: stopped watching. To stop the job: runthere cancel {job['id']}")
+        else:
+            worker.cancel(job["id"])
+            say(f"\nrunthere: cancelled job {job['id']}")
         return EXIT_INTERRUPTED
 
     if exit_code is None:
@@ -562,7 +573,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument("--slots", type=int, default=1, help="jobs to run at once (default 1)")
     sub.add_argument("--docker", metavar="IMAGE", help="run every job inside this container image")
     sub.add_argument("--docker-gpus", action="store_true", help="give containers the GPUs")
-    sub.add_argument("--max-upload-mb", type=int, default=2048)
+    sub.add_argument("--max-upload-mb", type=int, default=4096,
+                     help="largest project accepted (default 4096)")
     sub.add_argument("--keep-days", type=float, default=7, help="delete finished jobs after this long (default 7)")
     sub.add_argument("--no-code", action="store_true", help="do not open pairing on start")
     code_options(sub)
@@ -608,7 +620,9 @@ def build_parser() -> argparse.ArgumentParser:
                      help="set a variable for the job; repeatable")
     sub.add_argument("--timeout", type=int, help="stop the job after this many seconds")
     sub.add_argument("-d", "--detach", action="store_true", help="submit, print the job ID and return")
-    sub.add_argument("--no-wait", action="store_true", help="fail instead of queueing if busy")
+    sub.add_argument("--no-queue", action="store_true", help="fail instead of queueing if busy")
+    sub.add_argument("--new", action="store_true",
+                     help="start another job even if the same one is unfinished")
     sub.add_argument("--max-wait", type=float, metavar="SECONDS",
                      help="stop watching after this long and exit 75; the job keeps running")
     sub.add_argument("command", nargs=argparse.REMAINDER, help="-- command and arguments")

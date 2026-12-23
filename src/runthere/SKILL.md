@@ -5,7 +5,7 @@ description: Use before running a CPU, memory or GPU heavy command (training, la
 
 # Offloading heavy work with `runthere`
 
-The user owns a second machine that can run commands for you. `runthere run` copies the current project there, runs a command, streams the output back and downloads the files you name.
+The user owns a second machine that can run commands for you. `runthere run` sends the current project there (only what changed), runs a command, streams the output back and downloads the files you name.
 
 ## 1. Check the worker
 
@@ -55,7 +55,7 @@ runthere wait <job-id> --max-wait 90 -o results/
 runthere cancel <job-id>
 ```
 
-If your own timeout or an interruption stops `runthere run`, run `runthere jobs` before retrying. The job may still be running.
+If your own timeout or an interruption stops `runthere run`, run `runthere jobs` before retrying. The job may still be running. Running the same command again on unchanged files attaches to that job; `--new` starts a second one.
 
 ## Exit codes
 
@@ -71,7 +71,7 @@ If your own timeout or an interruption stops `runthere run`, run `runthere jobs`
 
 ## What the job sees
 
-- A fresh copy of the project on each run. `.git`, `node_modules`, virtual environments, `.env` files and private keys are not uploaded. List large data files in `.runthereignore`.
+- A fresh copy of the project on each run; only changed files are sent. `.git`, `node_modules`, virtual environments, `.env` files and private keys are not uploaded. List large data files in `.runthereignore`.
 - The software installed on the worker, not on this machine. If a module or program is missing there, tell the user instead of installing it on their machine.
 - `$RUNTHERE_CACHE`, a folder that persists between your jobs. Keep datasets and model downloads there.
 - No keyboard input.
@@ -80,5 +80,5 @@ If your own timeout or an interruption stops `runthere run`, run `runthere jobs`
 
 - Offload work that is heavy. Quick commands are faster locally.
 - The worker is the user's personal machine. Run only what the task needs and cancel jobs you no longer want.
-- If it is busy, say so instead of queueing more jobs (`--no-wait` fails at once rather than queueing).
+- If it is busy, say so instead of queueing more jobs (`--no-queue` fails at once rather than queueing).
 - Do not send secrets with `--env` unless the user asks.

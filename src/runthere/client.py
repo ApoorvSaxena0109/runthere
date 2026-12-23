@@ -2,18 +2,17 @@
 
 from __future__ import annotations
 
-import base64
+import gzip
 import hmac
 import http.client
 import json
 import secrets
 import ssl
 import tarfile
-import tempfile
 from pathlib import Path
 from urllib.parse import quote
 
-from . import RunthereError, archive, security
+from . import RunthereError, Unreachable, archive, security, upload
 
 CONNECT_SECONDS = 15
 
@@ -45,10 +44,6 @@ class PinnedConnection(http.client.HTTPSConnection):
             )
 
 
-class Unreachable(RunthereError):
-    """A network failure, as opposed to the worker refusing a request."""
-
-
 def _unreachable(host: str, port: int, exc: Exception) -> Unreachable:
     return Unreachable(
         f"cannot reach {host}:{port} ({exc}). Check that `runthere serve` is running there "
@@ -61,7 +56,9 @@ def _error_from(response: http.client.HTTPResponse) -> RunthereError:
         message = json.loads(response.read())["error"]
     except (ValueError, KeyError, TypeError):
         message = f"HTTP {response.status}"
-    return RunthereError(message)
+    error = RunthereError(message)
+    error.status = response.status
+    return error
 
 
 def pair(host: str, port: int, code: str, label: str) -> tuple[str, dict]:
@@ -123,8 +120,9 @@ class Worker:
             raise error
         return connection, response
 
-    def _json(self, method: str, path: str) -> dict:
-        connection, response = self._request(method, path)
+    def _reply(self, method: str, path: str, body=None, headers: dict | None = None,
+               timeout: float = 60) -> dict:
+        connection, response = self._request(method, path, body, headers, timeout)
         try:
             return json.loads(response.read())
         except (OSError, ValueError, http.client.HTTPException) as exc:
@@ -133,44 +131,36 @@ class Worker:
             connection.close()
 
     def status(self) -> dict:
-        return self._json("GET", "/v1/status")
+        return self._reply("GET", "/v1/status")
 
     def jobs(self) -> list[dict]:
-        return self._json("GET", "/v1/jobs")["jobs"]
+        return self._reply("GET", "/v1/jobs")["jobs"]
 
     def job(self, job_id: str) -> dict:
-        return self._json("GET", f"/v1/jobs/{quote(job_id, safe='')}")
+        return self._reply("GET", f"/v1/jobs/{quote(job_id, safe='')}")
 
     def cancel(self, job_id: str) -> dict:
-        return self._json("POST", f"/v1/jobs/{quote(job_id, safe='')}/cancel")
+        return self._reply("POST", f"/v1/jobs/{quote(job_id, safe='')}/cancel")
 
     def remove(self, job_id: str) -> dict:
-        return self._json("DELETE", f"/v1/jobs/{quote(job_id, safe='')}")
+        return self._reply("DELETE", f"/v1/jobs/{quote(job_id, safe='')}")
 
     def submit(self, directory: Path, command: list[str], env: dict | None = None,
-               timeout: int | None = None, no_queue: bool = False) -> tuple[dict, list[str], int]:
-        limit = self.status()["max_upload_bytes"]
-        spec = {"command": command, "env": env or {}, "timeout": timeout, "no_queue": no_queue}
-        with tempfile.TemporaryFile() as bundle:
-            skipped = archive.pack_project(directory, bundle)
-            size = bundle.tell()
-            if size > limit:
-                raise RunthereError(
-                    f"the project is {size >> 20} MB compressed, over the worker's "
-                    f"{limit >> 20} MB limit. Exclude data with a {archive.IGNORE_FILE} file."
-                )
-            bundle.seek(0)
-            connection, response = self._request("POST", "/v1/jobs", bundle, {
-                "Content-Type": "application/gzip",
-                "Content-Length": str(size),
-                "X-Runthere-Spec": base64.b64encode(json.dumps(spec).encode()).decode(),
-            }, timeout=600)
-            try:
-                return json.loads(response.read()), skipped, size
-            except (OSError, ValueError, http.client.HTTPException) as exc:
-                raise _unreachable(self.host, self.port, exc) from exc
-            finally:
-                connection.close()
+               timeout: int | None = None, no_queue: bool = False, new: bool = False,
+               max_wait: float | None = None) -> upload.Submitted:
+        return upload.submit(self, directory, command, env, timeout, no_queue, new, max_wait)
+
+    def post_job(self, spec: dict, timeout: float) -> dict:
+        """The new (or matching) job, or what has to be uploaded first."""
+        body = gzip.compress(json.dumps(spec).encode(), 1)
+        return self._reply("POST", "/v1/jobs", body, {"Content-Type": "application/json",
+                                                      "Content-Encoding": "gzip"}, timeout)
+
+    def post_blobs(self, body, length: int, compressed: bool) -> dict:
+        headers = {"Content-Type": "application/octet-stream", "Content-Length": str(length)}
+        if compressed:
+            headers["Content-Encoding"] = "gzip"
+        return self._reply("POST", "/v1/blobs", body, headers, upload.POST_SECONDS)
 
     def read_log(self, job_id: str, offset: int,
                  wait: float | None = None) -> tuple[bytes, int, str, int | None]:

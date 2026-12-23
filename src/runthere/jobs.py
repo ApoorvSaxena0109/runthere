@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import queue
 import secrets
@@ -73,28 +74,54 @@ class JobManager:
         with self.lock:
             return sum(1 for job in self.jobs.values() if job["state"] not in FINISHED)
 
+    def busy(self) -> bool:
+        return self.active_count() >= self.slots
+
+    def submitted(self, token_id: str, submit_id: str) -> dict | None:
+        """The job this submission already made, if the reply to it was lost."""
+        return next((job for job in self.list(token_id) if job.get("submit_id") == submit_id), None)
+
+    def unfinished(self, token_id: str) -> list[dict]:
+        return [job for job in self.list(token_id) if job["state"] not in FINISHED]
+
+    def twin(self, token_id: str, command: list[str], env: dict, timeout: int | None,
+             digest: str) -> dict | None:
+        """An unfinished job that would do exactly the same."""
+        wanted = (command, env, timeout, digest)
+        for job in self.unfinished(token_id):
+            if (job["id"] not in self.cancel_requested
+                    and (job["command"], job["env"], job["timeout"], job.get("digest")) == wanted):
+                return job
+        return None
+
     def create(self, token_id: str, command: list[str], env: dict,
-               timeout: int | None, reject_if_busy: bool) -> dict:
+               timeout: int | None, reject_if_busy: bool, **details) -> dict:
         with self.lock:
-            if reject_if_busy and self.active_count() >= self.slots:
+            if reject_if_busy and self.busy():
                 raise Busy("the worker is busy")
             job = {
                 "id": secrets.token_hex(6), "token_id": token_id, "command": command,
                 "env": env, "timeout": timeout, "state": "uploading",
                 "created": time.time(), "started": None, "finished": None, "exit_code": None,
+                **details,
             }
-            private_dir(self.directory(job["id"]))
-            private_dir(self.directory(job["id"]) / "work")
-            (self.directory(job["id"]) / "output.log").touch()
+            try:
+                private_dir(self.directory(job["id"]))
+                private_dir(self.directory(job["id"]) / "work")
+                (self.directory(job["id"]) / "output.log").touch()
+                self._update(job)
+            except BaseException:  # a full disk, most likely: leave no half-made job
+                shutil.rmtree(self.directory(job["id"]), ignore_errors=True)
+                raise
             self.jobs[job["id"]] = job
-            self._update(job)
         return job
 
     def enqueue(self, job: dict) -> None:
         with self.lock:
             if job["state"] != "uploading":  # cancelled while the upload was arriving
                 return
-            self._update(job, state="queued")
+            with contextlib.suppress(OSError):  # disk full: run it anyway, from memory
+                self._update(job, state="queued")
         self.pending.put(job["id"])
 
     def get(self, job_id: str, token_id: str) -> dict | None:

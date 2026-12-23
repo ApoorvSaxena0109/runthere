@@ -15,7 +15,7 @@ Share this machine. Runs until Ctrl+C, then cancels running jobs.
 | `--slots N` | `1` | Jobs run at once; others queue |
 | `--docker IMAGE` | off | Run each job in a container from this image. The image's entrypoint applies, as with `docker run` |
 | `--docker-gpus` | off | Give containers the GPUs |
-| `--max-upload-mb N` | `2048` | Largest compressed project accepted. Unpacked size may be four times this |
+| `--max-upload-mb N` | `4096` | Largest project accepted, adding up the size of every file. Each token may keep twice this in uploaded files |
 | `--keep-days N` | `7` | Delete finished jobs after this long |
 | `--no-code` | off | Do not open pairing on start |
 | `--code-ttl SECONDS` | `600` | Lifetime of the pairing code |
@@ -81,7 +81,11 @@ Operating system, CPU count and load, memory, GPUs, running and queued jobs, and
 
 ### `runthere run [options] -- command [args...]`
 
-Upload a project, run a command there and stream its output.
+Send a project to the worker, run a command there and stream its output. Only file contents the worker does not already hold are uploaded, and an interrupted upload continues where it can on the next run. Each job starts in a new folder holding exactly the project's files.
+
+Symbolic links and special files are not uploaded. Neither are `.git`, `node_modules`, virtual environments, tool caches, common secret files or anything matching a line of `.runthereignore`.
+
+If an unfinished job of yours has the same command, `--env` values, timeout and files, `run` attaches to it instead of starting a second one. Ctrl+C then only stops watching.
 
 | Option | Meaning |
 |---|---|
@@ -90,7 +94,8 @@ Upload a project, run a command there and stream its output.
 | `--env KEY=VALUE` | Set a variable for the job. `--env KEY` copies it from your shell. Repeatable |
 | `--timeout SECONDS` | Stop the job after this long |
 | `-d`, `--detach` | Submit, print the job ID and return. Fetch results later with `wait -o` |
-| `--no-wait` | Fail if the worker is busy instead of queueing |
+| `--no-queue` | Fail if the worker is busy instead of queueing. Checked before anything is uploaded |
+| `--new` | Start another job even if the same one is unfinished |
 | `--max-wait SECONDS` | Stop watching after this long and exit 75; the job continues |
 
 The command is run directly, not through a shell. For shell syntax use `-- sh -c '...'`. Standard error of the job is merged into standard output. Jobs receive no standard input.
@@ -170,4 +175,5 @@ Without Docker, jobs also inherit a short list from the environment of `runthere
 | Path under `RUNTHERE_HOME` | Contents |
 |---|---|
 | `hosts.json` | Saved workers and their tokens, readable only by you |
-| `server/` | The worker's certificate and key, token hashes, job files and caches |
+| `server/` | The worker's certificate and key, token hashes, uploaded files, job files and caches |
+| `cache/` | On the client, hashes of project files, so unchanged ones are not read again. Safe to delete |

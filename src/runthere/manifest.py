@@ -1,0 +1,283 @@
+"""What a project consists of: ignore rules, path checks, scanning and safe opening."""
+
+from __future__ import annotations
+
+import fnmatch
+import hashlib
+import json
+import os
+import re
+import stat
+import time
+import unicodedata
+from pathlib import Path
+
+from . import RunthereError
+from .store import home, private_dir, write_json
+
+# Version control, local environments, caches and files that usually hold secrets.
+DEFAULT_IGNORES = (
+    ".git", "node_modules", "__pycache__", "*.pyc", ".venv", "venv", ".DS_Store",
+    ".env", ".env.*", "*.pem", "*.key", "id_rsa*", "id_ed25519*",
+    ".ssh", ".aws", ".netrc", ".npmrc", ".pypirc", ".runthere",
+    "*.runthere-part", ".pytest_cache", ".mypy_cache", ".ruff_cache",
+)
+IGNORE_FILE = ".runthereignore"
+
+MAX_ENTRIES = 200_000
+MAX_DEPTH = 64
+MAX_NAME = 255
+MAX_PATH = 4096
+MAX_NUMBER = 2**63 - 1
+SHA256 = re.compile(r"[0-9a-f]{64}")
+EMPTY = hashlib.sha256().hexdigest()
+CHUNK = 1 << 20
+
+
+def permissions(mode: int) -> int:
+    """Never set-id or writable by others; always readable and writable by the owner."""
+    return (mode & 0o755) | 0o600
+
+
+def load_ignores(root: Path) -> list[str]:
+    patterns = list(DEFAULT_IGNORES)
+    ignore_file = root / IGNORE_FILE
+    if ignore_file.is_file():
+        # Whatever its bytes are, read it; an editor's byte order mark is not part of a pattern.
+        text = ignore_file.read_text(encoding="utf-8-sig", errors="surrogateescape")
+        for line in text.splitlines():
+            line = line.strip()
+            if line and not line.startswith("#"):
+                patterns.append(line.rstrip("/"))
+    return patterns
+
+
+def ignored(relative: str, patterns: list[str]) -> bool:
+    name = relative.rsplit("/", 1)[-1]
+    return any(fnmatch.fnmatch(name, p) or fnmatch.fnmatch(relative, p) for p in patterns)
+
+
+def check_path(path) -> str:
+    """Accept only a plain relative path that any worker can create."""
+    if not isinstance(path, str):
+        raise RunthereError(f"not a path: {path!r}")
+    try:
+        encoded = path.encode("utf-8")
+    except UnicodeEncodeError:
+        raise RunthereError(f"file name is not valid UTF-8: {path!r}") from None
+    parts = path.split("/")
+    if "\0" in path or any(part in ("", ".", "..") for part in parts):
+        raise RunthereError(f"path must be relative and stay inside the project: {path!r}")
+    if (len(encoded) > MAX_PATH or len(parts) > MAX_DEPTH
+            or any(len(part.encode()) > MAX_NAME for part in parts)):
+        raise RunthereError(f"path is too long or too deep: {path[:100]!r}")
+    return path
+
+
+def _number(value) -> bool:
+    return type(value) is int and 0 <= value <= MAX_NUMBER
+
+
+def validate(files, dirs, fold: bool = False) -> None:
+    """Reject a manifest that could not come from a real project tree.
+
+    With `fold`, names that a case-insensitive filesystem would merge count as equal.
+    """
+    if not isinstance(files, list) or not isinstance(dirs, list):
+        raise RunthereError("malformed manifest")
+    if len(files) + len(dirs) > MAX_ENTRIES:
+        raise RunthereError(f"too many files and folders (the limit is {MAX_ENTRIES})")
+
+    def key(path: str) -> str:
+        return unicodedata.normalize("NFC", path).casefold() if fold else path
+
+    listed: set[str] = set()
+    file_keys: set[str] = set()
+    folders: dict[str, str] = {}  # every folder that must exist, by key, as spelled
+    sizes: dict[str, int] = {}
+
+    def folder(path: str) -> None:
+        while path:
+            known = folders.get(key(path))
+            if known is not None:
+                if known != path:
+                    raise RunthereError(f"two folders differ only in case: {known!r}, {path!r}")
+                return  # its parents are recorded already
+            folders[key(path)] = path
+            if len(folders) > MAX_ENTRIES:
+                raise RunthereError(f"too many folders (the limit is {MAX_ENTRIES})")
+            path = path.rpartition("/")[0]
+
+    def add(path: str) -> None:
+        if key(path) in listed:
+            raise RunthereError(f"listed twice: {path!r}")
+        listed.add(key(path))
+
+    for entry in files:
+        if not isinstance(entry, list) or len(entry) != 5:
+            raise RunthereError("malformed manifest entry")
+        path, size, mode, mtime_ns, digest = entry
+        check_path(path)
+        if not (_number(size) and _number(mode) and mode <= 0o7777 and _number(mtime_ns)
+                and isinstance(digest, str) and SHA256.fullmatch(digest)):
+            raise RunthereError(f"malformed manifest entry for {path!r}")
+        if (size == 0) != (digest == EMPTY) or sizes.setdefault(digest, size) != size:
+            raise RunthereError(f"size and hash contradict each other for {path!r}")
+        add(path)
+        file_keys.add(key(path))
+        folder(path.rpartition("/")[0])
+    for path in dirs:
+        check_path(path)
+        add(path)
+        folder(path)
+    if not file_keys.isdisjoint(folders):
+        raise RunthereError("a path is listed both as a file and as a folder")
+
+
+def digest_of(files: list, dirs: list) -> str:
+    """One value that changes whenever anything in the manifest does."""
+    canonical = json.dumps([sorted(files), sorted(dirs)], separators=(",", ":"))
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def open_beneath(root: Path, relative: str) -> tuple[int, os.stat_result]:
+    """Open a regular file under `root` for reading without following any link.
+
+    Job files are hostile: a job can plant links to the worker's key, or FIFOs.
+    """
+    parts = check_path(relative).split("/")
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC
+    current = os.open(root, flags | os.O_DIRECTORY)
+    try:
+        for part in parts[:-1]:
+            below = os.open(part, flags | os.O_DIRECTORY, dir_fd=current)
+            os.close(current)
+            current = below
+        # Non-blocking, or opening a FIFO would wait for a writer.
+        opened = os.open(parts[-1], flags | os.O_NONBLOCK, dir_fd=current)
+    finally:
+        os.close(current)
+    info = os.fstat(opened)
+    if not stat.S_ISREG(info.st_mode):
+        os.close(opened)
+        raise RunthereError(f"not a regular file: {relative}")
+    return opened, info
+
+
+def _signature(info: os.stat_result) -> list[int]:
+    return [info.st_size, info.st_mtime_ns, info.st_ino, info.st_ctime_ns]
+
+
+def hash_file(path: str) -> tuple[str, int, os.stat_result, bool]:
+    """Hash, size read, status and whether the file held still while it was read."""
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as handle:
+        before = os.fstat(fd)
+        hasher, size = hashlib.sha256(), 0
+        for chunk in iter(lambda: handle.read(CHUNK), b""):
+            hasher.update(chunk)
+            size += len(chunk)
+        after = os.fstat(fd)
+    return hasher.hexdigest(), size, after, _signature(before) == _signature(after)
+
+
+class StatCache:
+    """Remembers hashes, so that unchanged files are not read again. Best effort only."""
+
+    def __init__(self, root: Path):
+        name = hashlib.sha256(os.fsencode(root)).hexdigest()[:32]
+        self.path = home() / "cache" / f"{name}.json"
+        try:
+            entries = json.loads(self.path.read_bytes())
+        except (OSError, ValueError, RecursionError):
+            entries = {}
+        self.entries = entries if isinstance(entries, dict) else {}
+
+    def lookup(self, relative: str, info: os.stat_result) -> str | None:
+        entry = self.entries.get(relative)
+        if (isinstance(entry, list) and len(entry) == 5 and entry[:4] == _signature(info)
+                and isinstance(entry[4], str) and SHA256.fullmatch(entry[4])):
+            return entry[4]
+        return None
+
+    def store(self, relative: str, info: os.stat_result, digest: str) -> None:
+        # A file written in the last moments could change again within the same timestamp.
+        if info.st_mtime_ns < time.time_ns() - 2_000_000_000:
+            self.entries[relative] = [*_signature(info), digest]
+
+    def drop(self, relative: str) -> None:
+        self.entries.pop(relative, None)
+
+    def keep(self, paths: set[str]) -> None:
+        self.entries = {path: entry for path, entry in self.entries.items() if path in paths}
+
+    def save(self) -> None:
+        try:  # agent sandboxes may forbid the write
+            private_dir(home())
+            private_dir(self.path.parent)
+            write_json(self.path, self.entries)
+        except OSError:
+            pass
+
+
+def file_entry(path: str, relative: str, info: os.stat_result,
+               cache: StatCache | None = None) -> list:
+    """The manifest line `[path, size, mode, mtime_ns, sha256]` for one file."""
+    digest = cache.lookup(relative, info) if cache else None
+    size = info.st_size
+    if digest is None:
+        digest, size, info, steady = hash_file(path)
+        if cache and steady:
+            cache.store(relative, info, digest)
+    return [relative, size, permissions(info.st_mode), max(0, info.st_mtime_ns), digest]
+
+
+def _unlistable(error: OSError) -> None:
+    """Fail on a folder that cannot be listed: a job would run without its files."""
+    if not isinstance(error, (FileNotFoundError, NotADirectoryError)):  # gone meanwhile
+        raise error
+
+
+def scan(root: Path, cache: StatCache | None = None) -> tuple[list, list, list[str]]:
+    """The files and otherwise empty folders of a project, and what was left out."""
+    root = root.resolve()
+    patterns = load_ignores(root)
+    files: list = []
+    folders: list[str] = []
+    skipped: list[str] = []
+    for current, directories, names in os.walk(root, onerror=_unlistable):
+        prefix = "" if current == str(root) else Path(current).relative_to(root).as_posix() + "/"
+        kept = []
+        for name in sorted(directories):
+            relative = prefix + name
+            if ignored(relative, patterns):
+                continue
+            if os.path.islink(os.path.join(current, name)):
+                skipped.append(relative)
+                continue
+            folders.append(check_path(relative))
+            kept.append(name)
+        directories[:] = kept
+        for name in sorted(names):
+            relative = prefix + name
+            if ignored(relative, patterns):
+                continue
+            path = os.path.join(current, name)
+            try:
+                info = os.lstat(path)
+                if not stat.S_ISREG(info.st_mode):
+                    skipped.append(relative)
+                    continue
+                check_path(relative)
+                files.append(file_entry(path, relative, info, cache))
+            except FileNotFoundError:  # deleted while we were looking
+                continue
+    occupied: set[str] = set()
+    for entry in files:
+        parent = entry[0].rpartition("/")[0]
+        while parent and parent not in occupied:
+            occupied.add(parent)
+            parent = parent.rpartition("/")[0]
+    if cache:
+        cache.keep({entry[0] for entry in files})
+    return files, [name for name in folders if name not in occupied], skipped

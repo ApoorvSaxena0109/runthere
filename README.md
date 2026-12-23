@@ -33,7 +33,7 @@ You start one command on the machine that has power to spare. You pair with it o
   (SSH server, agent, VM)                         (laptop, desktop, GPU box)
 
   runthere run -- python train.py
-    1. uploads the project        ── TLS ──▶      runthere serve
+    1. uploads what changed       ── TLS ──▶      runthere serve
     2. streams the output         ◀───────         runs the command
     3. downloads the results      ◀───────         keeps the files until you fetch them
 ```
@@ -138,7 +138,7 @@ runthere run -o model.txt -- python3 train.py
 ```
 
 ```
-runthere: uploaded project/ (1 KB compressed)
+runthere: uploaded project/: 1 of 1 files (1 KB sent)
 runthere: job 1bc58572960c on 192.168.1.42: python3 train.py
 training...
 runthere: job 1bc58572960c succeeded
@@ -202,7 +202,7 @@ See [docs/agents.md](docs/agents.md) for the full guide.
 
 ## Running jobs
 
-**What is uploaded.** The current directory, or `--dir`. These are always left out: `.git`, `node_modules`, virtual environments, `__pycache__`, and common secret files (`.env`, `*.pem`, `*.key`, SSH and cloud credentials). Add your own patterns, one per line, to `.runthereignore`. Symbolic links are not uploaded. The list is a safety net, not a secret scanner.
+**What is uploaded.** The current directory, or `--dir`; after the first run, only files the worker does not already hold are sent. These are always left out: `.git`, `node_modules`, virtual environments, tool caches such as `__pycache__`, and common secret files (`.env`, `*.pem`, `*.key`, SSH and cloud credentials). Add your own patterns, one per line, to `.runthereignore`. Symbolic links are not uploaded. The list is a safety net, not a secret scanner.
 
 **Results.** Files the job writes stay on the worker until you fetch them with `-o` or `runthere pull`. Finished jobs are deleted after 7 days.
 
@@ -228,7 +228,7 @@ runthere logs <job-id> --follow
 runthere wait <job-id> -o checkpoints/
 ```
 
-**Interrupting.** Ctrl+C in `runthere run` cancels the job. A lost connection or a killed client does not.
+**Interrupting.** Ctrl+C in `runthere run` cancels the job it started. A lost connection or a killed client does not. Running the same command on the same files attaches to the unfinished job; `--new` starts another.
 
 ## Isolating jobs
 
@@ -291,8 +291,8 @@ This is version 0.1.0.
 - The test suite covers pairing, tokens, job execution, transfers and failure handling. CI runs it on Linux and macOS.
 - Runs between two separate network hosts have been checked using a Linux machine and a Linux container, directly and through the SSH reverse tunnel.
 - GPU reporting and `--docker-gpus` have **not** been tried on real GPU hardware. Reports are welcome.
-- runthere is not a cluster scheduler. It does not split one computation across machines, redirect programs automatically, synchronise files incrementally or forward keyboard input to jobs.
-- Every job uploads the project again.
+- runthere is not a cluster scheduler. It does not split one computation across machines, redirect programs automatically or forward keyboard input to jobs.
+- Uploads are incremental; downloads are not, so each `-o` path is transferred whole.
 
 ## Uninstall
 

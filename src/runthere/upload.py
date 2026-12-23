@@ -1,0 +1,279 @@
+"""Sending a project to a worker: only what it does not already hold."""
+
+from __future__ import annotations
+
+import gzip
+import hashlib
+import os
+import secrets
+import shutil
+import tempfile
+import time
+import zlib
+from dataclasses import dataclass
+from pathlib import Path
+
+from . import RunthereError, Unreachable, blobs, manifest
+
+BATCH_BYTES = 32 << 20  # about this much file content per request
+POST_SECONDS = 600  # the worker copies the whole project before it answers
+STALLS = 3  # rounds in a row that may bring nothing new before giving up
+RETRIES = 3
+
+
+@dataclass
+class Submitted:
+    job: dict
+    existing: bool  # an unfinished job with the same command and files was already there
+    skipped: list[str]  # links and special files, which are never uploaded
+    files: int
+    sent_files: int
+    sent_bytes: int
+
+
+class Project:
+    """The listing of a directory, kept true to what is actually sent."""
+
+    def __init__(self, root: Path):
+        self.root = root.resolve()
+        self.cache = manifest.StatCache(self.root)
+        files, self.dirs, self.skipped = manifest.scan(self.root, self.cache)
+        self.cache.save()
+        manifest.validate(files, self.dirs)
+        self.files = {entry[0]: entry for entry in files}
+        self.sent: set[str] = set()
+        self.sent_bytes = 0
+        self.stale = False  # something was forgotten since the cache was last saved
+
+    def size(self) -> int:
+        return sum(entry[1] for entry in self.files.values())
+
+    def forget(self, path: str) -> None:
+        """Hash the file again next time: what was remembered about it is wrong."""
+        self.cache.drop(path)
+        self.stale = True
+
+    def save_cache(self) -> None:
+        if self.stale:
+            self.cache.save()
+            self.stale = False
+
+    def open(self, path: str):
+        """The file, or None if it is no longer a plain file of this project."""
+        try:
+            fd, _ = manifest.open_beneath(self.root, path)
+        except PermissionError:
+            raise
+        except (OSError, RunthereError):
+            self.forget(path)
+            del self.files[path]
+            return None
+        return os.fdopen(fd, "rb")
+
+
+def _wait_turn(call, *args):
+    """Retry while the worker is busy with other uploads of this token."""
+    for attempt in range(20):
+        try:
+            return call(*args)
+        except RunthereError as exc:
+            if getattr(exc, "status", None) != 429:
+                raise
+            time.sleep(min(2.0, 0.2 * (attempt + 1)))
+    return call(*args)
+
+
+def submit(worker, directory: Path, command: list[str], env: dict | None = None,
+           timeout: int | None = None, no_queue: bool = False, new: bool = False,
+           max_wait: float | None = None) -> Submitted:
+    """Create a job from `directory`, uploading whatever the worker lacks."""
+    limit = worker.status()["max_upload_bytes"]
+    project = Project(directory)
+    patience = POST_SECONDS if max_wait is None else min(POST_SECONDS, max(10, max_wait))
+    spec = {
+        "command": command, "env": env or {}, "timeout": timeout, "no_queue": no_queue,
+        "dry_run": False, "new": new, "submit_id": secrets.token_hex(16),
+        "project": project.root.name.encode("utf-8", "replace").decode()[:255],
+    }
+    fewest, stalls, drops = None, 0, 0
+    while True:
+        total = project.size()
+        if total > limit:
+            raise RunthereError(
+                f"the project is {total >> 20} MB, over the worker's {limit >> 20} MB limit. "
+                f"Exclude data with a {manifest.IGNORE_FILE} file."
+            )
+        spec.update(files=list(project.files.values()), dirs=project.dirs)
+        try:
+            reply = _wait_turn(worker.post_job, spec, patience)
+        except Unreachable:
+            # The submit_id makes this safe to repeat even if the job was created.
+            drops += 1
+            if drops > RETRIES:
+                raise
+            time.sleep(1)
+            continue
+        if "job" in reply:
+            return Submitted(reply["job"], bool(reply.get("existing")), project.skipped,
+                             len(project.files), len(project.sent), project.sent_bytes)
+
+        sizes = {entry[4]: entry[1] for entry in project.files.values()}
+        lacking = sum(sizes.get(digest, 0) - offset for digest, offset in reply["missing"])
+        if fewest is None or lacking < fewest:
+            fewest, stalls, drops = lacking, 0, 0
+        else:
+            stalls += 1
+            if stalls >= STALLS:
+                wanted = {digest for digest, _ in reply["missing"]}
+                names = sorted(p for p, entry in project.files.items() if entry[4] in wanted)
+                raise RunthereError(
+                    f"the worker still lacks {len(names)} file(s) after several attempts: "
+                    + ", ".join(names[:5])
+                )
+        try:
+            _send(worker, project, reply["missing"], limit)
+        except Unreachable:
+            # Whatever arrived is kept, so ask again what is still missing.
+            drops += 1
+            if drops > RETRIES:
+                raise
+            time.sleep(1)
+        finally:
+            project.save_cache()  # once a round, not once a file: the cache can be large
+
+
+def _compressible(project: Project, path: str, size: int) -> bool:
+    if size < 4096:
+        return True
+    handle = project.open(path)
+    if handle is None:
+        return True
+    with handle:
+        head = handle.read(64 << 10)
+    return len(zlib.compress(head, 1)) < 0.9 * len(head)
+
+
+def _send(worker, project: Project, missing: list, limit: int) -> None:
+    """Upload the missing contents, compressible and other files in separate requests."""
+    paths = {entry[4]: path for path, entry in project.files.items()}
+    groups: dict[bool, list] = {True: [], False: []}
+    for digest, offset in missing:
+        path = paths.get(digest)
+        if path is not None:
+            size = project.files[path][1]
+            groups[_compressible(project, path, size)].append((path, offset))
+    for compressed, items in groups.items():
+        batch: list = []
+        total = 0
+        for path, offset in items:
+            entry = project.files.get(path)
+            if entry is None:
+                continue
+            length = entry[1] - offset + blobs.MAX_HEADER
+            if batch and total + length > min(BATCH_BYTES, limit):
+                _send_batch(worker, project, batch, compressed, limit)
+                batch, total = [], 0
+            batch.append((path, offset))
+            total += length
+        if batch:
+            _send_batch(worker, project, batch, compressed, limit)
+
+
+def _send_batch(worker, project: Project, batch: list, compressed: bool, limit: int) -> None:
+    # Spooled to a file first: the request needs its length, and a file that
+    # changed under us has to be taken out again.
+    with tempfile.TemporaryFile() as spool:
+        frames = {}
+        for path, offset in batch:
+            frame = _add_frame(project, spool, path, offset, limit)
+            if frame:
+                frames[frame[0]] = (path, frame[1])
+        if not frames:
+            return
+        if compressed:
+            with tempfile.TemporaryFile() as squeezed:
+                spool.seek(0)
+                with gzip.GzipFile(fileobj=squeezed, mode="wb", compresslevel=1) as writer:
+                    shutil.copyfileobj(spool, writer, manifest.CHUNK)
+                reply = _post(worker, squeezed, True)
+        else:
+            reply = _post(worker, spool, False)
+    for digest in reply["stored"]:
+        if digest in frames:
+            path, length = frames[digest]
+            project.sent.add(path)
+            project.sent_bytes += length
+    for failure in reply["failed"]:
+        if failure["h"] not in frames:
+            continue
+        path = frames[failure["h"]][0]
+        if failure["reason"] == "too_large":
+            raise RunthereError(f"the worker has no room to store {path}")
+        if failure["reason"] == "hash":
+            project.forget(path)
+
+
+def _post(worker, body, compressed: bool) -> dict:
+    length = body.seek(0, os.SEEK_END)
+
+    def post():
+        body.seek(0)
+        return worker.post_blobs(body, length, compressed)
+
+    return _wait_turn(post)
+
+
+def _add_frame(project: Project, spool, path: str, offset: int,
+               limit: int) -> tuple[str, int] | None:
+    """Append one file's frame, returning its hash and length; None if there is nothing to send."""
+    handle = project.open(path)
+    if handle is None:
+        return None
+    _, size, mode, _, digest = project.files[path]
+    with handle:
+        start = spool.tell()
+        spool.write(blobs.header(digest, size - offset, offset))
+        if _copy(handle, spool, size, offset) == digest:
+            return digest, size - offset
+        # Rewritten since it was listed: list and send a copy of what it holds now.
+        spool.seek(start)
+        spool.truncate()
+        project.forget(path)
+        info = os.fstat(handle.fileno())
+        if project.size() - size + info.st_size > limit:  # before a copy of it fills the disk
+            raise RunthereError(
+                f"{path} grew while it was being sent and takes the project over the worker's "
+                f"{limit >> 20} MB limit. Exclude it with a {manifest.IGNORE_FILE} file."
+            )
+        handle.seek(0)
+        with tempfile.TemporaryFile() as snapshot:
+            hasher, left = hashlib.sha256(), info.st_size
+            while left:
+                chunk = handle.read(min(left, manifest.CHUNK))
+                if not chunk:
+                    break
+                snapshot.write(chunk)
+                hasher.update(chunk)
+                left -= len(chunk)
+            size, digest = info.st_size - left, hasher.hexdigest()
+            project.files[path] = [path, size, mode, max(0, info.st_mtime_ns), digest]
+            if not size:
+                return None
+            snapshot.seek(0)
+            spool.write(blobs.header(digest, size, 0))
+            shutil.copyfileobj(snapshot, spool, manifest.CHUNK)
+    return digest, size
+
+
+def _copy(source, spool, size: int, offset: int) -> str | None:
+    """Write bytes `offset` to `size` and return the hash of the first `size`."""
+    hasher = hashlib.sha256()
+    position = 0
+    while position < size:
+        chunk = source.read(min(size - position, manifest.CHUNK))
+        if not chunk:
+            return None  # shorter than it was
+        hasher.update(chunk)
+        spool.write(chunk[max(0, offset - position):])
+        position += len(chunk)
+    return hasher.hexdigest()
