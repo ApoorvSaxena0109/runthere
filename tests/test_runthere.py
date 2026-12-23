@@ -1,7 +1,5 @@
-import io
 import os
 import shutil
-import tarfile
 import tempfile
 import threading
 import time
@@ -9,18 +7,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from runthere import RunthereError, archive, manifest, security
+from test_results import FakeWorker
+
+from runthere import RunthereError, download, manifest, results, security
 from runthere.client import Worker, pair
 from runthere.jobs import FINISHED
 from runthere.server import WorkerServer
-
-
-def tar_with(member: tarfile.TarInfo, data: bytes = b"") -> io.BytesIO:
-    bundle = io.BytesIO()
-    with tarfile.open(fileobj=bundle, mode="w:gz") as tar:
-        tar.addfile(member, io.BytesIO(data))
-    bundle.seek(0)
-    return bundle
 
 
 class SecurityTests(unittest.TestCase):
@@ -36,7 +28,7 @@ class SecurityTests(unittest.TestCase):
         self.assertNotEqual(one, security.pairing_proof("client", "ABCD-2345", "bb", "00"))
 
 
-class ArchiveTests(unittest.TestCase):
+class ResultFileTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -53,54 +45,65 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual([entry[0] for entry in files], [".runthereignore", "main.py"])
         self.assertEqual(skipped, ["link"])
 
-    def test_hostile_archives_are_rejected(self):
-        escape = tarfile.TarInfo("../escape")
-        link = tarfile.TarInfo("link")
-        link.type, link.linkname = tarfile.SYMTYPE, "/etc/passwd"
-        for member in (escape, tarfile.TarInfo("/absolute"), link):
-            with self.assertRaises(RunthereError):
-                archive.extract(tar_with(member), self.root / "out")
+    def job(self) -> Path:
+        """A job folder that was given no files; returns its work folder."""
+        (self.root / "job" / "work").mkdir(parents=True)
+        (self.root / "job" / results.RECORD).write_text("[]")
+        return self.root / "job" / "work"
+
+    def listed(self, *paths) -> tuple[list, list]:
+        reply = results.describe(self.root / "job", {"paths": list(paths)})
+        return [entry["path"] for entry in reply["files"]], reply["unmatched"]
+
+    def test_hostile_downloads_are_rejected(self):
+        out = self.root / "out"
+        out.mkdir()
+        with mock.patch.dict(os.environ, {"RUNTHERE_HOME": str(self.root / "home")}):
+            for path in ("../escape", "/absolute"):
+                with self.assertRaises(RunthereError):
+                    download.download(FakeWorker({path: b"x"}), "0" * 12, out, changed=True)
+            (out / "link").symlink_to("/etc")
+            report = download.download(FakeWorker({"link/passwd": b"x"}), "0" * 12, out,
+                                       paths=["link"])
+        self.assertEqual((report.written, len(report.conflicts)), ([], 1))
+        self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["out"])
 
     def test_result_cannot_follow_a_link_out_of_the_job(self):
-        work = self.root / "work"
-        work.mkdir()
+        work = self.job()
         (work / "sneaky").symlink_to("/etc")
-        with self.assertRaises(RunthereError):
-            archive.pack_path(work, "sneaky/hostname", io.BytesIO())
+        self.assertEqual(self.listed("sneaky/hostname"), ([], ["sneaky/hostname"]))
+        with self.assertRaises(OSError):
+            results.send(self.root / "job", "sneaky/hostname", 0, self.fail, None)
 
     def test_links_and_fifos_in_a_result_folder_are_left_out(self):
-        work = self.root / "work"
-        (work / "out").mkdir(parents=True)
+        work = self.job()
+        (work / "out").mkdir()
         (work / "out" / "data").write_text("result")
         (work / "out" / "file-link").symlink_to("/etc/hostname")
         (work / "out" / "folder-link").symlink_to("/etc")
         os.mkfifo(work / "out" / "pipe")
-        bundle = io.BytesIO()
-        archive.pack_path(work, "out", bundle)
-        bundle.seek(0)
-        self.assertEqual(archive.extract(bundle, self.root / "into"), ["out/data"])
+        self.assertEqual(self.listed("out"), (["out/data"], []))
+        self.assertEqual(self.listed("out/pipe"), ([], ["out/pipe"]))
         with self.assertRaises(RunthereError):
-            archive.pack_path(work, "out/pipe", io.BytesIO())
+            results.send(self.root / "job", "out/pipe", 0, self.fail, None)
 
-    def test_a_folder_swapped_for_a_link_while_packing_is_not_followed(self):
+    def test_a_folder_swapped_for_a_link_while_listing_is_not_followed(self):
         outside = self.root / "outside"
         outside.mkdir()
         (outside / "data").write_text("private")
-        work = self.root / "work"
+        work = self.job()
         (work / "out" / "sub").mkdir(parents=True)
         (work / "out" / "sub" / "data").write_text("result")
-        walk = os.walk
+        entry = results._entry
 
-        def swapping(top, *args, **kwargs):
-            for current, directories, files in walk(top, *args, **kwargs):
-                if current.endswith("sub"):  # listed, not yet read
-                    shutil.rmtree(current)
-                    os.symlink(outside, current)
-                yield current, directories, files
+        def swapping(top, path):
+            if path == "out/sub/data":  # listed, not yet read
+                shutil.rmtree(work / "out" / "sub")
+                os.symlink(outside, work / "out" / "sub")
+            return entry(top, path)
 
-        with mock.patch.object(archive.os, "walk", swapping):
-            with self.assertRaises(RunthereError):
-                archive.pack_path(work, "out", io.BytesIO())
+        with mock.patch.object(results, "_entry", swapping):
+            self.assertEqual(self.listed("out")[0], [])
 
 
 class EndToEndTests(unittest.TestCase):

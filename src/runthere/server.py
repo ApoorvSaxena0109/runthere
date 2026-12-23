@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import RunthereError, __version__, archive, blobs, manifest, security, system
+from . import RunthereError, __version__, blobs, manifest, results, security, system
 from .auth import WorkerAuth
 from .jobs import FINISHED, Busy, JobManager, env_file_problem
 from .store import write_json
@@ -29,6 +29,8 @@ from .store import write_json
 LOG_CHUNK = 64 * 1024
 LONG_POLL_SECONDS = 20
 MAX_JSON_BODY = 4096
+MAX_RESULT_BODY = 4 << 20  # of /files and /fetch
+MAX_FETCH = 1000  # files in one /fetch
 MAX_CONNECTIONS = 64
 UNAUTHENTICATED_SECONDS = 30
 MAX_MANIFEST_BODY = 16 << 20
@@ -37,7 +39,7 @@ MAX_UNFINISHED = 20  # jobs of one token
 MAX_UPLOAD_REQUESTS = 8  # of one token at once
 FREE_SPACE_MARGIN = 1 << 30
 DISK_FULL = (errno.ENOSPC, errno.EDQUOT)
-JOB_ROUTE = re.compile(r"^/v1/jobs/([0-9a-f]{12})(?:/(log|files|cancel))?$")
+JOB_ROUTE = re.compile(r"^/v1/jobs/([0-9a-f]{12})(?:/(log|files|fetch|cancel))?$")
 
 
 class ApiError(Exception):
@@ -262,8 +264,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(_public(job))
         if method == "GET" and action == "log":
             return self._log(job, query)
-        if method == "GET" and action == "files":
-            return self._files(job, query)
+        if method == "POST" and action in ("files", "fetch"):
+            if job["state"] not in FINISHED:
+                raise ApiError(409, "the job is still running")
+            with self.server.upload_slot(token_id):
+                return self._files(job) if action == "files" else self._fetch(token_id, job)
         if method == "POST" and action == "cancel":
             jobs.cancel(job)
             self._event(f"job {job['id']} cancel requested")
@@ -444,19 +449,58 @@ class Handler(BaseHTTPRequestHandler):
         })
         self.wfile.write(data)
 
-    def _files(self, job: dict, query: dict) -> None:
-        if job["state"] not in FINISHED:
-            raise ApiError(409, "the job is still running")
-        paths = query.get("path", [])
-        if len(paths) != 1:
-            raise ApiError(400, "give exactly one path")
+    def _result_request(self) -> dict:
+        data = self.rfile.read(self._length(MAX_RESULT_BODY))
+        try:
+            request = json.loads(data)
+        except (ValueError, RecursionError):
+            request = None
+        if not isinstance(request, dict):
+            raise ApiError(400, "malformed request")
+        return request
+
+    def _files(self, job: dict) -> None:
+        request = self._result_request()
+        paths = request.get("paths")
+        if request.get("changed") is not True:
+            if not (isinstance(paths, list) and paths):
+                raise ApiError(400, 'give "paths" or "changed"')
+            for path in paths:
+                manifest.check_path(path)
         directory = self.server.jobs.directory(job["id"])
-        with tempfile.TemporaryFile(dir=directory) as bundle:
-            archive.pack_path(directory / "work", paths[0], bundle)
-            size = bundle.tell()
-            bundle.seek(0)
-            self._headers(200, "application/gzip", size)
-            shutil.copyfileobj(bundle, self.wfile)
+        try:
+            reply = results.describe(directory, request)
+        except OSError as exc:
+            raise ApiError(400, f"could not list the files of this job: {exc.strerror}") from None
+        self._json(reply)
+
+    def _fetch(self, token_id: str, job: dict) -> None:
+        entries = self._result_request().get("files")
+        if not (isinstance(entries, list) and 0 < len(entries) <= MAX_FETCH
+                and all(isinstance(entry, list) and len(entry) == 2 and type(entry[1]) is int
+                        and 0 <= entry[1] <= manifest.MAX_NUMBER for entry in entries)):
+            raise ApiError(400, f'give "files": up to {MAX_FETCH} pairs of path and offset')
+        for path, _ in entries:
+            manifest.check_path(path)
+        directory = self.server.jobs.directory(job["id"])
+        store = self.server.blobs
+
+        def copy_of(digest: str, size: int) -> blobs.Copy:
+            return store.copy_of(token_id, digest, size)
+
+        # No length is given: the frames say how much comes, and a file that is gone or
+        # has changed ends the connection early.
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        for path, offset in entries:
+            if not self.server.auth.is_active(token_id):
+                return
+            try:
+                results.send(directory, path, offset, self.wfile.write, copy_of)
+            except (OSError, RunthereError):
+                return
 
     def _headers(self, status: int, content_type: str, length: int, extra: dict | None = None) -> None:
         self.send_response(status)
@@ -474,4 +518,4 @@ class Handler(BaseHTTPRequestHandler):
 
 def _public(job: dict) -> dict:
     keys = ("id", "command", "state", "created", "started", "finished", "exit_code")
-    return {key: job[key] for key in keys}
+    return {**{key: job[key] for key in keys}, "changes": job.get("changes")}

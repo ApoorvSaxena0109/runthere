@@ -2,7 +2,6 @@ import errno
 import io
 import os
 import socket
-import tarfile
 import tempfile
 import threading
 import time
@@ -10,7 +9,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from runthere import RunthereError, archive, security, server as server_module, store, system
+from test_results import FakeWorker
+from workercase import sha
+
+from runthere import RunthereError, blobs, download, results, security
+from runthere import server as server_module, store, system
 from runthere.auth import WorkerAuth
 from runthere.client import Worker, pair
 from runthere.jobs import FINISHED, JobManager
@@ -23,40 +26,58 @@ def temporary_directory(case: unittest.TestCase) -> Path:
     return Path(temporary.name).resolve()
 
 
-class ArchiveRobustnessTests(unittest.TestCase):
+class ResultRobustnessTests(unittest.TestCase):
     def setUp(self):
         self.root = temporary_directory(self)
-        self.source = self.root / "source" / "results"
+        self.source = self.root / "job" / "work" / "results"
         self.source.mkdir(parents=True)
+        (self.root / "job" / results.RECORD).write_text("[]")
+        self.out = self.root / "out"
+        self.out.mkdir()
+        patch = mock.patch.dict(os.environ, {"RUNTHERE_HOME": str(self.root / "home")})
+        patch.start()
+        self.addCleanup(patch.stop)
 
-    def pack(self) -> bytes:
-        bundle = io.BytesIO()
-        archive.pack_path(self.source.parent, "results", bundle)
-        return bundle.getvalue()
+    def round_trip(self) -> download.Report:
+        """Fetch the job's `results` folder through the listing and the frames."""
+        job = self.root / "job"
+
+        def fetch(job_id, entries):
+            stream = io.BytesIO()
+            for path, offset in entries:
+                results.send(job, path, offset, stream.write,
+                             lambda digest, size: mock.Mock())
+            stream.seek(0)
+            return mock.Mock(), stream
+
+        worker = mock.Mock(files=lambda job_id, request: results.describe(job, request),
+                           fetch=fetch)
+        return download.download(worker, "0" * 12, self.out, paths=["results"])
 
     def test_hard_linked_files_survive_the_round_trip(self):
         (self.source / "one").write_text("same")
         os.link(self.source / "one", self.source / "two")
-        archive.extract(io.BytesIO(self.pack()), self.root / "out")
-        self.assertEqual((self.root / "out" / "results" / "two").read_text(), "same")
+        self.round_trip()
+        self.assertEqual((self.out / "results" / "two").read_text(), "same")
 
-    def test_cut_archive_leaves_no_partial_file(self):
-        (self.source / "big").write_bytes(os.urandom(1 << 20))
-        data = self.pack()
-        with self.assertRaises((RunthereError, tarfile.TarError, EOFError, OSError)):
-            archive.extract(io.BytesIO(data[: len(data) // 2]), self.root / "out")
-        self.assertEqual([p for p in (self.root / "out").rglob("*") if not p.is_dir()], [])
+    def test_a_cut_download_leaves_no_partial_file(self):
+        data = os.urandom(1 << 20)
+        worker = FakeWorker({"big": data})
+        worker.stream = blobs.header(sha(data), len(data), 0)
+        worker.stream += data[: len(data) // 2]
+        with mock.patch.object(download.time, "sleep"), self.assertRaises(RunthereError):
+            download.download(worker, "0" * 12, self.out, changed=True)
+        self.assertEqual([p for p in self.out.rglob("*") if not p.is_dir()], [])
 
     def test_only_the_requested_path_is_accepted(self):
-        (self.source / "wanted").write_text("x")
-        (self.source / "planted").write_text("x")
+        worker = FakeWorker({"results/wanted": b"x", "results/planted": b"x"})
         with self.assertRaisesRegex(RunthereError, "not asked for"):
-            archive.extract(io.BytesIO(self.pack()), self.root / "out", within="results/wanted")
+            download.download(worker, "0" * 12, self.out, paths=["results/wanted"])
 
     def test_unicode_names(self):
         (self.source / "données ü.txt").write_text("ok")
-        archive.extract(io.BytesIO(self.pack()), self.root / "out")
-        self.assertEqual((self.root / "out" / "results" / "données ü.txt").read_text(), "ok")
+        self.round_trip()
+        self.assertEqual((self.out / "results" / "données ü.txt").read_text(), "ok")
 
 
 class StateTests(unittest.TestCase):

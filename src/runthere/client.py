@@ -8,11 +8,10 @@ import http.client
 import json
 import secrets
 import ssl
-import tarfile
 from pathlib import Path
 from urllib.parse import quote
 
-from . import RunthereError, Unreachable, archive, security, upload
+from . import RunthereError, Unreachable, download, security, upload
 
 CONNECT_SECONDS = 15
 
@@ -179,19 +178,25 @@ class Worker:
         finally:
             connection.close()
 
+    def files(self, job_id: str, request: dict) -> dict:
+        """The files of a finished job: `{"paths": [...]}` or `{"changed": True}`."""
+        return self._reply("POST", f"/v1/jobs/{quote(job_id, safe='')}/files",
+                           json.dumps(request).encode(), {"Content-Type": "application/json"},
+                           timeout=600)
+
+    def fetch(self, job_id: str, entries: list) -> tuple[PinnedConnection,
+                                                        http.client.HTTPResponse]:
+        """The contents of `[path, offset]` entries, as frames. The caller closes."""
+        return self._request("POST", f"/v1/jobs/{quote(job_id, safe='')}/fetch",
+                             json.dumps({"files": entries}).encode(),
+                             {"Content-Type": "application/json"}, timeout=600)
+
     def pull(self, job_id: str, path: str, destination: Path) -> list[str]:
-        path = archive.safe_relative(path)
-        url = f"/v1/jobs/{quote(job_id, safe='')}/files?path={quote(path, safe='')}"
-        connection, response = self._request("GET", url, timeout=600)
-        try:
-            destination.mkdir(parents=True, exist_ok=True)
-            files = archive.extract(response, destination, within=path)
-            while response.read(1 << 16):
-                pass
-            if response.length:  # bytes promised but never received
-                raise RunthereError(f"the download of {path} was cut off; run `runthere pull` again")
-            return files
-        except (OSError, EOFError, tarfile.TarError, http.client.HTTPException) as exc:
-            raise RunthereError(f"the download of {path} was incomplete: {exc}") from exc
-        finally:
-            connection.close()
+        """Download one file or folder; the paths written."""
+        report = download.download(self, job_id, destination, paths=[path])
+        if report.unmatched:
+            raise RunthereError(f"nothing in the job matches {report.unmatched[0]}")
+        if report.conflicts:
+            raise RunthereError("not written over local files: "
+                                + ", ".join(name for name, _ in report.conflicts))
+        return report.written
