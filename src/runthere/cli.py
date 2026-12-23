@@ -10,11 +10,13 @@ import fcntl
 import getpass
 import json
 import os
+import re
 import shlex
 import signal
 import socket
 import sys
 import time
+import traceback
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -66,7 +68,15 @@ def when(timestamp: float | None) -> str:
 # --- saved workers ---------------------------------------------------------
 
 def load_hosts() -> dict:
-    return read_json(home() / "hosts.json", {"default": None, "hosts": {}})
+    path = home() / "hosts.json"
+    try:
+        config = read_json(path, {"default": None, "hosts": {}})
+        config["default"]  # and every entry has the token that the commands read
+        if all(isinstance(entry["token"], str) for entry in config["hosts"].values()):
+            return config
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        pass
+    raise RunthereError(f"{path} is damaged. Move it away and pair again")
 
 
 def save_host(name: str, token: str, replace: bool = False) -> str:
@@ -183,7 +193,8 @@ def known_job(args, job_id: str):
 
 def print_code(code: str, ttl: int) -> None:
     say(f"\n    Pairing code:  {code}\n")
-    say(f"    Works once, for {ttl // 60} minutes. Get another with `runthere code`.")
+    lasts = f"{ttl} seconds" if ttl < 120 else f"{ttl // 60} minutes"
+    say(f"    Works once, for {lasts}. Get another with `runthere code`.")
 
 
 def serve_hints(bind: str, addresses: list, port: int) -> list:
@@ -341,15 +352,28 @@ def warn_visible(advice: str) -> None:
         + advice)
 
 
+def split_address(text: str, port: int) -> tuple[str, int]:
+    """`serve` shows an address and a port; people also paste them as one, or as a URL."""
+    text = re.sub(r"^https?://", "", text.strip()).rstrip("/")
+    found = re.fullmatch(r"([^:]+):([0-9]+)", text)  # not an IPv6 address
+    if not found:
+        return text, port
+    if not 0 < int(found[2]) < 65536:
+        raise RunthereError(f"there is no port {found[2]}", "usage")
+    return found[1], int(found[2])
+
+
 def cmd_pair(args) -> int:
+    load_hosts()  # a damaged file must be reported before the code is used up
     if args.code:
         warn_visible("Leave out --code to be asked for it instead.")
     ip = args.ip or ask("IP address of the machine to use: ")
     code = args.code or ask("Pairing code shown on that machine: ")
     if not ip or not code:
         raise RunthereError("both the IP address and the code are needed")
+    ip, port = split_address(ip, args.port)
     label = f"{getpass.getuser()}@{socket.gethostname()}"
-    token, result = pair(ip, args.port, code, label)
+    token, result = pair(ip, port, code, label)
 
     name = save_host(args.name or Worker(token).status()["hostname"], token, replace=bool(args.name))
     say(f"\nPaired. Token {result['token_id']} expires: {when(result['expires'])}.")
@@ -695,6 +719,8 @@ def parse_env(items: list[str]) -> dict:
     env = {}
     for item in items:
         key, separator, value = item.partition("=")
+        if not re.fullmatch(r"[A-Za-z_]\w*", key):  # the worker's rule
+            raise RunthereError(f"--env {key!r}: that is not a variable name", "usage")
         if not separator:
             if key not in os.environ:
                 raise RunthereError(f"--env {key}: that variable is not set here", "usage")
@@ -709,7 +735,7 @@ def cmd_run(args) -> int:
     out = args.out
     out.state = "not_submitted"
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
-    if not command:
+    if not command or not command[0]:
         raise RunthereError("nothing to run. Example: runthere run -- python train.py", "usage")
     resolve_token(args.host)  # not paired is the first thing to say, wherever this is run
     directory = Path(args.dir).resolve()
@@ -1009,8 +1035,12 @@ def cmd_pull(args) -> int:
 def cmd_cancel(args) -> int:
     worker, _ = connect_for(args, args.job_id)
     with known_job(args, args.job_id):
-        set_job(args, worker.cancel(args.job_id))
-    say(f"Cancel requested for {args.job_id}.")
+        job = worker.cancel(args.job_id)
+    set_job(args, job)
+    if job["state"] in FINISHED - {"cancelled"}:
+        say(f"Job {args.job_id} had already finished ({job['state']}); there is nothing to cancel.")
+    else:
+        say(f"Cancel requested for {args.job_id}.")
     return 0
 
 
@@ -1037,11 +1067,24 @@ class Parser(argparse.ArgumentParser):
         raise UsageExit(message)
 
 
-def seconds(text: str) -> float:
-    value = float(text)
-    if not 0 <= value < float("inf"):  # NaN fails both comparisons
-        raise argparse.ArgumentTypeError("give a number of seconds, 0 or more")
-    return value
+def number(kind: type, low: float, high: float, wanted: str):
+    """An argparse type that accepts only numbers that can work."""
+    def parse_number(text: str):
+        try:
+            value = kind(text)
+        except ValueError:
+            value = None
+        if value is None or not low <= value <= high:  # NaN fails both comparisons
+            raise argparse.ArgumentTypeError(f"give {wanted}")
+        return value
+    return parse_number
+
+
+LARGEST = 10 ** 9  # more seconds, days or jobs than anyone means; infinity is refused
+seconds = number(float, 0, LARGEST, "a number of seconds, 0 or more")
+port_number = number(int, 1, 65535, "a port from 1 to 65535")
+token_days = number(float, 0, 100_000, "a number of days; 0 means no expiry")
+line_count = number(int, 0, LARGEST, "a number of lines, 0 or more")
 
 
 def json_option(sub) -> None:
@@ -1067,8 +1110,10 @@ def build_parser() -> Parser:
         return sub
 
     def code_options(sub) -> None:
-        sub.add_argument("--code-ttl", type=int, default=600, help="seconds the code stays valid (default 600)")
-        sub.add_argument("--token-days", type=float, default=30, help="token lifetime; 0 means no expiry (default 30)")
+        sub.add_argument("--code-ttl", type=number(int, 1, LARGEST, "a number of seconds, 1 or more"),
+                         default=600, help="seconds the code stays valid (default 600)")
+        sub.add_argument("--token-days", type=token_days, default=30,
+                         help="token lifetime; 0 means no expiry (default 30)")
 
     def remote(name: str, handler, help_text: str,
                aliases: tuple = ()) -> argparse.ArgumentParser:
@@ -1078,13 +1123,16 @@ def build_parser() -> Parser:
 
     sub = command("serve", cmd_serve, "[worker] share this machine's compute")
     sub.add_argument("--bind", default="0.0.0.0", help="address to listen on (127.0.0.1 for tunnel only)")
-    sub.add_argument("--port", type=int, default=DEFAULT_PORT)
-    sub.add_argument("--slots", type=int, default=1, help="jobs to run at once (default 1)")
+    sub.add_argument("--port", type=port_number, default=DEFAULT_PORT)
+    sub.add_argument("--slots", type=number(int, 1, 1000, "a number of jobs, 1 or more"), default=1,
+                     help="jobs to run at once (default 1)")
     sub.add_argument("--docker", metavar="IMAGE", help="run every job inside this container image")
     sub.add_argument("--docker-gpus", action="store_true", help="give containers the GPUs")
-    sub.add_argument("--max-upload-mb", type=int, default=4096,
+    sub.add_argument("--max-upload-mb", default=4096,
+                     type=number(int, 1, LARGEST, "a number of megabytes, 1 or more"),
                      help="largest project accepted (default 4096)")
-    sub.add_argument("--keep-days", type=float, default=7, help="delete finished jobs after this long (default 7)")
+    sub.add_argument("--keep-days", type=number(float, 0, 100_000, "a number of days, 0 or more"),
+                     default=7, help="delete finished jobs after this long (default 7)")
     sub.add_argument("--no-code", action="store_true", help="do not open pairing on start")
     code_options(sub)
 
@@ -1092,19 +1140,20 @@ def build_parser() -> Parser:
     sub = command("new-token", cmd_new_token, "[worker] create a token to paste on another machine")
     sub.add_argument("--name", help="what the token is for, shown by `runthere tokens`")
     sub.add_argument("--ip", help="address the other machine will use (default: detected)")
-    sub.add_argument("--port", type=int, help="default: the port `runthere serve` uses")
-    sub.add_argument("--token-days", type=float, default=30, help="token lifetime; 0 means no expiry (default 30)")
+    sub.add_argument("--port", type=port_number, help="default: the port `runthere serve` uses")
+    sub.add_argument("--token-days", type=token_days, default=30,
+                     help="token lifetime; 0 means no expiry (default 30)")
     command("tokens", cmd_tokens, "[worker] list issued tokens")
     sub = command("revoke", cmd_revoke, "[worker] revoke a token")
     sub.add_argument("token_id", nargs="?")
     sub.add_argument("--all", action="store_true")
     sub = command("tunnel", cmd_tunnel, "[worker] let an SSH server reach this machine")
     sub.add_argument("target", help="user@server, as you would give it to ssh")
-    sub.add_argument("--port", type=int, default=DEFAULT_PORT)
+    sub.add_argument("--port", type=port_number, default=DEFAULT_PORT)
 
     sub = command("pair", cmd_pair, "connect to a worker with its IP and pairing code")
     sub.add_argument("--ip", help="address that `runthere serve` showed (asked for if left out)")
-    sub.add_argument("--port", type=int, default=DEFAULT_PORT, help="port, if `serve` showed one")
+    sub.add_argument("--port", type=port_number, default=DEFAULT_PORT, help="port, if `serve` showed one")
     sub.add_argument("--code", help="pairing code; visible to other users of this machine, "
                                     "so leave it out to be asked")
     sub.add_argument("--name", help="what to call this worker (default: its hostname)")
@@ -1143,7 +1192,8 @@ def build_parser() -> Parser:
                           "other users of this machine, so use KEY alone for secrets")
     sub.add_argument("--changed", action="store_true",
                      help="download everything the job added or modified, if it succeeds")
-    sub.add_argument("--timeout", type=int, help="stop the job after this many seconds")
+    sub.add_argument("--timeout", type=number(int, 1, LARGEST, "a number of seconds, 1 or more"),
+                     help="stop the job after this many seconds")
     sub.add_argument("-d", "--detach", action="store_true", help="submit, print the job ID and return")
     sub.add_argument("--no-queue", action="store_true", help="fail instead of queueing if busy")
     sub.add_argument("--new", action="store_true",
@@ -1161,7 +1211,7 @@ def build_parser() -> Parser:
     sub.add_argument("job_id")
     sub.add_argument("--max-wait", type=seconds, metavar="SECONDS",
                      help="return after this long in all with exit 75")
-    sub.add_argument("--tail", type=int, help="lines of output to show (default 40; "
+    sub.add_argument("--tail", type=line_count, help="lines of output to show (default 40; "
                                               "with --json 100)")
     json_option(sub)
     sub.add_argument("-o", "--output", action="append", default=[], metavar="PATH",
@@ -1173,7 +1223,7 @@ def build_parser() -> Parser:
     sub = remote("logs", cmd_logs, "print a job's output")
     sub.add_argument("job_id")
     sub.add_argument("-f", "--follow", action="store_true")
-    sub.add_argument("--tail", type=int, metavar="N", help="only the last N lines")
+    sub.add_argument("--tail", type=line_count, metavar="N", help="only the last N lines")
     json_option(sub)
     sub = remote("pull", cmd_pull, "download results from a finished job")
     sub.add_argument("job_id")
@@ -1263,6 +1313,12 @@ def run_command(args) -> int:
         # Never exit 1 here: that would look like the job itself failing.
         say(f"runthere: {exc}")
         out.fail("internal", str(exc))
+        return EXIT_RUNTHERE_ERROR
+    except Exception as exc:  # a fault of runthere's own
+        traceback.print_exc()
+        say("runthere: internal error. Please report it, with the lines above and no secrets: "
+            "https://github.com/ApoorvSaxena0109/runthere/issues")
+        out.fail("internal", f"{type(exc).__name__}: {exc}")
         return EXIT_RUNTHERE_ERROR
 
 

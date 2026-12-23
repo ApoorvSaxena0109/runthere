@@ -27,6 +27,8 @@ class PinnedConnection(http.client.HTTPSConnection):
     """
 
     def __init__(self, host: str, port: int, fingerprint: str | None, timeout: float):
+        if not host or not host.isprintable() or " " in host:  # http.client would raise its own
+            raise RunthereError(f"not an address: {host!r}", "usage")
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         context.check_hostname = False
         context.verify_mode = ssl.CERT_NONE
