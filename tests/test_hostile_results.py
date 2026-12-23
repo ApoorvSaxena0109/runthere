@@ -1,5 +1,6 @@
 """Attacks on the download of results: a worker that lies, and ordinary mishaps here."""
 
+import http.client
 import io
 import json
 import os
@@ -11,7 +12,7 @@ from test_results import JobCase
 from test_results_cli import ResultCommandCase
 from workercase import sha
 
-from runthere import RunthereError, blobs, download, records
+from runthere import RunthereError, blobs, client, download, records
 
 JOB = "0123456789ab"
 EMPTY = sha(b"")
@@ -113,6 +114,14 @@ class LyingWorkerTests(LocalCase):
         with self.assertRaisesRegex(RunthereError, "makes no sense"):
             self.pulled(worker, changed=True)
         self.assertEqual((self.project / "empty").read_bytes(), b"")
+
+    def test_a_reply_nested_too_deeply_is_an_error_not_a_crash(self):
+        response = mock.Mock(**{"read.return_value": b"[" * 100_000})
+        worker = client.Worker.__new__(client.Worker)
+        worker.host, worker.port = "h", 1
+        with mock.patch.object(worker, "_request", return_value=(mock.Mock(), response)):
+            with self.assertRaises(RunthereError):
+                worker.files(JOB, {"changed": True})
 
     def test_bad_frames_write_nothing(self):
         data = b"theirs\n"
@@ -270,6 +279,28 @@ class CommandTests(ResultCommandCase):
         result = self.cli("pull", job, "--changed")
         self.assertEqual((self.project / "local-only").read_bytes(), b"", result.stderr)
         self.assertEqual(result.returncode, 125, result.stderr)
+
+
+class TerminalTests(ResultCommandCase):
+    ESCAPE = "\x1b]0;owned\x07"
+
+    def test_what_the_worker_says_about_a_job_cannot_steer_the_terminal(self):
+        _, job = self.run_job("true")
+        for found in self.server.jobs.jobs.values():
+            found.update(state="succeeded" + self.ESCAPE, exit_code="1" + self.ESCAPE)
+        for command in (("jobs",), ("jobs", job)):
+            result = self.cli(*command)
+            self.assertNotIn("\x1b", result.stdout + result.stderr, command)
+            self.assertNotIn("Traceback", result.stderr, command)
+
+    def test_error_messages_of_the_worker_cannot_steer_the_terminal(self):
+        response = mock.Mock(status=400)
+        response.read.return_value = json.dumps({"error": "no" + self.ESCAPE}).encode()
+        self.assertNotIn("\x1b", str(client._error_from(response)))
+
+    def test_a_garbled_reply_cannot_steer_the_terminal(self):
+        broken = http.client.BadStatusLine("HTTP" + self.ESCAPE)
+        self.assertNotIn("\x1b", str(client._unreachable("h", 1, broken)))
 
 
 if __name__ == "__main__":

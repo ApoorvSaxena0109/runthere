@@ -45,7 +45,7 @@ class PinnedConnection(http.client.HTTPSConnection):
 
 def _unreachable(host: str, port: int, exc: Exception) -> Unreachable:
     return Unreachable(
-        f"cannot reach {host}:{port} ({exc}). Check that `runthere serve` is running there "
+        f"cannot reach {host}:{port} ({download.printable(str(exc))}). Check that `runthere serve` is running there "
         "and that the two machines can see each other (same network, VPN or `runthere tunnel`)."
     )
 
@@ -53,9 +53,9 @@ def _unreachable(host: str, port: int, exc: Exception) -> Unreachable:
 def _error_from(response: http.client.HTTPResponse) -> RunthereError:
     try:
         message = json.loads(response.read())["error"]
-    except (ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError, RecursionError):
         message = f"HTTP {response.status}"
-    error = RunthereError(message)
+    error = RunthereError(download.printable(str(message)))
     error.status = response.status
     return error
 
@@ -85,7 +85,29 @@ def pair(host: str, port: int, code: str, label: str) -> tuple[str, dict]:
     if not hmac.compare_digest(expected, str(result.get("proof"))):
         raise RunthereError("the other side does not know the pairing code; not saving its token")
     token = security.encode_token(host, port, connection.fingerprint, result["secret"])
-    return token, result
+    return token, _plain(result)
+
+
+def _plain(value):
+    """What a worker says about itself, unable to steer the terminal."""
+    if isinstance(value, str):
+        return download.printable(value)
+    if isinstance(value, list):
+        return [_plain(item) for item in value]
+    if isinstance(value, dict):
+        return {_plain(key): _plain(item) for key, item in value.items()}
+    return value
+
+
+def _plain_job(job):
+    """The same for a job. Its command stays as it is: it may rightly hold several
+    lines, and is made printable where it is shown."""
+    if not isinstance(job, dict):
+        return job
+    plain = {key: value if key == "command" else _plain(value) for key, value in job.items()}
+    if type(plain.get("exit_code")) is not int:
+        plain["exit_code"] = None
+    return plain
 
 
 class Worker:
@@ -124,22 +146,22 @@ class Worker:
         connection, response = self._request(method, path, body, headers, timeout)
         try:
             return json.loads(response.read())
-        except (OSError, ValueError, http.client.HTTPException) as exc:
+        except (OSError, ValueError, RecursionError, http.client.HTTPException) as exc:
             raise _unreachable(self.host, self.port, exc) from exc
         finally:
             connection.close()
 
     def status(self) -> dict:
-        return self._reply("GET", "/v1/status")
+        return _plain(self._reply("GET", "/v1/status"))
 
     def jobs(self) -> list[dict]:
-        return self._reply("GET", "/v1/jobs")["jobs"]
+        return [_plain_job(job) for job in self._reply("GET", "/v1/jobs")["jobs"]]
 
     def job(self, job_id: str) -> dict:
-        return self._reply("GET", f"/v1/jobs/{quote(job_id, safe='')}")
+        return _plain_job(self._reply("GET", f"/v1/jobs/{quote(job_id, safe='')}"))
 
     def cancel(self, job_id: str) -> dict:
-        return self._reply("POST", f"/v1/jobs/{quote(job_id, safe='')}/cancel")
+        return _plain_job(self._reply("POST", f"/v1/jobs/{quote(job_id, safe='')}/cancel"))
 
     def remove(self, job_id: str) -> dict:
         return self._reply("DELETE", f"/v1/jobs/{quote(job_id, safe='')}")
@@ -152,8 +174,11 @@ class Worker:
     def post_job(self, spec: dict, timeout: float) -> dict:
         """The new (or matching) job, or what has to be uploaded first."""
         body = gzip.compress(json.dumps(spec).encode(), 1)
-        return self._reply("POST", "/v1/jobs", body, {"Content-Type": "application/json",
-                                                      "Content-Encoding": "gzip"}, timeout)
+        reply = self._reply("POST", "/v1/jobs", body, {"Content-Type": "application/json",
+                                                       "Content-Encoding": "gzip"}, timeout)
+        if "job" in reply:
+            reply["job"] = _plain_job(reply["job"])
+        return reply
 
     def post_blobs(self, body, length: int, compressed: bool) -> dict:
         headers = {"Content-Type": "application/octet-stream", "Content-Length": str(length)}
@@ -172,7 +197,7 @@ class Worker:
             data = response.read()
             code = response.getheader("X-Exit-Code")
             return (data, int(response.getheader("X-Offset")),
-                    response.getheader("X-State"), int(code) if code else None)
+                    _plain(response.getheader("X-State")), int(code) if code else None)
         except (OSError, http.client.HTTPException) as exc:
             raise _unreachable(self.host, self.port, exc) from exc
         finally:
