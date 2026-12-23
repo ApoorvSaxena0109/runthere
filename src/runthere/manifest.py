@@ -151,21 +151,34 @@ def digest_of(files: list, dirs: list) -> str:
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
+# Non-blocking, or opening a FIFO would wait for a writer.
+_SAFE = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+
+
+def open_folder(root: Path, relative: str = "") -> int:
+    """Open `root`, or a folder under it, without following any link."""
+    parts = check_path(relative).split("/") if relative else []
+    current = os.open(root, _SAFE | os.O_DIRECTORY)
+    try:
+        for part in parts:
+            below = os.open(part, _SAFE | os.O_DIRECTORY, dir_fd=current)
+            os.close(current)
+            current = below
+    except BaseException:
+        os.close(current)
+        raise
+    return current
+
+
 def open_beneath(root: Path, relative: str) -> tuple[int, os.stat_result]:
     """Open a regular file under `root` for reading without following any link.
 
     Job files are hostile: a job can plant links to the worker's key, or FIFOs.
     """
-    parts = check_path(relative).split("/")
-    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC
-    current = os.open(root, flags | os.O_DIRECTORY)
+    folder, _, name = check_path(relative).rpartition("/")
+    current = open_folder(root, folder)
     try:
-        for part in parts[:-1]:
-            below = os.open(part, flags | os.O_DIRECTORY, dir_fd=current)
-            os.close(current)
-            current = below
-        # Non-blocking, or opening a FIFO would wait for a writer.
-        opened = os.open(parts[-1], flags | os.O_NONBLOCK, dir_fd=current)
+        opened = os.open(name, _SAFE, dir_fd=current)
     finally:
         os.close(current)
     info = os.fstat(opened)
@@ -192,17 +205,29 @@ def hash_file(path: str) -> tuple[str, int, os.stat_result, bool]:
     return hasher.hexdigest(), size, after, _signature(before) == _signature(after)
 
 
+# Its own key in the cache file: no relative path starts with a slash.
+WRITTEN = "/written"
+
+
+def _read_cache(path: Path) -> dict:
+    try:
+        entries = json.loads(path.read_bytes())
+    except (OSError, ValueError, RecursionError):
+        return {}
+    return entries if isinstance(entries, dict) else {}
+
+
 class StatCache:
-    """Remembers hashes, so that unchanged files are not read again. Best effort only."""
+    """Remembers hashes, so that unchanged files are not read again, and what was
+    last downloaded to each path. Best effort only."""
 
     def __init__(self, root: Path):
         name = hashlib.sha256(os.fsencode(root)).hexdigest()[:32]
         self.path = home() / "cache" / f"{name}.json"
-        try:
-            entries = json.loads(self.path.read_bytes())
-        except (OSError, ValueError, RecursionError):
-            entries = {}
-        self.entries = entries if isinstance(entries, dict) else {}
+        self.entries = _read_cache(self.path)
+        written = self.entries.pop(WRITTEN, None)
+        self.written: dict = written if isinstance(written, dict) else {}
+        self._new: dict[str, str] = {}
 
     def lookup(self, relative: str, info: os.stat_result) -> str | None:
         entry = self.entries.get(relative)
@@ -216,6 +241,9 @@ class StatCache:
         if info.st_mtime_ns < time.time_ns() - 2_000_000_000:
             self.entries[relative] = [*_signature(info), digest]
 
+    def record_download(self, relative: str, digest: str) -> None:
+        self.written[relative] = self._new[relative] = digest
+
     def drop(self, relative: str) -> None:
         self.entries.pop(relative, None)
 
@@ -226,7 +254,9 @@ class StatCache:
         try:  # agent sandboxes may forbid the write
             private_dir(home())
             private_dir(self.path.parent)
-            write_json(self.path, self.entries)
+            on_disk = _read_cache(self.path).get(WRITTEN)  # a download may have added some
+            written = {**(on_disk if isinstance(on_disk, dict) else {}), **self._new}
+            write_json(self.path, {**self.entries, WRITTEN: written} if written else self.entries)
         except OSError:
             pass
 
