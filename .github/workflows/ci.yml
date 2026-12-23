@@ -1,19 +1,126 @@
+# Runs on pushes to main and on pull requests. release.yml calls it too, and
+# releases the files that the package job builds, checks and uploads.
 name: CI
 
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels the run it replaces.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
   test:
+    name: test (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-        python: ["3.9", "3.12", "3.13"]
-    runs-on: ${{ matrix.os }}
+        python: ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
+        # There is no Python 3.9 build for the newest Ubuntu image.
+        exclude:
+          - os: ubuntu-latest
+            python: "3.9"
+        include:
+          - os: ubuntu-24.04
+            python: "3.9"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
-      - run: pip install .
+      # Not an editable install: the tests run against what a user would get.
+      - run: python -m pip install .
       - run: python -m unittest discover -s tests -v
+
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Build the wheel and sdist
+        run: |
+          python -m pip install build twine
+          python -m build
+      - name: Check their metadata
+        run: python -m twine check --strict dist/*
+      # People who repackage a release run the tests from the sdist, so it needs
+      # all of them, helper modules included (see MANIFEST.in).
+      - name: Check that the sdist carries the tests
+        run: |
+          sdist=$(basename dist/*.tar.gz .tar.gz)
+          tar -tzf "dist/$sdist.tar.gz" > "$RUNNER_TEMP/sdist.txt"
+          find tests -type f ! -path '*/__pycache__/*' |
+            while read -r file; do
+              grep -qxF "$sdist/$file" "$RUNNER_TEMP/sdist.txt" || { echo "::error::$file is not in the sdist"; exit 1; }
+            done
+      - name: Install the wheel into a clean environment
+        run: |
+          python -m venv "$RUNNER_TEMP/clean"
+          "$RUNNER_TEMP/clean/bin/python" -m pip install dist/*.whl
+      - name: Check the installed command and files
+        run: |
+          clean="$RUNNER_TEMP/clean/bin"
+          version=$("$clean/python" -I -c 'from importlib.metadata import version; print(version("runthere"))')
+          reported=$("$clean/runthere" --version)
+          echo "$reported"
+          test "$reported" = "runthere $version"
+          test "$("$clean/python" -I -m runthere --version)" = "$reported"
+          installed=$("$clean/python" -I -c 'import pathlib, runthere; print(pathlib.Path(runthere.__file__).parent)')
+          test -f "$installed/SKILL.md" || { echo "::error::SKILL.md is not in the wheel"; exit 1; }
+          # Everything else in the package source has to be in the wheel too.
+          (cd src/runthere && find . -type f ! -path '*/__pycache__/*') |
+            while read -r file; do
+              test -f "$installed/$file" || { echo "::error::$file is not in the wheel"; exit 1; }
+            done
+      # The command line imports some modules only when a subcommand needs them,
+      # so --version alone would pass a wheel whose worker cannot start.
+      - name: Import every module and check what else the wheel holds
+        run: |
+          "$RUNNER_TEMP/clean/bin/python" -I - <<'EOF'
+          import importlib
+          import pkgutil
+          from importlib.metadata import distribution
+
+          import runthere
+
+          for module in pkgutil.walk_packages(runthere.__path__, "runthere."):
+              if module.name != "runthere.__main__":
+                  importlib.import_module(module.name)
+
+          wheel = distribution("runthere")
+          top = wheel.read_text("top_level.txt").split()
+          assert top == ["runthere"], f"unexpected top-level packages: {top}"
+          assert any(f.name == "LICENSE" for f in wheel.files), "LICENSE is not in the wheel"
+          EOF
+      - name: Write checksums
+        run: cd dist && sha256sum -- * > ../SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: |
+            dist/
+            SHA256SUMS
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7

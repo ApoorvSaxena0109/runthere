@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import socket
+import socketserver
 import ssl
 import tempfile
 import threading
@@ -70,6 +71,11 @@ class WorkerServer(ThreadingHTTPServer):
         )
         self.blobs = blobs.BlobStore(directory / "blobs", quota=2 * self.max_upload)
         self.fold_names = _folds_case(directory)
+
+    def server_bind(self) -> None:
+        # HTTPServer also looks up the host name here, which stalls for about 35 s on some Macs.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
     def service_actions(self) -> None:
         if time.monotonic() >= self.next_purge:

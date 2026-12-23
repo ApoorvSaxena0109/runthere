@@ -116,6 +116,17 @@ class StateTests(unittest.TestCase):
         }])
 
 
+class WorkerStartupTests(unittest.TestCase):
+    def test_startup_does_not_wait_for_a_name_lookup(self):
+        # http.server looks up the host name by default, which takes about 35 s on some Macs.
+        directory = temporary_directory(self)
+        with mock.patch("socket.getfqdn", side_effect=AssertionError("looked up a host name")):
+            server = WorkerServer(("127.0.0.1", 0), directory)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.jobs.shutdown)
+        self.assertEqual(server.server_port, server.server_address[1])
+
+
 class ServerRobustnessTests(unittest.TestCase):
     def setUp(self):
         root = temporary_directory(self)

@@ -9,6 +9,8 @@
 runthere run -o model/ -- python train.py
 ```
 
+> **Status: work in progress.** This is an early snapshot. Commands are still changing and a security review is under way, so do not rely on it yet. There is no release yet: the download links below do not work. To try the current code, run `pipx install git+https://github.com/ApoorvSaxena0109/runthere`.
+
 ## The problem
 
 AI coding agents run wherever you start them: often a small cloud VM, a shared lab server or a container reached over SSH. Everything the agent runs there, including builds, test suites, training and data processing, uses that machine's CPU and memory. Meanwhile the laptop on your desk, perhaps with more cores or an idle GPU, does little more than display text.
