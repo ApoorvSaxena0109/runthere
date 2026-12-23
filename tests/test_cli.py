@@ -223,12 +223,6 @@ class CliTests(unittest.TestCase):
             self.assertEqual(result.returncode, 125, f"{args}: {result.stderr}")
             self.assertNotIn("Traceback", result.stderr)
 
-    def test_skill_print_and_install(self):
-        self.assertTrue(self.ok("skill").startswith("---\nname: runthere\n"))
-        self.ok("skill", "--install", "--dir", str(self.root / "skills"))
-        installed = self.root / "skills" / "runthere" / "SKILL.md"
-        self.assertEqual(installed.read_text(), self.ok("skill"))
-
 
 class SavedWorkerTests(unittest.TestCase):
     def test_a_second_machine_with_the_same_name_is_not_overwritten(self):

@@ -1,6 +1,6 @@
 # Using runthere from AI coding agents
 
-An agent working on a small or busy machine can send heavy commands to a machine you own. This page is for the person setting that up. The instructions the agent itself reads are in [`SKILL.md`](../src/runthere/SKILL.md), which `runthere skill` prints.
+An agent working on a small or busy machine can send heavy commands to a machine you own. This page is for the person setting that up. The instructions the agent itself reads are in [`SKILL.md`](../src/runthere/SKILL.md), which `runthere agent show` prints.
 
 ## Set-up
 
@@ -34,13 +34,13 @@ export RUNTHERE_TOKEN="rt_..."
 
 The second suits containers and CI-like set-ups where nothing should be written to disk.
 
-**4. Tell the agent.** For Claude Code:
+**4. Tell the agent.**
 
 ```bash
-runthere skill --install
+runthere agent install
 ```
 
-This writes `~/.claude/skills/runthere/SKILL.md`; use `--dir` for another skills folder, such as a project's `.claude/skills`. For agents that read an instruction file (`AGENTS.md` and similar), add the output of `runthere skill` to it.
+This writes the skill to `~/.agents/skills/runthere`, the folder for Codex, Cursor and Gemini CLI, and links it as `~/.claude/skills/runthere` for Claude Code. `--project` does the same inside the current project, and `--dir` writes one copy to another skills folder. For an agent that reads none of these, add the output of `runthere agent show` to its instruction file.
 
 **5. Check.** Ask the agent to run `runthere check`.
 

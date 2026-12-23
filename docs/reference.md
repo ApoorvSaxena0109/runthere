@@ -168,9 +168,17 @@ The client remembers, for each job, the saved worker and the project folder it c
 
 Stop a job; delete a finished job and its files from the worker. If some files cannot be deleted, `rm` says so and keeps the job.
 
-### `runthere skill`
+### `runthere agent install`, `runthere agent show`
 
-Print the instructions for AI agents. `--install` writes them to `~/.claude/skills/runthere/SKILL.md`; `--dir` chooses another skills folder.
+`show` prints the instructions for coding agents, a skill file. `install` puts it where agents look for skills:
+
+| Command | Writes |
+|---|---|
+| `runthere agent install` | `~/.agents/skills/runthere/SKILL.md`, the folder for Codex, Cursor and Gemini CLI, and makes `~/.claude/skills/runthere` (under `CLAUDE_CONFIG_DIR` if set) a link to it for Claude Code |
+| `runthere agent install --project` | The same two folders under the current directory. Nothing is written if either would lead outside it |
+| `runthere agent install --dir DIR` | One copy, `DIR/runthere/SKILL.md` |
+
+If a link cannot be made, a copy is written instead; a folder already there is updated in place. Running it again updates the skill after an upgrade. No instruction file of yours, such as `CLAUDE.md` or `AGENTS.md`, is touched.
 
 ## Time limits
 
@@ -180,7 +188,7 @@ It can be exceeded by a few seconds: a request already under way gets at least 3
 
 ## Output for programs
 
-`check`, `run`, `wait`, `jobs`, `logs`, `pull`, `cancel`, `rm` and `hosts` accept `--json`. stdout then carries exactly one JSON object, also when the command line is wrong; messages for people stay on stderr. `run --json` does not stream the job's output.
+`check`, `run`, `wait`, `jobs`, `logs`, `pull`, `cancel`, `rm`, `hosts`, `agent install` and `agent show` accept `--json`. stdout then carries exactly one JSON object, also when the command line is wrong; messages for people stay on stderr. `run --json` does not stream the job's output.
 
 | Field | Meaning |
 |---|---|
@@ -192,7 +200,7 @@ It can be exceeded by a few seconds: a request already under way gets at least 3
 | `output_tail` | The end of the output: at most 10 lines and 2 KB while running, and 100 lines and 16 KB when finished (64 KB if `--tail` asks for more than 100 lines). Of a line redrawn with a carriage return only the last drawing is kept; terminal colour codes are removed |
 | `downloaded`, `conflicts`, `skipped` | Paths written; paths left alone, as `{"path", "reason"}`. Each list holds at most 50 and has a `_total` |
 | `unchanged_total` | Files that needed no writing |
-| `data` | What the command looked up: `here`, `there`, `link` and `project`, or `workers` (`check`); `jobs`, the newest 20 (`jobs`); `files` and `deleted` (`jobs JOB_ID`); `hosts`; `removed` (`rm`); `into`, `deleted`, `listed` and `unmatched` (downloads). Lists are capped at 50 and have a `_total` |
+| `data` | What the command looked up: `here`, `there`, `link` and `project`, or `workers` (`check`); `jobs`, the newest 20 (`jobs`); `files` and `deleted` (`jobs JOB_ID`); `hosts`; `removed` (`rm`); `installed` or `skill` (`agent`); `into`, `deleted`, `listed` and `unmatched` (downloads). Lists are capped at 50 and have a `_total` |
 | `error` | `{"type", "message"}` or null |
 | `next` | One command to run, or null |
 

@@ -1,86 +1,59 @@
 ---
 name: runthere
-description: Use before running a CPU, memory or GPU heavy command (training, large builds, test suites, data processing, rendering) when the user has paired another machine with the `runthere` tool.
+description: Run heavy commands (builds, test suites, training, data processing, rendering) on another machine the user owns, with the `runthere` command. Use it before running something that needs much CPU, memory or a GPU.
 ---
 
-# Offloading heavy work with `runthere`
+# Running work on another machine
 
-The user owns a second machine that can run commands for you. `runthere run` sends the current project there (only what changed), runs a command, streams the output back and downloads the files you name.
+`runthere` sends the current project folder to another machine, runs a command there and brings results back. The user may own one or several other machines and has connected them. Pairing and tokens are theirs: never run `pair`, `login`, `token`, `new-token` or `code`, and never `use`, which changes the default for every session.
 
-## 1. Check the worker
-
-```bash
-runthere status
-```
-
-Exit code 0 means the worker is reachable. The output says whether it is `free` or `busy`, how much memory it has and whether it has a GPU (`runthere status --json` for the same as JSON).
-
-If the command is missing or fails, tell the user what it printed and ask whether to run locally. Do not pair, create or revoke tokens, or print the token.
-
-## 2. Run
-
-From the project directory:
+## 1. See what there is
 
 ```bash
-runthere run --max-wait 90 -o results/ -- python train.py
+runthere check --json
 ```
 
-- Keep `--max-wait` below your own command timeout. If your tool allows longer commands, raise both.
-- Name the files you need with `-o`, or use `--changed` to fetch everything the job added or modified. Everything else stays on the worker.
-- A local file that differs from what the job started with is not overwritten: runthere reports a conflict and exits 125. Fetch that version into another folder with the `pull --into` command it prints.
-- For pipes, `&&` or variables, use `-- sh -c 'make && ./bench > report.txt'`.
-- Job output arrives on stdout. Messages from runthere arrive on stderr.
+- With one machine, `data.here` and `data.there` compare this machine with it (CPU, memory, disk, GPU, power, tool versions), `data.link` is the connection and `data.project.upload_bytes` what a run would send.
+- With several, `data.workers` lists them all. Pick one that is reachable, free and has what the task needs (GPU, cores, memory, a tool), and pass `--host NAME` to `run`. `runthere check --host NAME --json` shows one in detail.
 
-## 3. If the job is still running (exit 75)
+Quick commands are faster here. If `runthere` is missing, or no machine is reachable or suitable, tell the user.
 
-runthere prints the command that picks the job up again, with your `-o` options. Run it until the exit code is no longer 75:
+## 2. Run, then follow `next`
+
+From the project folder:
 
 ```bash
-runthere wait <job-id> --max-wait 90 -o results/
+runthere run --json --max-wait 90 -o dist -- make release
 ```
 
-Do not submit the job a second time.
+Keep `--max-wait` below your own command timeout. Options go before `--`; for pipes or `&&` use `-- sh -c '...'`.
 
-## Work you do not need to watch
+The reply is one JSON object. **While `next` is not null, run it, as given.** Then read `state`, `job.exit_code`, `output_tail` and `error`. Exit code 75 means not finished, not failed: do not submit the command again.
 
-```bash
-runthere run --detach -- python train.py
-```
+## 3. Results
 
-This prints the job ID and returns. Then:
-
-```bash
-runthere jobs
-runthere jobs <job-id>
-runthere logs <job-id> --tail 40
-runthere wait <job-id> --max-wait 90 -o results/
-runthere cancel <job-id>
-```
-
-If your own timeout or an interruption stops `runthere run`, run `runthere jobs` before retrying. The job may still be running. Running the same command again on unchanged files attaches to that job; `--new` starts a second one.
-
-## Exit codes
-
-| Code | Meaning |
-|---|---|
-| 0 | The job succeeded |
-| 75 | Still running; use `runthere wait` |
-| 124 | The job hit `--timeout` |
-| 125 | runthere itself failed (network, token, upload, download). Read the message |
-| 127 | The command could not start on the worker |
-| 130 | The job was cancelled |
-| other | The job's own exit code |
+- `-o PATH` (repeatable) downloads a file or folder when the job ends. `--changed` downloads everything the job added or modified, if it succeeded. Otherwise files stay on that machine.
+- A local file that differs from what the job started with is not overwritten; `error.type` is `conflict`. To compare, fetch the job's version into a new folder: `runthere pull JOB_ID PATH --into DIR --json`.
+- `runthere jobs JOB_ID --json` lists what a job changed, `runthere logs JOB_ID --tail 200 --json` shows more of its output and `runthere cancel JOB_ID --json` stops it.
 
 ## What the job sees
 
-- A fresh copy of the project on each run; only changed files are sent. `.git`, `node_modules`, virtual environments, `.env` files and private keys are not uploaded. List large data files in `.runthereignore`.
-- The software installed on the worker, not on this machine. If a module or program is missing there, tell the user instead of installing it on their machine.
-- `$RUNTHERE_CACHE`, a folder that persists between your jobs. Keep datasets and model downloads there.
+- A copy of the project folder. `.git`, `node_modules`, virtual environments, tool caches, `.env` files and private keys are not uploaded; put large data in `.runthereignore`.
+- The software installed on that machine. If something is missing, choose another machine or tell the user.
+- `$RUNTHERE_CACHE`, a folder that stays between your jobs: keep datasets and environments there.
 - No keyboard input.
 
-## Judgement
+## Python dependencies
 
-- Offload work that is heavy. Quick commands are faster locally.
-- The worker is the user's personal machine. Run only what the task needs and cancel jobs you no longer want.
-- If it is busy, say so instead of queueing more jobs (`--no-queue` fails at once rather than queueing).
-- Do not send secrets with `--env` unless the user asks. If they do, use `--env KEY`, which copies the variable from the shell; `KEY=VALUE` shows the value to other users of the machine.
+This builds a virtual environment once for each version of `requirements.txt`, also where `python3` cannot install pip into one:
+
+```bash
+runthere run --json --max-wait 90 -- sh -c 'V="$RUNTHERE_CACHE/venv-$(cksum < requirements.txt | cut -d" " -f1)"; [ -f "$V/.ok" ] || { rm -rf "$V"; { python3 -m venv "$V" >/dev/null 2>&1 || { rm -rf "$V"; python3 -m venv --without-pip --system-site-packages "$V"; }; } && "$V/bin/python" -m pip install -qr requirements.txt && touch "$V/.ok"; } && . "$V/bin/activate" && python3 train.py'
+```
+
+## Care
+
+- The machine is the user's own, and a job may be able to do anything they can there. Run only what the task needs.
+- If it is busy, say so. `--no-queue` fails at once instead of queueing.
+- Do not send secrets with `--env` unless the user asks; then write `--env KEY`, which copies the variable from your shell, never `KEY=VALUE`.
+- After an interruption, `runthere jobs --json` shows what is still running. The same command on unchanged files attaches to its unfinished job.

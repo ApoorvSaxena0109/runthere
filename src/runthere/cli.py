@@ -17,8 +17,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import (DEFAULT_PORT, OutOfTime, RunthereError, __version__, check, download, records,
-               report, security, system)
+from . import (DEFAULT_PORT, OutOfTime, RunthereError, __version__, agent, check, download,
+               records, report, security, system)
 from .auth import WorkerAuth
 from .client import Unreachable, Worker, pair
 from .jobs import FINISHED, SECRET_NAME, find_docker
@@ -33,7 +33,6 @@ LOG_CHUNK = 64 * 1024  # most the worker returns per log request
 SHOWN = 20  # entries of a list of files
 TAIL = 40  # lines of output `wait` shows
 DOWNLOAD_SECONDS = 5  # the least time given to downloading, however late the job ended
-SKILL_FILE = Path(__file__).with_name("SKILL.md")
 
 
 def say(message: str = "") -> None:
@@ -326,6 +325,7 @@ def cmd_pair(args) -> int:
     say("\nYour token (keep it secret; it can run commands on that machine):\n")
     print(token, flush=True)
     say("\nTry it:  runthere check")
+    say("So that coding agents here know about it:  runthere agent install")
     return 0
 
 
@@ -345,16 +345,20 @@ def cmd_login(args) -> int:
     return 0
 
 
-def cmd_skill(args) -> int:
-    """Teach a coding agent to use runthere."""
-    text = SKILL_FILE.read_text()
-    if not args.install:
-        print(text, end="")
-        return 0
-    target = Path(args.dir).expanduser() / "runthere" / "SKILL.md"
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(text)
-    say(f"Installed the agent skill at {target}")
+def cmd_agent_install(args) -> int:
+    done = agent.install(Path.cwd() if args.project else None, args.dir)
+    args.out.data["installed"] = done
+    words = {"written": "written", "copy": "copied", "link": "linked",
+             "shared": "the same folder"}
+    for entry in done:
+        say(f"runthere: agent skill {words[entry['how']]}: {entry['path']}")
+    return 0
+
+
+def cmd_agent_show(args) -> int:
+    args.out.data["skill"] = agent.SKILL.read_text()
+    if not args.json:
+        print(args.out.data["skill"], end="")
     return 0
 
 
@@ -1073,9 +1077,19 @@ def build_parser() -> Parser:
     command("use", cmd_use, "choose the default worker").add_argument("name")
     command("forget", cmd_forget, "delete a saved worker").add_argument("name")
 
-    sub = command("skill", cmd_skill, "print or install instructions for AI coding agents")
-    sub.add_argument("--install", action="store_true", help="install as a Claude Code skill")
-    sub.add_argument("--dir", default="~/.claude/skills", help="skills folder (default: ~/.claude/skills)")
+    help_text = "teach AI coding agents to use runthere"
+    sub = commands.add_parser("agent", help=help_text, description=help_text)
+    sub.set_defaults(command_name="agent")
+    actions = sub.add_subparsers(dest="agent_action", required=True, metavar="action")
+    for name, handler, help_text in (("install", cmd_agent_install, "install the agent skill"),
+                                     ("show", cmd_agent_show, "print the agent skill")):
+        sub = actions.add_parser(name, help=help_text, description=help_text)
+        sub.set_defaults(handler=handler)
+        json_option(sub)
+    where = actions.choices["install"].add_mutually_exclusive_group()
+    where.add_argument("--project", action="store_true",
+                       help="for agents working in the current directory, not for all of yours")
+    where.add_argument("--dir", help="write one copy into this skills folder")
 
     sub = remote("check", cmd_check, "compare this machine with the worker (alias: status)",
                  aliases=("status",))

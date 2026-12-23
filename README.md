@@ -193,13 +193,13 @@ A mesh VPN such as Tailscale or WireGuard also works: run `runthere serve` norma
 
 ## For AI coding agents
 
-An agent offloads work only if it knows that it can. On the machine where the agent runs, install the bundled skill for Claude Code:
+An agent offloads work only if it knows that it can. On the machine where the agent runs, install the bundled skill:
 
 ```bash
-runthere skill --install
+runthere agent install
 ```
 
-For other agents, `runthere skill` prints the same instructions; add them to the agent's instruction file.
+It writes the skill to `~/.agents/skills/runthere` and links it into `~/.claude/skills`; `--project` does the same inside the current project. For an agent that reads neither, `runthere agent show` prints the instructions.
 
 Agents can rely on this behaviour:
 
@@ -275,7 +275,7 @@ A container sees only the job's project folder and your cache folder. It keeps n
 | `runthere run -- <command>` | Run a command on the worker |
 | `runthere wait`, `jobs`, `logs`, `pull`, `cancel`, `rm` | Manage jobs |
 | `runthere hosts`, `use`, `forget`, `token` | Manage saved workers |
-| `runthere skill` | Print or install instructions for agents |
+| `runthere agent install`, `agent show` | Install or print instructions for agents |
 
 Every command accepts `--help`. All options, environment variables and exit codes are in [docs/reference.md](docs/reference.md).
 
@@ -310,7 +310,7 @@ This is version 0.1.0.
 pipx uninstall runthere
 ```
 
-runthere keeps its tokens, certificate and job files in `~/.runthere`; delete that folder to remove them. If you installed the agent skill, delete `~/.claude/skills/runthere`.
+runthere keeps its tokens, certificate and job files in `~/.runthere`; delete that folder to remove them. If you installed the agent skill, delete `~/.agents/skills/runthere` and `~/.claude/skills/runthere`.
 
 ## Contributing
 

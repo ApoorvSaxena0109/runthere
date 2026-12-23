@@ -253,6 +253,12 @@ class EnvelopeTests(JsonCase):
         removed = self.json("rm", job, "--json")
         self.assertEqual(removed["data"], {"removed": job})
 
+        shown = self.json("agent", "show", "--json")
+        self.assertEqual((shown["command"], shown["data"]["skill"][:4]), ("agent", "---\n"))
+        installed = self.json("agent", "install", "--json", "--dir", "skills")
+        self.assertEqual(installed["data"]["installed_total"], 1)
+        self.assertEqual(self.json("agent", "--json")["error"]["type"], "usage")
+
         hosts = self.json("hosts", "--json")
         self.assertEqual([(h["name"], h["default"]) for h in hosts["data"]["hosts"]],
                          [("box", True)])
