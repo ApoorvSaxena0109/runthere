@@ -24,7 +24,8 @@ jobs:
   test:
     name: test (${{ matrix.os }}, Python ${{ matrix.python }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    # The macOS runners need about ten minutes for the suite.
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:

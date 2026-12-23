@@ -221,10 +221,12 @@ class JobRequestTests(WorkerCase):
     def test_case_insensitive_workers_reject_clashing_names(self):
         worker = self.worker()
         files = [["Readme", 0, 0o644, 1, sha(b"")], ["README", 0, 0o644, 1, sha(b"")]]
+        disk_folds = self.server.fold_names  # what the worker found when it looked
         self.server.fold_names = True
         self.assertEqual(self.submit(worker, files)[0], 400)
-        self.server.fold_names = False
-        self.assertEqual(self.submit(worker, files)[0], 201)
+        if not disk_folds:  # only such a disk can hold both names
+            self.server.fold_names = False
+            self.assertEqual(self.submit(worker, files)[0], 201)
 
 
 class BlobRequestTests(WorkerCase):

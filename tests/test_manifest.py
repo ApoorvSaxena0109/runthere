@@ -1,3 +1,4 @@
+import errno
 import hashlib
 import os
 import tempfile
@@ -70,8 +71,13 @@ class ScanTests(unittest.TestCase):
         manifest.validate(files, dirs)
 
     def test_a_name_that_is_not_utf8_is_named(self):
-        with open(os.path.join(os.fsencode(self.project), b"bad\xff"), "wb"):
-            pass
+        try:
+            with open(os.path.join(os.fsencode(self.project), b"bad\xff"), "wb"):
+                pass
+        except OSError as exc:
+            if exc.errno != errno.EILSEQ:
+                raise
+            self.skipTest("this disk refuses names that are not UTF-8")
         with self.assertRaisesRegex(RunthereError, "not valid UTF-8.*bad"):
             manifest.scan(self.project)
 
