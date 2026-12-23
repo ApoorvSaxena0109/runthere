@@ -6,7 +6,7 @@ Please [report it privately](https://github.com/ApoorvSaxena0109/runthere/securi
 
 ## Supported versions
 
-runthere has no release yet. Fixes go into the newest code on the `main` branch.
+Only the newest version is supported. Fixes go into the `main` branch and the next release.
 
 ## What to know before using it
 

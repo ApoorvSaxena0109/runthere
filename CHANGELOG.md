@@ -2,7 +2,7 @@
 
 Notable changes to runthere are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). While the version starts with 0, commands and options may still change between minor versions.
 
-## [0.1.0] - Unreleased
+## [0.1.0] - 2026-12-24
 
 First release.
 
@@ -26,8 +26,10 @@ First release.
 
 ### Known limitations
 
-- Without `--docker`, a job can do anything the worker's user can, and nothing limits what a job uses. See [the security model](docs/security.md).
+- Without `--docker`, a job can do anything the worker's user can, and nothing limits what a job uses. See [the security model](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/security.md).
 - Linux and macOS only. Windows is not supported.
 - Not yet tried between two physical machines, on macOS or on GPU hardware.
 - There is no background service: `runthere serve` stops when its terminal closes.
 - There has been no outside security audit.
+
+[0.1.0]: https://github.com/ApoorvSaxena0109/runthere/releases/tag/v0.1.0

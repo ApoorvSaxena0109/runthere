@@ -12,7 +12,7 @@ runthere is a command-line tool that runs your commands on another machine you o
 runthere run -o model/ -- python3 train.py
 ```
 
-> **Status:** early software, version 0.1.0, with no release yet; commands may still change. It has been tested on Linux, with the worker and the client on one computer. It has not been tried between two physical machines, on macOS or with a GPU, and it has had no outside security audit.
+> **Status:** early software, version 0.1.0; commands may still change. It has been tested on Linux, with the worker and the client on one computer. It has not been tried between two physical machines, on macOS or with a GPU, and it has had no outside security audit.
 
 ## Contents
 
@@ -39,7 +39,7 @@ or [pipx](https://pipx.pypa.io/):
 pipx install git+https://github.com/ApoorvSaxena0109/runthere
 ```
 
-Check it with `runthere --version`. If the command is not found, run `uv tool update-shell` or `pipx ensurepath` and open a new terminal. runthere is not on PyPI yet, so `pip install runthere` does not install it. [Other ways to install](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#install).
+Check it with `runthere --version`. If the command is not found, run `uv tool update-shell` or `pipx ensurepath` and open a new terminal. These install the newest code from GitHub. Each version also has a wheel and its checksums on the [releases page](https://github.com/ApoorvSaxena0109/runthere/releases). [Other ways to install](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#install).
 
 ## Quick start
 

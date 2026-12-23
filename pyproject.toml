@@ -12,16 +12,32 @@ license-files = ["LICENSE"]
 authors = [{ name = "Apoorv Saxena" }]
 requires-python = ">=3.9"
 dependencies = ["cryptography>=3.4"]
+keywords = ["remote execution", "offload", "cli", "coding agents", "self-hosted", "gpu", "tls"]
 classifiers = [
+    "Development Status :: 3 - Alpha",
     "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
     "Operating System :: POSIX :: Linux",
     "Operating System :: MacOS",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Topic :: Software Development :: Build Tools",
     "Topic :: System :: Distributed Computing",
+    "Topic :: Utilities",
 ]
 
 [project.urls]
-Homepage = "https://github.com/ApoorvSaxena0109/runthere"
+Homepage = "https://apoorvsaxena0109.github.io/runthere/"
+Documentation = "https://apoorvsaxena0109.github.io/runthere/docs.html"
+Repository = "https://github.com/ApoorvSaxena0109/runthere"
 Issues = "https://github.com/ApoorvSaxena0109/runthere/issues"
 Changelog = "https://github.com/ApoorvSaxena0109/runthere/blob/main/CHANGELOG.md"
 

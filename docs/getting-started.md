@@ -53,7 +53,7 @@ pipx install https://github.com/ApoorvSaxena0109/runthere/archive/refs/heads/mai
 
 On Debian and Ubuntu, pipx comes from `sudo apt install pipx`; other systems are covered in [the pipx instructions](https://pipx.pypa.io/). uv has [its own installer](https://docs.astral.sh/uv/getting-started/installation/).
 
-runthere is not on PyPI yet, so `pip install runthere` does not install it.
+These commands install the newest code. The [releases page](https://github.com/ApoorvSaxena0109/runthere/releases) has the wheel of each version, which `uv tool install` and `pipx install` also accept, as a downloaded file or as its address.
 
 **Update** to the newest code, on both machines:
 
@@ -65,7 +65,7 @@ uv tool install --reinstall git+https://github.com/ApoorvSaxena0109/runthere
 pipx install --force git+https://github.com/ApoorvSaxena0109/runthere
 ```
 
-Restart `runthere serve` afterwards. There is no release yet, so both machines should be installed from the same day's code.
+Restart `runthere serve` afterwards. Commands may still change between versions, so install the same code on both machines.
 
 ## Pair the machines
 

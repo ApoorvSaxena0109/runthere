@@ -18,7 +18,7 @@ Messages from runthere start with `runthere:`. Find yours below. `runthere check
 | Problem | What to do |
 |---|---|
 | `runthere: command not found` | Run `uv tool update-shell` or `pipx ensurepath`, then open a new terminal. |
-| `pip install runthere` finds nothing | It is not on PyPI yet. See [Install](getting-started.md#install). |
+| `pip` says `externally-managed-environment` | Your system Python does not take packages from `pip`. Use `uv tool install` or `pipx install`, as in [Install](getting-started.md#install). |
 
 ## Starting the worker
 

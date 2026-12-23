@@ -141,7 +141,43 @@ Create a branch from `main` in your fork and open a pull request against `main`.
 
 ## Releases
 
-For maintainers. No release has been made yet. The version is set in two places, `pyproject.toml` and `src/runthere/__init__.py`, which must agree, and `CHANGELOG.md` has one dated entry for each release.
+For maintainers. Pushing a tag such as `v0.1.0` runs `.github/workflows/release.yml`. It refuses a tag that does not match the version, or a version without a dated changelog entry; runs all of CI; creates a GitHub release with the wheel, the source archive and `SHA256SUMS`; and, if switched on, publishes the same files to PyPI.
+
+### Set up once
+
+For publishing to PyPI, which uses [trusted publishing](https://docs.pypi.org/trusted-publishers/), so no token is stored anywhere:
+
+1. On PyPI, add a trusted publisher. Before the first upload it is a "pending" publisher, which does not reserve the name.
+
+   | Field | Value |
+   |---|---|
+   | PyPI project name | `runthere` |
+   | Owner | `ApoorvSaxena0109` |
+   | Repository name | `runthere` |
+   | Workflow name | `release.yml` |
+   | Environment name | `pypi` |
+
+2. On GitHub, under Settings > Environments, create the environment `pypi`. Adding a required reviewer there makes each upload wait for approval.
+3. Switch publishing on by setting the repository variable `PUBLISH_TO_PYPI` to `true` (Settings > Secrets and variables > Actions > Variables). Without it the workflow only makes the GitHub release.
+
+For the website, set Settings > Pages > Source to "GitHub Actions".
+
+### Each release
+
+1. Set the version in `pyproject.toml` and `src/runthere/__init__.py`.
+2. In `CHANGELOG.md`, head the entry `## [X.Y.Z] - YYYY-MM-DD` and add its link at the end of the file. Write links inside the entry in full, because the entry becomes the release notes.
+3. If the output of the program changed, the version included, record the website's examples again with `python3 website/demo/capture.py`.
+4. Merge to `main` and wait until CI passes there.
+5. Tag that commit and push the tag:
+
+   ```bash
+   git tag -a vX.Y.Z -m "runthere X.Y.Z"
+   git push origin vX.Y.Z
+   ```
+
+6. Check the release page, then install the new version somewhere clean and run `runthere --version`.
+
+If only the PyPI job fails, fix the cause and re-run the failed jobs. A version uploaded to PyPI cannot be replaced, and if `PUBLISH_TO_PYPI` was not set when the tag was pushed, publish with the next version.
 
 ## Reporting security problems
 
