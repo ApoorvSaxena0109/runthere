@@ -52,9 +52,20 @@ def load_ignores(root: Path) -> list[str]:
     return patterns
 
 
-def ignored(relative: str, patterns: list[str]) -> bool:
+def _matches(relative: str, pattern: str) -> bool:
+    if pattern.startswith("/"):  # from the top of the project only; `*` stays within a name
+        parts, wanted = relative.split("/"), pattern[1:].split("/")
+        return len(parts) == len(wanted) and all(map(fnmatch.fnmatch, parts, wanted))
     name = relative.rsplit("/", 1)[-1]
-    return any(fnmatch.fnmatch(name, p) or fnmatch.fnmatch(relative, p) for p in patterns)
+    if pattern.startswith("**/"):  # in any folder, the top one included
+        pattern = pattern[3:]
+        if fnmatch.fnmatch(relative, "*/" + pattern):
+            return True
+    return fnmatch.fnmatch(name, pattern) or fnmatch.fnmatch(relative, pattern)
+
+
+def ignored(relative: str, patterns: list[str]) -> bool:
+    return any(_matches(relative, pattern) for pattern in patterns)
 
 
 def check_path(path) -> str:

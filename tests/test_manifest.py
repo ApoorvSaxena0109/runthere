@@ -217,5 +217,26 @@ class SafeOpenTests(unittest.TestCase):
             manifest.open_beneath(self.root / "moved", "sub/file")
 
 
+class AnchoredIgnoreTests(unittest.TestCase):
+    def scan(self, patterns: str) -> list:
+        root = temporary_directory(self)
+        for name in ("secret.txt", "sub/secret.txt", "data/big.csv", "sub/data/big.csv",
+                     "a/b/notes.md", "notes.md", "out/x.log", "keep.py"):
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(name)
+        (root / ".runthereignore").write_text(patterns)
+        return sorted(e[0] for e in manifest.scan(root)[0] if e[0] != ".runthereignore")
+
+    def test_a_leading_slash_means_the_top_of_the_project(self):
+        self.assertEqual(self.scan("/secret.txt\n/data/\n/*.md\n"),
+                         ["a/b/notes.md", "keep.py", "out/x.log", "sub/data/big.csv",
+                          "sub/secret.txt"])
+
+    def test_two_stars_and_a_slash_mean_any_folder(self):
+        self.assertEqual(self.scan("**/secret.txt\n**/data/big.csv\n**/b/notes.md\n"),
+                         ["keep.py", "notes.md", "out/x.log"])
+
+
 if __name__ == "__main__":
     unittest.main()
