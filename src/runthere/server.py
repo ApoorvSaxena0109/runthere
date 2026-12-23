@@ -6,6 +6,7 @@ import collections
 import contextlib
 import errno
 import json
+import math
 import os
 import re
 import shutil
@@ -178,7 +179,7 @@ def _submission(data: bytes, fold: bool) -> dict:
             and all(isinstance(part, str) for part in command)
             and isinstance(env, dict)
             and all(re.fullmatch(r"[A-Za-z_]\w*", k) and isinstance(v, str) for k, v in env.items())
-            and (timeout is None or (type(timeout) is int and timeout > 0))
+            and (timeout is None or (type(timeout) is int and 0 < timeout <= manifest.MAX_NUMBER))
             and all(type(spec[flag]) is bool for flag in ("no_queue", "dry_run", "new"))
             and isinstance(spec["submit_id"], str)
             and re.fullmatch(r"[0-9a-f]{32}", spec["submit_id"])
@@ -299,9 +300,9 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(self._length(MAX_JSON_BODY)))
             proof, nonce = str(body["proof"]), str(body["nonce"])
             label = str(body.get("label", ""))[:64]
-        except (ValueError, KeyError, TypeError, AttributeError):
+        except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
             raise ApiError(400, "malformed pairing request") from None
-        if not re.fullmatch(r"[0-9a-f]{32}", nonce):
+        if not (re.fullmatch(r"[0-9a-f]{32}", nonce) and re.fullmatch(r"[0-9a-f]{64}", proof)):
             raise ApiError(400, "malformed pairing request")
         try:
             result = self.server.auth.redeem(proof, nonce, self.server.fingerprint, label)
@@ -417,9 +418,12 @@ class Handler(BaseHTTPRequestHandler):
     def _log(self, job: dict, query: dict) -> None:
         try:
             offset = int(query.get("offset", ["0"])[0])
-            wait = min(float(query.get("wait", [LONG_POLL_SECONDS])[0]), LONG_POLL_SECONDS)
+            wait = float(query.get("wait", [LONG_POLL_SECONDS])[0])
+            if math.isnan(wait):  # would compare false with every deadline
+                raise ValueError
         except ValueError:
             raise ApiError(400, "offset and wait must be numbers") from None
+        wait = min(wait, LONG_POLL_SECONDS)
         path = self.server.jobs.directory(job["id"]) / "output.log"
         if offset < 0:  # count back from the end
             offset = max(0, os.path.getsize(path) + offset)
@@ -431,7 +435,7 @@ class Handler(BaseHTTPRequestHandler):
                 break
             time.sleep(0.2)
         with open(path, "rb") as handle:
-            handle.seek(offset)
+            handle.seek(min(offset, os.fstat(handle.fileno()).st_size))
             data = handle.read(LOG_CHUNK)
         self._headers(200, "application/octet-stream", len(data), {
             "X-Offset": str(offset + len(data)),

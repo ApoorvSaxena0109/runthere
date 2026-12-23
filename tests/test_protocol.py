@@ -11,7 +11,7 @@ from unittest import mock
 
 from workercase import WorkerCase, frames, job_body, manifest_of, sha
 
-from runthere import blobs, server
+from runthere import RunthereError, blobs, server
 from runthere import jobs as jobs_module
 
 SLEEP = ["sleep", "30"]
@@ -311,6 +311,44 @@ class BlobRequestTests(WorkerCase):
             self.server.next_purge = 0
             self.assertTrue(started.wait(5))
             self.assertIn("slots", worker.status())
+
+
+class MalformedRequestTests(WorkerCase):
+    """Every one of these is answered; none is left to fail inside the request thread."""
+
+    def setUp(self):
+        super().setUp()
+        self.crashed: list = []
+        patch = mock.patch.object(self.server, "handle_error",
+                                  lambda request, address: self.crashed.append(address))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_pairing_requests(self):
+        worker = self.worker()
+        self.server.auth.create_code()
+        nonce = "0" * 32
+        for body in ("[" * 4000, json.dumps({"nonce": nonce, "proof": "\udc80" * 64}),
+                     json.dumps({"nonce": nonce, "proof": "short"})):
+            status, reply = self.post(worker, "/v1/pair", body)
+            self.assertEqual(status, 400, (body[:40], reply))
+        self.assertEqual(self.crashed, [])
+
+    def test_log_positions_and_waits(self):
+        worker = self.worker()
+        job = self.post(worker, "/v1/jobs", job_body(command=["echo", "hi"]))[1]["job"]
+        self.wait(worker, job["id"])
+        self.assertEqual(worker.read_log(job["id"], 10**30)[0], b"")
+        self.assertEqual(worker.read_log(job["id"], -10**30)[0], b"hi\n")
+        with self.assertRaisesRegex(RunthereError, "numbers"):
+            worker.read_log(job["id"], 0, float("nan"))
+        self.assertEqual(self.crashed, [])
+
+    def test_a_timeout_too_large_to_count_is_refused(self):
+        worker = self.worker()
+        status, reply = self.post(worker, "/v1/jobs", job_body(timeout=10**400))
+        self.assertEqual(status, 400, reply)
+        self.assertEqual(worker.jobs(), [])
 
 
 if __name__ == "__main__":
