@@ -516,10 +516,12 @@ def tell(report: download.Report, job_id: str, host: str | None, outputs: list[s
 
 
 def fetch_results(worker: Worker, job_id: str, into: Path, outputs: list[str], changed: bool,
-                  exit_code: int, submitted: float | None, host: str | None) -> int:
+                  exit_code: int, submitted: float | None, host: str | None,
+                  uploaded: dict | None) -> int:
     try:
         report = download.download(worker, job_id, into, paths=outputs, changed=changed,
-                                   succeeded=exit_code == 0, submitted=submitted)
+                                   succeeded=exit_code == 0, submitted=submitted,
+                                   uploaded=uploaded)
     except (RunthereError, OSError) as exc:
         say(f"runthere: could not download the results: {exc}")
         return exit_code or EXIT_RUNTHERE_ERROR
@@ -585,7 +587,7 @@ def cmd_run(args) -> int:
     if not record:  # of a job that was there already, the time it was sent is unknown
         record = {"host": name, "root": str(directory),
                   "submitted": None if sent.existing else started}
-        saved = records.save(name, job_id, directory, record["submitted"])
+        saved = records.save(name, job_id, directory, record["submitted"], sent.manifest)
     say(f"runthere: uploaded {directory.name}/: {sent.sent_files} of {sent.files} files "
         f"({size_text(sent.sent_bytes)} sent)")
     if sent.skipped:
@@ -619,7 +621,7 @@ def cmd_run(args) -> int:
     if outputs or args.changed:
         submitted = record["submitted"] if record["root"] == str(directory) else None
         return fetch_results(worker, job_id, directory, outputs, args.changed, exit_code,
-                             submitted, host)
+                             submitted, host, sent.manifest)
     mention_changes(worker, job_id, host)
     return exit_code
 
@@ -640,6 +642,14 @@ def destination(args, record: dict | None) -> Path:
     if args.changed:
         download.check_destination(into)
     return into
+
+
+def submitted_to(into: Path, record: dict | None) -> float | None:
+    """When the job was sent, if `into` is the folder it was sent from. In any other
+    folder, an old file is not an earlier result of this project."""
+    if record and Path(into).resolve() == Path(record["root"]).resolve():
+        return record["submitted"]
+    return None
 
 
 def cmd_wait(args) -> int:
@@ -675,8 +685,8 @@ def cmd_wait(args) -> int:
     if not wanted:
         mention_changes(worker, args.job_id, host)
         return code
-    submitted = record["submitted"] if record else None
-    return fetch_results(worker, args.job_id, into, outputs, args.changed, code, submitted, host)
+    return fetch_results(worker, args.job_id, into, outputs, args.changed, code,
+                         submitted_to(into, record), host, records.uploaded(args.job_id))
 
 
 def print_tail(worker: Worker, job_id: str, lines: int) -> None:
@@ -804,7 +814,8 @@ def cmd_pull(args) -> int:
                             f"use `runthere wait {args.job_id}`")
     report = download.download(worker, args.job_id, into, paths=outputs, changed=args.changed,
                                succeeded=job["state"] == "succeeded",
-                               submitted=record["submitted"] if record else None)
+                               submitted=submitted_to(into, record),
+                               uploaded=records.uploaded(args.job_id))
     tell(report, args.job_id, hint_host(args, record), outputs, args.changed)
     return 0 if report.complete and not report.listed else EXIT_RUNTHERE_ERROR
 

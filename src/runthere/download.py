@@ -32,7 +32,8 @@ STALLS = 3  # broken connections in a row that may bring nothing new
 MAX_HEADER = blobs.MAX_HEADER
 PART_SUFFIX = ".runthere-part"
 
-VERSION_CONTROL = frozenset({".git", ".hg", ".svn"})  # never written
+# Never written. "git~1" is what Windows filesystems also call ".git".
+VERSION_CONTROL = frozenset({".git", ".hg", ".svn", "git~1"})
 # Read by agents or holding keys: written only when asked for by name, as are all
 # names that start with a dot.
 PROTECTED = ("claude.md", "claude.local.md", "agents.md", "agents.override.md", "gemini.md",
@@ -98,7 +99,10 @@ def requested(path: str) -> str:
 
 
 def _folded(part: str) -> str:
-    return unicodedata.normalize("NFC", part).casefold()
+    """A name as the most forgiving filesystem reads it: without case, and without
+    the invisible formatting characters that macOS's HFS+ ignores."""
+    visible = "".join(ch for ch in part if unicodedata.category(ch) != "Cf")
+    return unicodedata.normalize("NFC", visible).casefold()
 
 
 def is_version_control(path: str) -> bool:
@@ -129,9 +133,9 @@ def _refusal(parts: tuple, roots: list) -> str | None:
 def check_destination(destination: Path) -> None:
     """--changed writes whatever a job touched: not into a whole home or disk."""
     resolved = Path(destination).resolve()
-    if resolved in (Path.home().resolve(), Path(resolved.anchor)):
-        raise RunthereError("--changed does not write into a home or root directory; "
-                            "give --into a project folder")
+    if resolved == Path(resolved.anchor) or Path.home().resolve().is_relative_to(resolved):
+        raise RunthereError("--changed does not write into a home or root directory, or one "
+                            "that holds them; give --into a project folder")
 
 
 # --- what the worker says --------------------------------------------------
@@ -154,7 +158,8 @@ def _checked(reply, roots: list | None) -> tuple[list, list, list]:
             if not (type(size) is int and 0 <= size <= manifest.MAX_NUMBER
                     and type(mode) is int and 0 <= mode <= 0o7777
                     and manifest.SHA256.fullmatch(digest) and status in allowed
-                    and (before is None or manifest.SHA256.fullmatch(before))
+                    and (before is None
+                         or status != "added" and manifest.SHA256.fullmatch(before))
                     and path not in seen):
                 raise ValueError
             seen.add(path)
@@ -266,8 +271,24 @@ def _gather(worker, job_id: str, roots: list, changed: bool, succeeded: bool,
 
 
 def _decide(plans: list, report: Report, submitted: float | None,
-            cache: manifest.StatCache) -> list:
+            cache: manifest.StatCache, uploaded: dict | None) -> list:
     """The files to fetch: the conflict rule."""
+    def as_sent(plan: _Wanted) -> bool:
+        """`before` is the worker's word. What was uploaded is known here."""
+        return plan.local == plan.before and (uploaded is None
+                                              or uploaded.get(plan.path) == plan.local)
+
+    def old_result(plan: _Wanted, info: os.stat_result) -> bool:
+        """A file the job did not get, left by something before it was sent."""
+        if not (plan.named and plan.status == "added" and submitted is not None):
+            return False
+        # The change time too: a file moved or unpacked here keeps an old mtime.
+        if max(info.st_mtime, info.st_ctime) >= submitted:
+            return False
+        # Reached through a link here, it may be a file the job had by another name.
+        there = plan.target.relative_to(report.into).as_posix()
+        return uploaded is None or there not in uploaded
+
     fetch = []
     for plan in plans:
         try:
@@ -283,10 +304,9 @@ def _decide(plans: list, report: Report, submitted: float | None,
             fetch.append(plan)
         elif plan.local == plan.sha256 or plan.status == "unchanged":
             report.unchanged += 1
-        elif (plan.local == plan.before
+        elif (as_sent(plan)
               or plan.local == cache.written.get(plan.path)
-              or (plan.named and plan.status == "added" and submitted is not None
-                  and info.st_mtime < submitted)):
+              or old_result(plan, info)):
             fetch.append(plan)
         else:
             report.conflicts.append((plan.path, "changed here too"))
@@ -320,11 +340,13 @@ def _kept(plan: _Wanted) -> int:
 def _claim(partial: Path):
     """The partial file, opened without following a link and locked against others."""
     flags = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
-    handle = os.fdopen(os.open(partial, flags, 0o600), "r+b")
+    fd = os.open(partial, flags, 0o600)
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode):
+        os.close(fd)
+        raise _Conflict(f"{printable(partial.name)} is in the way")
+    handle = os.fdopen(fd, "r+b")
     try:
-        info = os.fstat(handle.fileno())
-        if not stat.S_ISREG(info.st_mode):
-            raise _Conflict(f"{printable(partial.name)} is in the way")
         try:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -373,11 +395,20 @@ def _skip(response, size: int) -> None:
         size -= len(_read(response, size))
 
 
+def _check_folder(plan: _Wanted) -> None:
+    """The folder was resolved when the file was looked at; a link put there since
+    could lead anywhere."""
+    folder = plan.target.parent
+    if os.path.realpath(folder) != str(folder):
+        raise _Conflict("its folder became a link while it was being fetched")
+
+
 def _receive(response, plan: _Wanted, offset: int) -> bool:
     """Take one file from the stream and put it in place; False if it did not verify."""
     left = _header(response, plan, offset)
     partial = _partial(plan)
     try:
+        _check_folder(plan)
         plan.target.parent.mkdir(parents=True, exist_ok=True)
         handle = _claim(partial)
     except OSError as exc:
@@ -412,11 +443,13 @@ def _receive(response, plan: _Wanted, offset: int) -> bool:
         if hasher.hexdigest() != plan.sha256:
             partial.unlink(missing_ok=True)
             return False
+        _check_folder(plan)  # before anything else is done by name in it
         try:
             current, info = _local(plan.target)  # once more, just before replacing it
             if current != plan.local:
                 raise _Conflict("changed here while it was being fetched")
-            mode = stat.S_IMODE(info.st_mode) if info else manifest.permissions(plan.mode)
+            # Never set-id: the content is the worker's.
+            mode = info.st_mode & 0o777 if info else manifest.permissions(plan.mode)
             os.chmod(partial, mode)
             os.replace(partial, plan.target)
         except OSError as exc:
@@ -487,11 +520,13 @@ def _fetch(worker, job_id: str, plans: list, report: Report, cache: manifest.Sta
 
 
 def download(worker, job_id: str, destination: Path, paths=(), changed: bool = False,
-             succeeded: bool = True, submitted: float | None = None) -> Report:
+             succeeded: bool = True, submitted: float | None = None,
+             uploaded: dict | None = None) -> Report:
     """Fetch the named paths, and with `changed` all the job added or modified.
 
     `succeeded` says how the job ended: `changed` writes nothing otherwise.
-    `submitted` is when this client sent the job, if it knows.
+    `submitted` is when this client sent the job from `destination`, and `uploaded`
+    the `path -> sha256` it sent, where it knows them.
     """
     check_job_id(job_id)
     roots = list(dict.fromkeys(requested(path) for path in paths))
@@ -516,7 +551,15 @@ def download(worker, job_id: str, destination: Path, paths=(), changed: bool = F
 
     cache = manifest.StatCache(report.into)
     try:
-        _fetch(worker, job_id, _decide(allowed, report, submitted, cache), report, cache)
+        fetch = _decide(allowed, report, submitted, cache, uploaded)
+        _fetch(worker, job_id, fetch, report, cache)
+    except (RunthereError, OSError) as exc:
+        if not report.written:
+            raise
+        names = ", ".join(map(printable, sorted(report.written)[:20]))
+        more = len(report.written) - 20
+        raise RunthereError(f"{exc}\nAlready written before that: {names}"
+                            + (f" and {more} more" if more > 0 else "")) from None
     finally:
         if report.written:
             cache.save()

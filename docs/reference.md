@@ -133,18 +133,18 @@ Download files or folders from a finished job, or with `--changed` everything it
 
 - it is still what the job started from, or
 - it is still what runthere last downloaded there, or
-- you named that very file with `-o` or `pull`, the job created it, and your copy is older than the job.
+- you named that very file with `-o` or `pull`, the job created it, the destination is the folder the job was sent from, and your copy has not been changed, moved or unpacked there since.
 
 Otherwise it is a conflict: your file stays, runthere says so and prints a `pull --into` command that fetches the job's version into another folder. There is no option to force an overwrite. Files the job deleted are listed and never deleted locally.
 
-- **Protected names.** Nothing is ever written into `.git`, `.hg` or `.svn`. Other names starting with a dot, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `AGENTS.override.md`, `GEMINI.md`, `*.pem`, `*.key`, `id_rsa*` and `id_ed25519*` are written only when the path you name is one of them or lies inside one. `--changed` and whole folders skip them and say so.
+- **Protected names.** Nothing is ever written into `.git`, `.hg` or `.svn`, or into `git~1`, another name for `.git` on Windows filesystems. Names are compared without regard to case or invisible formatting characters. Other names starting with a dot, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `AGENTS.override.md`, `GEMINI.md`, `*.pem`, `*.key`, `id_rsa*` and `id_ed25519*` are written only when the path you name is one of them or lies inside one. `--changed` and whole folders skip them and say so.
 - **Links.** A download never replaces a symbolic link or writes outside the destination. `--changed` does not write through a link at all.
-- **Limits of `--changed`.** If the job changed more than 1000 files or 200 MB, it downloads none of them and prints totals per folder; name what you need with `-o`. It refuses a home or root directory as destination. It does not list files that the built-in ignore rules cover, such as `node_modules`, `__pycache__` or `.env`.
+- **Limits of `--changed`.** If the job changed more than 1000 files or 200 MB, it downloads none of them and prints totals per folder; name what you need with `-o`. It refuses a home or root directory as destination, and any folder that contains your home directory. It does not list files that the built-in ignore rules cover, such as `node_modules`, `__pycache__` or `.env`.
 - **Interrupted downloads** of files of 16 MB or more continue where they stopped when you run the command again. Every file is checked against its SHA-256 before it replaces anything.
 
 ### Which machine, which folder
 
-The client remembers, for each job, the saved worker and the project folder it came from (in `~/.runthere/jobs/`). `wait`, `logs`, `pull`, `cancel`, `rm` and `jobs JOB_ID` use that worker unless you give `--host`, and `wait` and `pull` download into that folder unless you give `--into`. For a job this machine has no record of, they use the default worker and the current directory, and `--changed` requires `--into`.
+The client remembers, for each job, the saved worker and the project folder it came from (in `~/.runthere/jobs/`), and for 30 days the SHA-256 of each file it uploaded, to check the worker's account of what a file held before the job. `wait`, `logs`, `pull`, `cancel`, `rm` and `jobs JOB_ID` use that worker unless you give `--host`, and `wait` and `pull` download into that folder unless you give `--into`. For a job this machine has no record of, they use the default worker and the current directory, and `--changed` requires `--into`.
 
 ### `runthere cancel JOB_ID`, `runthere rm JOB_ID`
 

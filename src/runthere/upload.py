@@ -30,6 +30,7 @@ class Submitted:
     files: int
     sent_files: int
     sent_bytes: int
+    manifest: dict  # path -> sha256 of what the job was given
 
 
 class Project:
@@ -125,7 +126,8 @@ def submit(worker, directory: Path, command: list[str], env: dict | None = None,
             continue
         if "job" in reply:
             return Submitted(reply["job"], bool(reply.get("existing")), project.skipped,
-                             len(project.files), len(project.sent), project.sent_bytes)
+                             len(project.files), len(project.sent), project.sent_bytes,
+                             {path: entry[4] for path, entry in project.files.items()})
 
         sizes = {entry[4]: entry[1] for entry in project.files.values()}
         lacking = sum(sizes.get(digest, 0) - offset for digest, offset in reply["missing"])
