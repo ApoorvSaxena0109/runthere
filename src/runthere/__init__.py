@@ -1,5 +1,7 @@
 """runthere: lend the compute of one personal machine to another."""
 
+from __future__ import annotations
+
 __version__ = "0.1.0"
 
 DEFAULT_PORT = 7722
