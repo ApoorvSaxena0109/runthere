@@ -182,6 +182,16 @@ class OwnershipTests(StoreCase):
             self.assertEqual(self.left_over(), [])
             self.assertEqual(self.send(frame(data))["stored"], [sha(data)])
 
+    def test_a_revoked_token_leaves_no_partial_upload(self):
+        data = os.urandom(LIMIT)
+        answers = iter([True])
+        with mock.patch.object(blobs, "RECHECK_BYTES", 1 << 16), \
+                mock.patch.object(blobs, "PARTIAL_MIN", 1000):
+            with self.assertRaises(blobs.Revoked):
+                self.store.receive("one", body(frame(data)), LIMIT, lambda: next(answers, False))
+        self.assertEqual(self.left_over(), [])
+        self.assertEqual(self.store._used["one"], 0)
+
     def test_a_crash_leaves_no_temporary_files_behind(self):
         self.send(frame(b"kept"))
         (self.root / "blobs" / "one" / "tmp-crashed").write_bytes(bytes(100))

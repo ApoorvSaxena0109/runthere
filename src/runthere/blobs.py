@@ -264,6 +264,9 @@ class BlobStore:
             return reason
         try:
             matches = self._write(temporary, body, size, offset, live) == digest
+        except Revoked:  # nothing will ever resume it
+            self._abandon(token_id, temporary, offset + size)
+            raise
         except BaseException:
             keep = part if offset + size >= PARTIAL_MIN else None
             self._abandon(token_id, temporary, offset + size, keep)
