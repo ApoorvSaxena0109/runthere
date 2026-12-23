@@ -6,7 +6,7 @@ Every command accepts `--help`. `runthere --version` prints the version.
 
 ### `runthere serve`
 
-Share this machine. Runs until Ctrl+C, then cancels running jobs.
+Share this machine. Runs until Ctrl+C, SIGTERM or a closed terminal, then cancels running jobs. If it is killed outright, jobs keep running until `serve` is started again, which stops them (see [SECURITY.md](../SECURITY.md)).
 
 | Option | Default | Meaning |
 |---|---|---|
@@ -44,7 +44,7 @@ List token IDs, creation and expiry times, and labels.
 
 ### `runthere revoke ID` / `runthere revoke --all`
 
-Withdraw access at once. New requests are refused, and the token's queued and running jobs are cancelled.
+Withdraw access at once. New requests are refused, and the token's queued and running jobs are cancelled. `--all` also cancels a pairing code that has not been used. `serve` deletes the token's cache within an hour.
 
 Expiry is gentler: an expired token is refused and its queued jobs are cancelled, but a job already running finishes.
 
@@ -61,7 +61,7 @@ Commands that talk to a worker accept `--host NAME` to choose a saved worker.
 | Option | Meaning |
 |---|---|
 | `--ip ADDRESS` | Worker's address; prompted if omitted |
-| `--code CODE` | Pairing code; prompted if omitted |
+| `--code CODE` | Pairing code; prompted if omitted. Arguments are visible to other users of the machine, so prefer the prompt, or pipe the code in |
 | `--port N` | Default `7722` |
 | `--name NAME` | Name for this worker; default is its hostname. Replaces a saved worker of that name |
 
@@ -69,7 +69,7 @@ Saves the token and prints it on stdout.
 
 ### `runthere login [TOKEN]`
 
-Save an existing token. Without an argument it prompts without echo, or reads a piped line. Prefer either of those to the argument, which stays in shell history. Accepts `--name`.
+Save an existing token. Without an argument it prompts without echo, or reads a piped line. Prefer either of those to the argument, which stays in shell history and is visible to other users of the machine. Accepts `--name`.
 
 ### `runthere token`, `hosts`, `use NAME`, `forget NAME`
 
@@ -91,7 +91,7 @@ If an unfinished job of yours has the same command, `--env` values, timeout and 
 |---|---|
 | `--dir PATH` | Project to upload; default is the current directory. A home or root directory is refused |
 | `-o`, `--output PATH` | File or folder to download when the job ends, relative to the project. Repeatable |
-| `--env KEY=VALUE` | Set a variable for the job. `--env KEY` copies it from your shell. Repeatable |
+| `--env KEY=VALUE` | Set a variable for the job. `--env KEY` copies it from your shell, which keeps the value off the command line: use that for secrets. With `serve --docker`, a value cannot contain a line break or exceed 64 KB. Repeatable |
 | `--timeout SECONDS` | Stop the job after this long |
 | `-d`, `--detach` | Submit, print the job ID and return. Fetch results later with `wait -o` |
 | `--no-queue` | Fail if the worker is busy instead of queueing. Checked before anything is uploaded |
@@ -127,7 +127,7 @@ Download files or folders from a job. `--into DIR` chooses the destination (defa
 
 ### `runthere cancel JOB_ID`, `runthere rm JOB_ID`
 
-Stop a job; delete a finished job and its files from the worker.
+Stop a job; delete a finished job and its files from the worker. If some files cannot be deleted, `rm` says so and keeps the job.
 
 ### `runthere skill`
 
@@ -168,7 +168,7 @@ Inside every job:
 | `RUNTHERE_CACHE` | A folder that persists between jobs of the same token |
 | `PYTHONUNBUFFERED` | `1`, so output streams promptly |
 
-Without Docker, jobs also inherit a short list from the environment of `runthere serve`: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `TMPDIR`, `TZ`, `LD_LIBRARY_PATH`, `VIRTUAL_ENV`, `HF_HOME`, and variables beginning `LC_`, `CUDA_`, `NVIDIA_`, `CONDA_` or `XDG_`. Anything else must be passed with `--env`.
+Without Docker, jobs also inherit a short list from the environment of `runthere serve`: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `TMPDIR`, `TZ`, `LD_LIBRARY_PATH`, `VIRTUAL_ENV`, `HF_HOME`, `NVIDIA_VISIBLE_DEVICES`, `NVIDIA_DRIVER_CAPABILITIES`, and variables beginning `LC_`, `CUDA_`, `CONDA_` or `XDG_` unless the name contains `KEY`, `TOKEN`, `SECRET`, `PASSW`, `CREDENTIAL` or `COOKIE`. Anything else must be passed with `--env`.
 
 ## Files
 

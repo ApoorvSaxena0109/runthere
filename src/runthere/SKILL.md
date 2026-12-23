@@ -81,4 +81,4 @@ If your own timeout or an interruption stops `runthere run`, run `runthere jobs`
 - Offload work that is heavy. Quick commands are faster locally.
 - The worker is the user's personal machine. Run only what the task needs and cancel jobs you no longer want.
 - If it is busy, say so instead of queueing more jobs (`--no-queue` fails at once rather than queueing).
-- Do not send secrets with `--env` unless the user asks.
+- Do not send secrets with `--env` unless the user asks. If they do, use `--env KEY`, which copies the variable from the shell; `KEY=VALUE` shows the value to other users of the machine.
