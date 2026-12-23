@@ -6,6 +6,7 @@ of the content, starting at the offset.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -316,6 +317,11 @@ class BlobStore:
             else:
                 temporary.unlink()
 
+    def copy_of(self, token_id: str, digest: str, size: int) -> "Copy":
+        """Somewhere to keep a result while it is downloaded, so that the next upload of
+        the same content sends nothing. Best effort: it may keep nothing at all."""
+        return Copy(self, token_id, digest, size)
+
     def materialise(self, token_id: str, files: list, dirs: list, work: Path) -> tuple[list, list]:
         """Copy a manifest into a new job folder, checking every content on the way.
 
@@ -376,3 +382,58 @@ class BlobStore:
                 for path, info in list(self._files(token_id)):
                     if info.st_mtime < cutoff:
                         self._delete(token_id, path)
+
+
+class Copy:
+    """One blob written by the worker itself. Dropped unless `commit` is called."""
+
+    def __init__(self, store: BlobStore, token_id: str, digest: str, size: int):
+        self.store, self.token_id, self.size = store, token_id, size
+        self.blob = store.path(token_id, digest)
+        self.temporary = store.root / token_id / f"tmp-{secrets.token_hex(8)}"
+        self.handle = None
+        if not 0 < size <= store.quota // 2:  # more than any project may hold
+            return
+        with contextlib.suppress(OSError), store.lock(token_id):
+            if _size(self.blob) == size:
+                os.utime(self.blob)
+                return
+            private_dir(store.root / token_id)
+            private_dir(self.blob.parent)
+            store._usage(token_id)
+            if not store._reserve(token_id, size):
+                return
+            try:
+                self.handle = open(self.temporary, "xb")
+            except OSError:
+                store._abandon(token_id, self.temporary, size)
+
+    def write(self, chunk: bytes) -> None:
+        if self.handle:
+            try:
+                self.handle.write(chunk)
+            except OSError:
+                self.discard()
+
+    def commit(self) -> None:
+        if not self.handle:
+            return
+        try:
+            self.handle.flush()
+            os.fsync(self.handle.fileno())
+            self.handle.close()
+            with self.store.lock(self.token_id):
+                self.store._delete(self.token_id, self.blob)
+                os.replace(self.temporary, self.blob)
+            self.handle = None
+        except OSError:
+            self.discard()
+
+    def discard(self) -> None:
+        if not self.handle:
+            return
+        handle, self.handle = self.handle, None
+        with contextlib.suppress(OSError):
+            handle.close()
+        with contextlib.suppress(OSError):
+            self.store._abandon(self.token_id, self.temporary, self.size)

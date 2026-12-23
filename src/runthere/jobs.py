@@ -16,7 +16,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import RunthereError, processes
+from . import RunthereError, processes, results
 from .store import private_dir, read_json, write_json
 
 FINISHED = frozenset({"succeeded", "failed", "cancelled", "timeout", "lost"})
@@ -335,7 +335,21 @@ class JobManager:
                 (directory / ENV_FILE).unlink()
         code = process.wait()
         state = outcome or ("succeeded" if code == 0 else "failed")
-        self._update(job, state=state, exit_code=code, finished=time.time())
+        # Listed before the job counts as finished, so a client never sees half a list.
+        changes = self._changes_made(job)
+        self._update(job, state=state, exit_code=code, finished=time.time(), changes=changes)
+
+    def _changes_made(self, job: dict) -> dict | None:
+        """The counts of what the job changed; None if they could not be worked out."""
+        already = job["id"] in self.cancel_requested  # that was what ended the job
+
+        def cancelled() -> bool:
+            return self.closing or (not already and job["id"] in self.cancel_requested)
+
+        try:
+            return results.counts(results.scan(self.directory(job["id"]), cancelled))
+        except Exception:  # whatever the job left behind, its outcome stands
+            return None
 
     def _supervise(self, job: dict, process: subprocess.Popen) -> str | None:
         """Wait for the job, stopping it if asked to. Returns why it was stopped."""
