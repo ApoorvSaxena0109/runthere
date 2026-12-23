@@ -144,7 +144,7 @@ runthere: uploaded project/: 1 of 1 files (1 KB sent)
 runthere: job 1bc58572960c on 192.168.1.42: python3 train.py
 training...
 runthere: job 1bc58572960c succeeded
-runthere: downloaded model.txt (1 file(s))
+runthere: downloaded 1 file(s) into /home/you/project
 ```
 
 ## Using a token
@@ -206,7 +206,7 @@ See [docs/agents.md](docs/agents.md) for the full guide.
 
 **What is uploaded.** The current directory, or `--dir`; after the first run, only files the worker does not already hold are sent. These are always left out: `.git`, `node_modules`, virtual environments, tool caches such as `__pycache__`, and common secret files (`.env`, `*.pem`, `*.key`, SSH and cloud credentials). Add your own patterns, one per line, to `.runthereignore`. Symbolic links are not uploaded. The list is a safety net, not a secret scanner.
 
-**Results.** Files the job writes stay on the worker until you fetch them with `-o` or `runthere pull`. Finished jobs are deleted after 7 days.
+**Results.** Files the job writes stay on the worker until you fetch them: name them with `-o`, or take everything the job added or modified with `--changed`. A local file that differs from what the job started with is not overwritten; runthere reports the conflict instead ([the rules](docs/reference.md#getting-results)). `runthere jobs <job-id>` shows what a job changed. Finished jobs are deleted after 7 days.
 
 **Dependencies.** Jobs use the software already on the worker. Activate the right virtual or conda environment *before* starting `runthere serve`, or use Docker with an image that has what you need.
 
@@ -294,7 +294,7 @@ This is version 0.1.0.
 - Runs between two separate network hosts have been checked using a Linux machine and a Linux container, directly and through the SSH reverse tunnel.
 - GPU reporting and `--docker-gpus` have **not** been tried on real GPU hardware. Reports are welcome.
 - runthere is not a cluster scheduler. It does not split one computation across machines, redirect programs automatically or forward keyboard input to jobs.
-- Uploads are incremental; downloads are not, so each `-o` path is transferred whole.
+- Only missing content is uploaded. A download fetches each file whole unless an identical copy is already there.
 
 ## Uninstall
 

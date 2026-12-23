@@ -91,16 +91,17 @@ If an unfinished job of yours has the same command, `--env` values, timeout and 
 |---|---|
 | `--dir PATH` | Project to upload; default is the current directory. A home or root directory is refused |
 | `-o`, `--output PATH` | File or folder to download when the job ends, relative to the project. Repeatable |
+| `--changed` | Download everything the job added or modified, if it succeeds. See [Getting results](#getting-results) |
 | `--env KEY=VALUE` | Set a variable for the job. `--env KEY` copies it from your shell, which keeps the value off the command line: use that for secrets. With `serve --docker`, a value cannot contain a line break or exceed 64 KB. Repeatable |
 | `--timeout SECONDS` | Stop the job after this long |
-| `-d`, `--detach` | Submit, print the job ID and return. Fetch results later with `wait -o` |
+| `-d`, `--detach` | Submit, print the job ID and return. Fetch results later with `wait` or `pull` |
 | `--no-queue` | Fail if the worker is busy instead of queueing. Checked before anything is uploaded |
 | `--new` | Start another job even if the same one is unfinished |
 | `--max-wait SECONDS` | Stop watching after this long and exit 75; the job continues |
 
 The command is run directly, not through a shell. For shell syntax use `-- sh -c '...'`. Standard error of the job is merged into standard output. Jobs receive no standard input.
 
-Outputs are also downloaded when a job fails, if they exist.
+`-o` paths are also downloaded when a job fails, if they exist. `--changed` then only lists what the job changed.
 
 ### `runthere wait JOB_ID`
 
@@ -111,19 +112,39 @@ Wait for a job to finish, print the last lines of its output and download result
 | `--max-wait SECONDS` | no limit | Give up and exit 75 |
 | `--tail N` | `40` | Lines of output to show; `0` for none |
 | `-o PATH` | | File or folder to download; repeatable |
-| `--into DIR` | `.` | Where to put downloads |
+| `--changed` | | Download everything the job added or modified, if it succeeded |
+| `--into DIR` | the job's project | Where to put downloads; see [Which machine, which folder](#which-machine-which-folder) |
 
-### `runthere jobs`
+### `runthere jobs [JOB_ID]`
 
-List jobs submitted with this token. `--json` for scripts. States: `uploading`, `queued`, `running`, `succeeded`, `failed`, `cancelled`, `timeout`, `lost` (the worker restarted while the job was unfinished).
+List jobs submitted with this token. With a job ID, show that job and the files it added, modified and deleted. With several saved workers and no `--host`, list the jobs of all of them; one that cannot be reached is named and skipped. `--json` for scripts. States: `uploading`, `queued`, `running`, `succeeded`, `failed`, `cancelled`, `timeout`, `lost` (the worker restarted while the job was unfinished).
 
 ### `runthere logs JOB_ID`
 
 Print a job's output. `-f`, `--follow` streams until it ends; `--tail N` prints only the last lines.
 
-### `runthere pull JOB_ID PATH...`
+### `runthere pull JOB_ID [PATH...]`
 
-Download files or folders from a job. `--into DIR` chooses the destination (default `.`). Existing files are overwritten.
+Download files or folders from a finished job, or with `--changed` everything it added or modified. `--into DIR` chooses the destination (default: the job's project).
+
+### Getting results
+
+`run`, `wait` and `pull` follow the same rules. Only files the job added or modified are written, plus files you named that are missing locally. A file that differs locally is replaced only if:
+
+- it is still what the job started from, or
+- it is still what runthere last downloaded there, or
+- you named that very file with `-o` or `pull`, the job created it, and your copy is older than the job.
+
+Otherwise it is a conflict: your file stays, runthere says so and prints a `pull --into` command that fetches the job's version into another folder. There is no option to force an overwrite. Files the job deleted are listed and never deleted locally.
+
+- **Protected names.** Nothing is ever written into `.git`, `.hg` or `.svn`. Other names starting with a dot, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `AGENTS.override.md`, `GEMINI.md`, `*.pem`, `*.key`, `id_rsa*` and `id_ed25519*` are written only when the path you name is one of them or lies inside one. `--changed` and whole folders skip them and say so.
+- **Links.** A download never replaces a symbolic link or writes outside the destination. `--changed` does not write through a link at all.
+- **Limits of `--changed`.** If the job changed more than 1000 files or 200 MB, it downloads none of them and prints totals per folder; name what you need with `-o`. It refuses a home or root directory as destination. It does not list files that the built-in ignore rules cover, such as `node_modules`, `__pycache__` or `.env`.
+- **Interrupted downloads** of files of 16 MB or more continue where they stopped when you run the command again. Every file is checked against its SHA-256 before it replaces anything.
+
+### Which machine, which folder
+
+The client remembers, for each job, the saved worker and the project folder it came from (in `~/.runthere/jobs/`). `wait`, `logs`, `pull`, `cancel`, `rm` and `jobs JOB_ID` use that worker unless you give `--host`, and `wait` and `pull` download into that folder unless you give `--into`. For a job this machine has no record of, they use the default worker and the current directory, and `--changed` requires `--into`.
 
 ### `runthere cancel JOB_ID`, `runthere rm JOB_ID`
 
@@ -148,7 +169,7 @@ Print the instructions for AI agents. `--install` writes them to `~/.claude/skil
 | `128 + N` | The job was killed by signal N |
 | `141` | Output pipe closed, for example by `head` |
 
-If a job succeeds but a requested download fails, `run` and `wait` exit `125`.
+If a job succeeds but a download is incomplete (a conflict, an `-o` path that matches nothing, too much for `--changed`, or a failed transfer), `run` and `wait` exit `125`. A job that failed keeps its own exit code.
 
 ## Environment variables
 

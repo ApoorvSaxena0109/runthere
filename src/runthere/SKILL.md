@@ -26,7 +26,8 @@ runthere run --max-wait 90 -o results/ -- python train.py
 ```
 
 - Keep `--max-wait` below your own command timeout. If your tool allows longer commands, raise both.
-- Name every file you need with `-o`. Everything else stays on the worker. Downloads overwrite local files at the same paths.
+- Name the files you need with `-o`, or use `--changed` to fetch everything the job added or modified. Everything else stays on the worker.
+- A local file that differs from what the job started with is not overwritten: runthere reports a conflict and exits 125. Fetch that version into another folder with the `pull --into` command it prints.
 - For pipes, `&&` or variables, use `-- sh -c 'make && ./bench > report.txt'`.
 - Job output arrives on stdout. Messages from runthere arrive on stderr.
 
@@ -50,6 +51,7 @@ This prints the job ID and returns. Then:
 
 ```bash
 runthere jobs
+runthere jobs <job-id>
 runthere logs <job-id> --tail 40
 runthere wait <job-id> --max-wait 90 -o results/
 runthere cancel <job-id>

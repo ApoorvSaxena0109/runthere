@@ -12,13 +12,16 @@ runthere exists to run commands sent from another machine. Treat a token like an
 | Guessing the code | 8 characters from a 32-character alphabet, single use, 10-minute lifetime, cancelled after 5 wrong attempts. |
 | Stolen worker files | Only hashes of tokens are stored on the worker. |
 | Lost token | Tokens expire after 30 days by default. `runthere revoke` takes effect at once: new requests are refused and the token's jobs are cancelled. `revoke --all` also cancels a pairing code that has not been used. |
-| Hostile uploads and downloads | Links, special files, absolute paths and `..` are rejected in both directions. Uploaded contents are checked against their SHA-256, request sizes are limited, and one token cannot read or detect another's files. |
+| Hostile uploads and downloads | Links, special files, absolute paths and `..` are rejected in both directions. Contents are checked against their SHA-256, request sizes are limited, and one token cannot read or detect another's files. |
+| A job that plants links or pipes to get at the worker's files | The worker opens a job's files one folder at a time without following links, and serves regular files only. |
+| A job or worker that tries to overwrite your files | The client checks every path and content the worker sends. It writes only inside the destination, leaves a file that differs locally unless it is what the job started from, what runthere last wrote, or a file the job created that you named and have not touched since, never writes into `.git`, `.hg` or `.svn`, and writes dotfiles, agent instruction files and key files only when you name them. Deletions are never applied. |
 | Leaking the owner's secrets to jobs | Jobs start with a short allowlist of environment variables, without names that look like keys, tokens or passwords. Without `--docker` this prevents accidents only: a job can still read your files and the environment of `runthere serve`. |
 | Secrets passed with `--env` | They are kept in memory, not in the job record. With `--docker` they reach the container through a file only you can read, deleted when the job ends, not through the command line. |
 
 ## What is **not** protected
 
 - **Without `--docker`, there is no sandbox.** A job can read, change and delete anything your user can, including runthere's own files. Only give tokens to yourself or people you would let log in as you.
+- **Downloaded results are untrusted code.** A job can change any file it was given, and `--changed` brings such changes back: a build script or source file you run next runs on your machine. Read the changes first if you do not trust the job.
 - **Docker mode is containment, not a guarantee.** Containers share the host kernel and keep network access.
 - **Anyone who can run `docker` on the worker is effectively root there.** Jobs never get the Docker socket, but the worker's user holds that power.
 - **Stopping a job's processes has limits without Docker.** When a job ends, is cancelled, times out, has its token revoked or `serve` stops, runthere kills everything in the job's session, including other process groups. On Linux it also finds processes that left the session but kept the job's environment. A process that detaches and clears its environment survives, and on macOS so does any process that starts its own session.
