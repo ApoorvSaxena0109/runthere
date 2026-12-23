@@ -264,7 +264,8 @@ class Handler(BaseHTTPRequestHandler):
         match = JOB_ROUTE.match(url.path)
         job = match and jobs.get(match[1], token_id)
         if not job:
-            raise ApiError(404, "not found")
+            raise ApiError(404, f"job {match[1]} not found on this worker; see `runthere jobs`"
+                                if match else "not found")
         action = match[2]
         query = parse_qs(url.query)
 

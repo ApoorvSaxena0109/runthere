@@ -333,8 +333,13 @@ class JobManager:
         if not job:
             return
         try:
+            reason = str(exc)
+            if isinstance(exc, FileNotFoundError) and exc.filename == job["command"][0]:
+                reason = f"'{exc.filename}' was not found on the worker"
+                if exc.filename == "python":
+                    reason += " (try python3)"
             with open(self.directory(job_id) / "output.log", "a") as log:
-                log.write(f"runthere: could not run the job: {exc}\n")
+                log.write(f"runthere: could not run the job: {reason}\n")
             self._update(job, state="failed", exit_code=127, finished=time.time())
         except OSError:  # for example a full disk; keep the state right in memory
             job.update(state="failed", exit_code=127, finished=time.time())

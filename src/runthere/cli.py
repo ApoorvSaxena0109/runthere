@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import datetime
+import errno
 import fcntl
 import getpass
 import json
@@ -33,6 +34,12 @@ LOG_CHUNK = 64 * 1024  # most the worker returns per log request
 SHOWN = 20  # entries of a list of files
 TAIL = 40  # lines of output `wait` shows
 DOWNLOAD_SECONDS = 5  # the least time given to downloading, however late the job ended
+FIRST_JOB = "mkdir -p ~/runthere-test && cd ~/runthere-test && runthere run -- uname -n"
+START_HERE = """Start here:
+  runthere serve                  on the machine that will do the work
+  runthere pair --ip <address>    on the machine you work on, with what serve prints
+  runthere run -- <command>       then, from a project folder
+Without a pairing code: `runthere new-token` there, `runthere login` here."""
 
 
 def say(message: str = "") -> None:
@@ -46,8 +53,8 @@ def ask(prompt: str) -> str:
         return input().strip()
     except EOFError:
         say()
-        raise RunthereError("no input available; pass the values as options (see --help)",
-                            "usage") from None
+        raise RunthereError("no terminal input. Pairing is done by a person: run `runthere pair` "
+                            "in your own terminal and type the code when asked", "usage") from None
 
 
 def when(timestamp: float | None) -> str:
@@ -92,7 +99,11 @@ def resolve_token(name: str | None) -> str:
     config = load_hosts()
     name = name or config["default"]
     if not name:
-        raise RunthereError("no worker yet. Run `runthere pair`, or set RUNTHERE_TOKEN", "auth")
+        raise RunthereError(
+            "this machine is not paired with another one yet. Run `runthere serve` on the "
+            "machine that will do the work, then run here the `runthere pair` command it prints "
+            "(or set RUNTHERE_TOKEN). Pairing is done by a person: a coding agent should ask "
+            "its user", "auth")
     if name not in config["hosts"]:
         raise RunthereError(f"no saved worker called {name!r} (see `runthere hosts`)", "usage")
     return config["hosts"][name]["token"]
@@ -175,6 +186,26 @@ def print_code(code: str, ttl: int) -> None:
     say(f"    Works once, for {ttl // 60} minutes. Get another with `runthere code`.")
 
 
+def serve_hints(bind: str, addresses: list, port: int) -> list:
+    """What `serve` says to do next, under the pairing code."""
+    option = "" if port == DEFAULT_PORT else f" --port {port}"
+    if bind.startswith("127."):
+        return ["\n  Only this machine can connect. To let an SSH server in, run here, "
+                "in another terminal:",
+                f"      runthere tunnel user@that-machine{option}",
+                f"  then, on that machine:  runthere pair --ip 127.0.0.1{option}"]
+    if addresses[0].startswith("127."):
+        return ["\n  No network address was found. Connect to a network and start "
+                "`runthere serve` again."]
+    lines = ["\n  On the other machine (install runthere there first):  "
+             f"runthere pair --ip {addresses[0]}{option}"]
+    if len(addresses) > 1:
+        lines.append("  If that address does not connect, use another one listed above.")
+    lines.append(f"  If it cannot connect at all, allow TCP port {port} through this machine's "
+                 "firewall.")
+    return lines
+
+
 def cmd_serve(args) -> int:
     from .server import WorkerServer
 
@@ -183,7 +214,8 @@ def cmd_serve(args) -> int:
     try:
         fcntl.flock(instance, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
-        raise RunthereError("`runthere serve` is already running on this machine") from None
+        raise RunthereError("`runthere serve` is already running on this machine. For a new "
+                            "pairing code:  runthere code") from None
 
     if args.docker and not find_docker():
         raise RunthereError("--docker was given but the docker command is not installed")
@@ -197,10 +229,12 @@ def cmd_serve(args) -> int:
             keep_days=args.keep_days,
         )
     except OSError as exc:
-        raise RunthereError(f"cannot listen on {args.bind}:{args.port}: {exc.strerror}") from exc
+        other = (f". Try another port:  runthere serve --port {args.port + 1}"
+                 if exc.errno == errno.EADDRINUSE else "")
+        raise RunthereError(f"cannot listen on {args.bind}:{args.port}: {exc.strerror}{other}") \
+            from exc
     write_json(directory / "listen.json", {"bind": args.bind, "port": args.port})
 
-    local_only = args.bind.startswith("127.")
     addresses = [args.bind] if args.bind != "0.0.0.0" else system.local_addresses()
     say(f"runthere {__version__} is sharing this machine ({socket.gethostname()})")
     say(f"  address      {', '.join(addresses)}   port {args.port}")
@@ -208,10 +242,8 @@ def cmd_serve(args) -> int:
     say(f"  fingerprint  {server.fingerprint[:16]}...")
     if not args.no_code:
         print_code(server.auth.create_code(args.code_ttl, args.token_days), args.code_ttl)
-        port = "" if args.port == DEFAULT_PORT else f" --port {args.port}"
-        say(f"\n  On the other machine:  runthere pair --ip {addresses[0]}{port}")
-        if local_only:
-            say(f"  and on this one:       runthere tunnel user@that-machine{port}")
+        for line in serve_hints(args.bind, addresses, args.port):
+            say(line)
     say("\n  Or create a token here and paste it there:  runthere new-token")
     say("\nWaiting for jobs. Press Ctrl+C to stop.")
 
@@ -324,7 +356,8 @@ def cmd_pair(args) -> int:
     announce(name)
     say("\nYour token (keep it secret; it can run commands on that machine):\n")
     print(token, flush=True)
-    say("\nTry it:  runthere check")
+    say(f"\nNext, try it from an empty folder:\n    {FIRST_JOB}")
+    say("Compare the two machines:  runthere check")
     say("So that coding agents here know about it:  runthere agent install")
     return 0
 
@@ -402,7 +435,11 @@ def cmd_forget(args) -> int:
     if config["default"] == args.name:
         config["default"] = next(iter(config["hosts"]), None)
     write_json(home() / "hosts.json", config)
-    say(f"Forgot '{args.name}'. The token stays valid until revoked on that machine.")
+    label = f"{getpass.getuser()}@{socket.gethostname()}"
+    say(f"Forgot '{args.name}'. Its token stays valid until revoked. To end this machine's "
+        "access too, run on that machine:\n"
+        f"    runthere tokens         (if you paired by code, this one is {label})\n"
+        "    runthere revoke <ID>")
     return 0
 
 
@@ -674,12 +711,13 @@ def cmd_run(args) -> int:
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
     if not command:
         raise RunthereError("nothing to run. Example: runthere run -- python train.py", "usage")
+    resolve_token(args.host)  # not paired is the first thing to say, wherever this is run
     directory = Path(args.dir).resolve()
     if not directory.is_dir():
         raise RunthereError(f"{directory} is not a directory", "usage")
     if directory in (Path.home().resolve(), Path(directory.anchor)):
-        raise RunthereError("refusing to upload a whole home or root directory; cd into a project",
-                            "usage")
+        raise RunthereError("refusing to upload a whole home or root directory; cd into a "
+                            f"project, or try it:\n    {FIRST_JOB}", "usage")
     outputs = [download.requested(path) for path in args.output]
     for path in outputs:
         if download.is_version_control(path):
@@ -1015,6 +1053,8 @@ def build_parser() -> Parser:
     parser = Parser(
         prog="runthere",
         description="Run heavy commands on another machine you own.",
+        epilog=START_HERE,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--version", action="version", version=f"runthere {__version__}")
     commands = parser.add_subparsers(dest="action", required=True, metavar="command")
@@ -1063,8 +1103,8 @@ def build_parser() -> Parser:
     sub.add_argument("--port", type=int, default=DEFAULT_PORT)
 
     sub = command("pair", cmd_pair, "connect to a worker with its IP and pairing code")
-    sub.add_argument("--ip")
-    sub.add_argument("--port", type=int, default=DEFAULT_PORT)
+    sub.add_argument("--ip", help="address that `runthere serve` showed (asked for if left out)")
+    sub.add_argument("--port", type=int, default=DEFAULT_PORT, help="port, if `serve` showed one")
     sub.add_argument("--code", help="pairing code; visible to other users of this machine, "
                                     "so leave it out to be asked")
     sub.add_argument("--name", help="what to call this worker (default: its hostname)")
@@ -1229,6 +1269,9 @@ def run_command(args) -> int:
 def main(argv: list[str] | None = None) -> int:
     began = time.monotonic()
     argv = expand_short_form(sys.argv[1:] if argv is None else list(argv))
+    if not argv:
+        build_parser().print_help(sys.stderr)
+        return EXIT_USAGE
     try:
         args = parse(argv)
     except UsageExit as exc:

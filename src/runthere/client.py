@@ -50,8 +50,9 @@ class PinnedConnection(http.client.HTTPSConnection):
 
 def _unreachable(host: str, port: int, exc: Exception) -> Unreachable:
     return Unreachable(
-        f"cannot reach {host}:{port} ({download.printable(str(exc))}). Check that `runthere serve` is running there "
-        "and that the two machines can see each other (same network, VPN or `runthere tunnel`)."
+        f"cannot reach {host}:{port} ({download.printable(str(exc))}). Check that `runthere serve` is running there, "
+        f"that its firewall allows TCP port {port} and that the two machines can see each other "
+        "(same network, VPN or `runthere tunnel`)."
     )
 
 

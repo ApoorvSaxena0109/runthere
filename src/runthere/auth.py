@@ -50,9 +50,11 @@ class WorkerAuth:
                 pairing["attempts_left"] -= 1
                 if pairing["attempts_left"] <= 0:
                     self.pairing_path.unlink()
-                    raise RunthereError("too many wrong attempts; the code has been cancelled")
+                    raise RunthereError("too many wrong attempts; the code has been cancelled. "
+                                        "Run `runthere code` on the worker")
                 write_json(self.pairing_path, pairing)
-                raise RunthereError("wrong pairing code")
+                raise RunthereError("wrong pairing code; check it on that machine and run "
+                                    "`runthere pair` again")
 
             self.pairing_path.unlink()
             token_id, secret, expires = self._add(label, pairing["token_days"])
