@@ -10,6 +10,7 @@ Do not report security problems in an issue or a pull request. See [Reporting se
 - [Run the tests](#run-the-tests)
 - [Try it on one computer](#try-it-on-one-computer)
 - [Where things are](#where-things-are)
+- [The website](#the-website)
 - [What makes a good change](#what-makes-a-good-change)
 - [Pull requests](#pull-requests)
 - [Releases](#releases)
@@ -108,6 +109,19 @@ When you are done, press Ctrl+C in the first terminal, close both, and remove th
 | `store.py` | Files under `RUNTHERE_HOME` |
 
 Tests are in `tests/`. User documentation is in `README.md` and `docs/`.
+
+## The website
+
+The website is built by `website/build.py` and published by `.github/workflows/pages.yml` when `main` changes. Its documentation pages are made from the Markdown files, so edit those, not the site. The front page is `website/templates/home.html`; its install commands, status note, everyday commands and safety rules come from `README.md`, so keep those headings.
+
+```bash
+python -m pip install -r website/requirements.txt
+python -m unittest discover -s website
+python website/build.py --strict
+python -m http.server --directory _site
+```
+
+The terminal examples on the front page are recorded from the program itself, with invented host names. After a change to what runthere prints, record them again on Linux with `python3 website/demo/capture.py`.
 
 ## What makes a good change
 
