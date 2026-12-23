@@ -20,7 +20,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
-from . import RunthereError, Unreachable, blobs, manifest, upload
+from . import OutOfTime, RunthereError, Unreachable, blobs, manifest, upload
 
 JOB_ID = re.compile(r"[0-9a-f]{12}")
 MAX_CHANGED_FILES = 1000  # what --changed fetches without being asked by name
@@ -86,7 +86,7 @@ def printable(text: str) -> str:
 
 def check_job_id(job_id) -> str:
     if not (isinstance(job_id, str) and JOB_ID.fullmatch(job_id)):
-        raise RunthereError(f"not a job ID: {printable(str(job_id))!r}")
+        raise RunthereError(f"not a job ID: {printable(str(job_id))!r}", "usage")
     return job_id
 
 
@@ -94,8 +94,12 @@ def requested(path: str) -> str:
     """A path as it was typed for -o or pull, in the form the manifest uses."""
     pure = PurePosixPath(path)
     if pure.is_absolute() or ".." in pure.parts or not pure.parts:
-        raise RunthereError(f"name a file or folder inside the project, not {path!r}")
-    return manifest.check_path(pure.as_posix())
+        raise RunthereError(f"name a file or folder inside the project, not {path!r}", "usage")
+    try:
+        return manifest.check_path(pure.as_posix())
+    except RunthereError as exc:
+        exc.kind = "usage"
+        raise
 
 
 def _folded(part: str) -> str:
@@ -135,13 +139,21 @@ def check_destination(destination: Path) -> None:
     resolved = Path(destination).resolve()
     if resolved == Path(resolved.anchor) or Path.home().resolve().is_relative_to(resolved):
         raise RunthereError("--changed does not write into a home or root directory, or one "
-                            "that holds them; give --into a project folder")
+                            "that holds them; give --into a project folder", "usage")
 
 
 # --- what the worker says --------------------------------------------------
 
 def _checked(reply, roots: list | None) -> tuple[list, list, list]:
     """The files, deletions and unmatched paths of a /files reply, or an error."""
+    try:
+        return _read_reply(reply, roots)
+    except RunthereError as exc:  # whatever is wrong with it, the download failed
+        exc.kind = "transfer"
+        raise
+
+
+def _read_reply(reply, roots: list | None) -> tuple[list, list, list]:
     def inside(path: str) -> str:
         manifest.check_path(path)
         if roots is not None and not any(path == r or path.startswith(r + "/") for r in roots):
@@ -377,16 +389,17 @@ def _header(response, plan: _Wanted, offset: int) -> int:
         raise _Cut(str(exc)) from exc
     if not line.endswith(b"\n"):
         if len(line) > MAX_HEADER:
-            raise RunthereError("the worker sent something that is not a file")
+            raise RunthereError("the worker sent something that is not a file", "transfer")
         raise _Cut("the connection closed")
     try:
         frame = json.loads(line)
         found = (frame["h"], frame["n"], frame["o"])
     except (ValueError, KeyError, TypeError, RecursionError):
-        raise RunthereError("the worker sent something that is not a file") from None
+        raise RunthereError("the worker sent something that is not a file", "transfer") from None
     if found != (plan.sha256, plan.size - offset, offset):
         raise RunthereError(f"{printable(plan.path)} changed on the worker while it was being "
-                            "downloaded, or the worker is not sending what was asked for")
+                            "downloaded, or the worker is not sending what was asked for",
+                            "transfer")
     return plan.size - offset
 
 
@@ -403,7 +416,7 @@ def _check_folder(plan: _Wanted) -> None:
         raise _Conflict("its folder became a link while it was being fetched")
 
 
-def _receive(response, plan: _Wanted, offset: int) -> bool:
+def _receive(response, plan: _Wanted, offset: int, deadline: float | None) -> bool:
     """Take one file from the stream and put it in place; False if it did not verify."""
     left = _header(response, plan, offset)
     partial = _partial(plan)
@@ -430,6 +443,8 @@ def _receive(response, plan: _Wanted, offset: int) -> bool:
             handle.truncate(offset)
             handle.seek(offset)
             while left:
+                if deadline is not None and time.monotonic() > deadline:
+                    raise OutOfTime()
                 chunk = _read(response, left)
                 handle.write(chunk)
                 hasher.update(chunk)
@@ -472,7 +487,8 @@ def _batch(plans: list) -> list:
     return plans[:count]
 
 
-def _fetch(worker, job_id: str, plans: list, report: Report, cache: manifest.StatCache) -> None:
+def _fetch(worker, job_id: str, plans: list, report: Report, cache: manifest.StatCache,
+           deadline: float | None) -> None:
     pending = list(plans)
     stalls, restarted = 0, set()
     while pending:
@@ -485,18 +501,18 @@ def _fetch(worker, job_id: str, plans: list, report: Report, cache: manifest.Sta
             try:
                 for plan, offset in zip(batch, offsets):
                     try:
-                        if _receive(response, plan, offset):
+                        if _receive(response, plan, offset, deadline):
                             report.written.append(plan.path)
                             cache.record_download(plan.path, plan.sha256)
                         elif plan.path in restarted:
                             raise RunthereError(f"{printable(plan.path)} did not arrive intact; "
-                                                "nothing was written to it")
+                                                "nothing was written to it", "transfer")
                         else:
                             restarted.add(plan.path)  # once more, from the start
                             continue
                     except _Conflict as exc:
                         report.conflicts.append((plan.path, str(exc)))
-                    except _Cut:
+                    except (_Cut, OutOfTime):
                         progress = progress or _kept(plan) > offset
                         raise
                     pending.remove(plan)
@@ -506,27 +522,30 @@ def _fetch(worker, job_id: str, plans: list, report: Report, cache: manifest.Sta
                 except (OSError, http.client.HTTPException):
                     extra = b""  # everything asked for is here already
                 if extra:
-                    raise RunthereError("the worker sent more than was asked for")
+                    raise RunthereError("the worker sent more than was asked for", "transfer")
             finally:
                 connection.close()
-        except (_Cut, Unreachable) as exc:
+        except (_Cut, Unreachable, OutOfTime) as exc:
+            if isinstance(exc, OutOfTime) or (deadline is not None and time.monotonic() >= deadline):
+                raise OutOfTime(progress=bool(report.written) or progress) from None
             stalls = 0 if progress else stalls + 1
             if stalls >= STALLS:
                 raise RunthereError(
                     f"the download of {printable(pending[0].path)} was cut off ({exc}). The "
-                    "file may have changed on the worker; run `runthere pull` again"
+                    "file may have changed on the worker; run `runthere pull` again", "transfer"
                 ) from None
             time.sleep(1)
 
 
 def download(worker, job_id: str, destination: Path, paths=(), changed: bool = False,
              succeeded: bool = True, submitted: float | None = None,
-             uploaded: dict | None = None) -> Report:
+             uploaded: dict | None = None, deadline: float | None = None) -> Report:
     """Fetch the named paths, and with `changed` all the job added or modified.
 
     `succeeded` says how the job ended: `changed` writes nothing otherwise.
     `submitted` is when this client sent the job from `destination`, and `uploaded`
-    the `path -> sha256` it sent, where it knows them.
+    the `path -> sha256` it sent, where it knows them. Raises OutOfTime at `deadline`
+    (monotonic), keeping what was written.
     """
     check_job_id(job_id)
     roots = list(dict.fromkeys(requested(path) for path in paths))
@@ -552,14 +571,21 @@ def download(worker, job_id: str, destination: Path, paths=(), changed: bool = F
     cache = manifest.StatCache(report.into)
     try:
         fetch = _decide(allowed, report, submitted, cache, uploaded)
-        _fetch(worker, job_id, fetch, report, cache)
+        _fetch(worker, job_id, fetch, report, cache, deadline)
+    except OutOfTime as exc:
+        exc.progress = exc.progress or bool(report.written)
+        exc.report = report  # for the caller to say what was written
+        raise
     except (RunthereError, OSError) as exc:
-        if not report.written:
-            raise
-        names = ", ".join(map(printable, sorted(report.written)[:20]))
-        more = len(report.written) - 20
-        raise RunthereError(f"{exc}\nAlready written before that: {names}"
-                            + (f" and {more} more" if more > 0 else "")) from None
+        if not isinstance(exc, RunthereError):
+            exc = RunthereError(str(exc), "transfer")
+        if report.written:
+            names = ", ".join(map(printable, sorted(report.written)[:20]))
+            more = len(report.written) - 20
+            exc.args = (f"{exc}\nAlready written before that: {names}"
+                        + (f" and {more} more" if more > 0 else ""),)
+        exc.report = report
+        raise exc from None
     finally:
         if report.written:
             cache.save()

@@ -14,12 +14,13 @@ import zlib
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import RunthereError, Unreachable, blobs, manifest
+from . import OutOfTime, RunthereError, Unreachable, blobs, manifest
 
 BATCH_BYTES = 32 << 20  # about this much file content per request
 POST_SECONDS = 600  # the worker copies the whole project before it answers
 STALLS = 3  # rounds in a row that may bring nothing new before giving up
 RETRIES = 3
+GRACE_SECONDS = 3  # the least time given to reading and to sending, however late
 
 
 @dataclass
@@ -36,12 +37,20 @@ class Submitted:
 class Project:
     """The listing of a directory, kept true to what is actually sent."""
 
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, deadline: float | None = None):
         self.root = root.resolve()
         self.cache = manifest.StatCache(self.root)
-        files, self.dirs, self.skipped = manifest.scan(self.root, self.cache)
-        self.cache.save()
-        manifest.validate(files, self.dirs)
+        until = None if deadline is None else max(deadline, time.monotonic() + GRACE_SECONDS)
+        try:
+            files, self.dirs, self.skipped = manifest.scan(self.root, self.cache, until)
+            saved = self.cache.save()
+            manifest.validate(files, self.dirs)
+        except OutOfTime:  # what was read so far is remembered for the next attempt
+            raise OutOfTime(progress=self.cache.save() and self.cache.hashed > 0) from None
+        except RunthereError as exc:  # something about these files cannot be sent
+            exc.kind = "usage"
+            raise
+        self.hashed = self.cache.hashed if saved else 0
         self.files = {entry[0]: entry for entry in files}
         self.sent: set[str] = set()
         self.sent_bytes = 0
@@ -95,28 +104,53 @@ def _wait_turn(call, *args):
 
 
 def submit(worker, directory: Path, command: list[str], env: dict | None = None,
-           timeout: int | None = None, no_queue: bool = False, new: bool = False,
-           max_wait: float | None = None) -> Submitted:
+           timeout: int | None = None, no_queue: bool = False, new: bool = False) -> Submitted:
     """Create a job from `directory`, uploading whatever the worker lacks."""
     limit = worker.status()["max_upload_bytes"]
-    project = Project(directory)
-    patience = POST_SECONDS if max_wait is None else min(POST_SECONDS, max(10, max_wait))
+    project = Project(directory, worker.deadline)
     spec = {
         "command": command, "env": env or {}, "timeout": timeout, "no_queue": no_queue,
         "dry_run": False, "new": new, "submit_id": secrets.token_hex(16),
         "project": project.root.name.encode("utf-8", "replace").decode()[:255],
     }
+    try:
+        return _submit(worker, project, spec, limit)
+    except OutOfTime:
+        raise
+    except RunthereError as exc:
+        exc.progress = bool(project.sent)  # sending again would start further on
+        raise
+
+
+def _lacking(project: Project, missing: list) -> int:
+    """How many bytes the worker still needs."""
+    sizes = {entry[4]: entry[1] for entry in project.files.values()}
+    return sum(sizes.get(digest, 0) - offset for digest, offset in missing)
+
+
+def _got_further(worker, project: Project, spec: dict, before: int) -> bool:
+    """Whether an upload that ran out of time left the worker lacking less."""
+    try:
+        reply = worker.post_job(
+            {**spec, "files": list(project.files.values()), "dry_run": True}, 30)
+        return _lacking(project, reply["missing"]) < before
+    except (RunthereError, KeyError, TypeError, ValueError):
+        return False
+
+
+def _submit(worker, project: Project, spec: dict, limit: int) -> Submitted:
     fewest, stalls, drops = None, 0, 0
+    send_until = None
     while True:
         total = project.size()
         if total > limit:
             raise RunthereError(
                 f"the project is {total >> 20} MB, over the worker's {limit >> 20} MB limit. "
-                f"Exclude data with a {manifest.IGNORE_FILE} file."
+                f"Exclude data with a {manifest.IGNORE_FILE} file.", "too_large"
             )
         spec.update(files=list(project.files.values()), dirs=project.dirs)
         try:
-            reply = _wait_turn(worker.post_job, spec, patience)
+            reply = _wait_turn(worker.post_job, spec, POST_SECONDS)
         except Unreachable:
             # The submit_id makes this safe to repeat even if the job was created.
             drops += 1
@@ -124,13 +158,14 @@ def submit(worker, directory: Path, command: list[str], env: dict | None = None,
                 raise
             time.sleep(1)
             continue
+        except OutOfTime:
+            raise OutOfTime(progress=bool(project.sent) or project.hashed > 0) from None
         if "job" in reply:
             return Submitted(reply["job"], bool(reply.get("existing")), project.skipped,
                              len(project.files), len(project.sent), project.sent_bytes,
                              {path: entry[4] for path, entry in project.files.items()})
 
-        sizes = {entry[4]: entry[1] for entry in project.files.values()}
-        lacking = sum(sizes.get(digest, 0) - offset for digest, offset in reply["missing"])
+        lacking = _lacking(project, reply["missing"])
         if fewest is None or lacking < fewest:
             fewest, stalls, drops = lacking, 0, 0
         else:
@@ -140,16 +175,21 @@ def submit(worker, directory: Path, command: list[str], env: dict | None = None,
                 names = sorted(p for p, entry in project.files.items() if entry[4] in wanted)
                 raise RunthereError(
                     f"the worker still lacks {len(names)} file(s) after several attempts: "
-                    + ", ".join(names[:5])
+                    + ", ".join(names[:5]), "transfer"
                 )
+        if send_until is None and worker.deadline is not None:
+            send_until = max(worker.deadline, time.monotonic() + GRACE_SECONDS)
         try:
-            _send(worker, project, reply["missing"], limit)
+            _send(worker, project, reply["missing"], limit, send_until)
         except Unreachable:
             # Whatever arrived is kept, so ask again what is still missing.
             drops += 1
             if drops > RETRIES:
                 raise
             time.sleep(1)
+        except OutOfTime:
+            raise OutOfTime(progress=bool(project.sent) or project.hashed > 0
+                            or _got_further(worker, project, spec, lacking)) from None
         finally:
             project.save_cache()  # once a round, not once a file: the cache can be large
 
@@ -165,7 +205,7 @@ def _compressible(project: Project, path: str, size: int) -> bool:
     return len(zlib.compress(head, 1)) < 0.9 * len(head)
 
 
-def _send(worker, project: Project, missing: list, limit: int) -> None:
+def _send(worker, project: Project, missing: list, limit: int, until: float | None) -> None:
     """Upload the missing contents, compressible and other files in separate requests."""
     paths = {entry[4]: path for path, entry in project.files.items()}
     groups: dict[bool, list] = {True: [], False: []}
@@ -183,15 +223,30 @@ def _send(worker, project: Project, missing: list, limit: int) -> None:
                 continue
             length = entry[1] - offset + blobs.MAX_HEADER
             if batch and total + length > min(BATCH_BYTES, limit):
-                _send_batch(worker, project, batch, compressed, limit)
+                _send_batch(worker, project, batch, compressed, limit, until)
                 batch, total = [], 0
             batch.append((path, offset))
             total += length
         if batch:
-            _send_batch(worker, project, batch, compressed, limit)
+            _send_batch(worker, project, batch, compressed, limit, until)
 
 
-def _send_batch(worker, project: Project, batch: list, compressed: bool, limit: int) -> None:
+class _Until:
+    """A request body that cannot be read on once the time is up."""
+
+    def __init__(self, source, until: float):
+        self.source, self.until = source, until
+
+    def read(self, size: int = -1) -> bytes:
+        if time.monotonic() > self.until:
+            raise OutOfTime()
+        return self.source.read(size)
+
+
+def _send_batch(worker, project: Project, batch: list, compressed: bool, limit: int,
+                until: float | None) -> None:
+    if until is not None and time.monotonic() > until:
+        raise OutOfTime()
     # Spooled to a file first: the request needs its length, and a file that
     # changed under us has to be taken out again.
     with tempfile.TemporaryFile() as spool:
@@ -207,9 +262,9 @@ def _send_batch(worker, project: Project, batch: list, compressed: bool, limit: 
                 spool.seek(0)
                 with gzip.GzipFile(fileobj=squeezed, mode="wb", compresslevel=1) as writer:
                     shutil.copyfileobj(spool, writer, manifest.CHUNK)
-                reply = _post(worker, squeezed, True)
+                reply = _post(worker, squeezed, True, until)
         else:
-            reply = _post(worker, spool, False)
+            reply = _post(worker, spool, False, until)
     for digest in reply["stored"]:
         if digest in frames:
             path, length = frames[digest]
@@ -220,17 +275,18 @@ def _send_batch(worker, project: Project, batch: list, compressed: bool, limit: 
             continue
         path = frames[failure["h"]][0]
         if failure["reason"] == "too_large":
-            raise RunthereError(f"the worker has no room to store {path}")
+            raise RunthereError(f"the worker has no room to store {path}", "too_large")
         if failure["reason"] == "hash":
             project.forget(path)
 
 
-def _post(worker, body, compressed: bool) -> dict:
+def _post(worker, body, compressed: bool, until: float | None) -> dict:
     length = body.seek(0, os.SEEK_END)
 
     def post():
         body.seek(0)
-        return worker.post_blobs(body, length, compressed)
+        return worker.post_blobs(body if until is None else _Until(body, until),
+                                 length, compressed)
 
     return _wait_turn(post)
 
@@ -255,7 +311,8 @@ def _add_frame(project: Project, spool, path: str, offset: int,
         if project.size() - size + info.st_size > limit:  # before a copy of it fills the disk
             raise RunthereError(
                 f"{path} grew while it was being sent and takes the project over the worker's "
-                f"{limit >> 20} MB limit. Exclude it with a {manifest.IGNORE_FILE} file."
+                f"{limit >> 20} MB limit. Exclude it with a {manifest.IGNORE_FILE} file.",
+                "too_large"
             )
         handle.seek(0)
         with tempfile.TemporaryFile() as snapshot:

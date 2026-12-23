@@ -70,6 +70,9 @@ class CliTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout
 
+    def jobs(self) -> list:
+        return json.loads(self.ok("jobs", "--json"))["data"]["jobs"]
+
     def pair(self) -> str:
         return self.ok("pair", "--ip", "127.0.0.1", "--port", str(self.port),
                        "--code", self.code).strip()
@@ -84,7 +87,7 @@ class CliTests(unittest.TestCase):
 
         result = self.cli("run", "--", "sh", "-c", "echo hello; exit 3")
         self.assertEqual((result.returncode, result.stdout), (3, "hello\n"))
-        self.assertEqual(json.loads(self.ok("jobs", "--json"))[0]["exit_code"], 3)
+        self.assertEqual(self.jobs()[0]["exit_code"], 3)
 
     def test_token_created_on_the_worker(self):
         token = self.ok("new-token", "--name", "agent", home=self.worker_home)
@@ -122,7 +125,7 @@ class CliTests(unittest.TestCase):
         self.ok("cancel", job)
         self.assertEqual(self.cli("wait", job).returncode, 130)
         self.ok("rm", job)
-        self.assertEqual(json.loads(self.ok("jobs", "--json")), [])
+        self.assertEqual(self.jobs(), [])
 
     def start_run(self, *command):
         """Start `runthere run` in the background and return it with the job ID."""
@@ -140,7 +143,7 @@ class CliTests(unittest.TestCase):
         self.fail("the job was never submitted")
 
     def state(self, job_id: str) -> str:
-        return next(j["state"] for j in json.loads(self.ok("jobs", "--json")) if j["id"] == job_id)
+        return next(j["state"] for j in self.jobs() if j["id"] == job_id)
 
     def test_ctrl_c_cancels_the_job(self):
         self.pair()
@@ -199,7 +202,7 @@ class CliTests(unittest.TestCase):
         self.pair()
         result = self.cli("run", "--", "sh", "-c", "seq 1 60000")
         self.assertEqual(result.stdout, "".join(f"{n}\n" for n in range(1, 60001)))
-        job = json.loads(self.ok("jobs", "--json"))[0]["id"]
+        job = self.jobs()[0]["id"]
         self.assertEqual(self.ok("logs", job, "--tail", "3"), "59998\n59999\n60000\n")
         self.assertEqual(self.ok("logs", job), result.stdout)
 

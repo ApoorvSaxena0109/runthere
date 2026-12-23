@@ -205,8 +205,8 @@ Agents can rely on this behaviour:
 
 - stdout carries only job output; messages from runthere go to stderr.
 - The exit code is the job's own, with reserved codes for runthere's failures.
-- `--max-wait` returns before the agent's own command timeout, exits `75` and prints how to resume.
-- `check --json` and `jobs --json` give machine-readable state.
+- `--max-wait` bounds the whole command (upload, waiting and download), so it returns before the agent's own command timeout with exit `75`.
+- `--json` prints one object with the job's state, the end of its output, what was downloaded and `next`: the command to run next, until there is none ([reference](docs/reference.md#output-for-programs)).
 
 See [docs/agents.md](docs/agents.md) for the full guide.
 

@@ -12,7 +12,7 @@ import time
 import unicodedata
 from pathlib import Path
 
-from . import RunthereError
+from . import OutOfTime, RunthereError
 from .store import home, private_dir, write_json
 
 # Version control, local environments, caches and files that usually hold secrets.
@@ -228,6 +228,7 @@ class StatCache:
         written = self.entries.pop(WRITTEN, None)
         self.written: dict = written if isinstance(written, dict) else {}
         self._new: dict[str, str] = {}
+        self.hashed = 0  # files read and remembered by this run
 
     def lookup(self, relative: str, info: os.stat_result) -> str | None:
         entry = self.entries.get(relative)
@@ -240,6 +241,7 @@ class StatCache:
         # A file written in the last moments could change again within the same timestamp.
         if info.st_mtime_ns < time.time_ns() - 2_000_000_000:
             self.entries[relative] = [*_signature(info), digest]
+            self.hashed += 1
 
     def record_download(self, relative: str, digest: str) -> None:
         self.written[relative] = self._new[relative] = digest
@@ -250,7 +252,8 @@ class StatCache:
     def keep(self, paths: set[str]) -> None:
         self.entries = {path: entry for path, entry in self.entries.items() if path in paths}
 
-    def save(self) -> None:
+    def save(self) -> bool:
+        """False if it could not be written."""
         try:  # agent sandboxes may forbid the write
             private_dir(home())
             private_dir(self.path.parent)
@@ -258,7 +261,8 @@ class StatCache:
             written = {**(on_disk if isinstance(on_disk, dict) else {}), **self._new}
             write_json(self.path, {**self.entries, WRITTEN: written} if written else self.entries)
         except OSError:
-            pass
+            return False
+        return True
 
 
 def file_entry(path: str, relative: str, info: os.stat_result,
@@ -279,8 +283,10 @@ def _unlistable(error: OSError) -> None:
         raise error
 
 
-def scan(root: Path, cache: StatCache | None = None) -> tuple[list, list, list[str]]:
-    """The files and otherwise empty folders of a project, and what was left out."""
+def scan(root: Path, cache: StatCache | None = None,
+         until: float | None = None) -> tuple[list, list, list[str]]:
+    """The files and otherwise empty folders of a project, and what was left out.
+    Raises OutOfTime at `until` (monotonic)."""
     root = root.resolve()
     patterns = load_ignores(root)
     files: list = []
@@ -310,6 +316,8 @@ def scan(root: Path, cache: StatCache | None = None) -> tuple[list, list, list[s
                     skipped.append(relative)
                     continue
                 check_path(relative)
+                if until is not None and time.monotonic() > until:
+                    raise OutOfTime()
                 files.append(file_entry(path, relative, info, cache))
             except FileNotFoundError:  # deleted while we were looking
                 continue

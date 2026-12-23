@@ -12,9 +12,12 @@ import time
 from pathlib import Path
 from urllib.parse import quote
 
-from . import RunthereError, Unreachable, download, security, upload
+from . import OutOfTime, RunthereError, Unreachable, download, security, upload
 
 CONNECT_SECONDS = 15
+# What a refusal of the worker is called, by its HTTP status.
+KINDS = {400: "usage", 401: "auth", 403: "auth", 404: "not_found", 409: "busy",
+         413: "too_large", 429: "busy", 507: "too_large"}
 
 
 class PinnedConnection(http.client.HTTPSConnection):
@@ -40,7 +43,8 @@ class PinnedConnection(http.client.HTTPSConnection):
             self.close()
             raise RunthereError(
                 "the worker's certificate does not match the token. Either this is a "
-                "different machine or someone is intercepting the connection. Nothing was sent."
+                "different machine or someone is intercepting the connection. Nothing was sent.",
+                "certificate",
             )
 
 
@@ -56,7 +60,7 @@ def _error_from(response: http.client.HTTPResponse) -> RunthereError:
         message = json.loads(response.read())["error"]
     except (ValueError, KeyError, TypeError, RecursionError):
         message = f"HTTP {response.status}"
-    error = RunthereError(download.printable(str(message)))
+    error = RunthereError(download.printable(str(message)), KINDS.get(response.status))
     error.status = response.status
     return error
 
@@ -84,7 +88,8 @@ def pair(host: str, port: int, code: str, label: str) -> tuple[str, dict]:
 
     expected = security.pairing_proof("server", code, connection.fingerprint, nonce)
     if not hmac.compare_digest(expected, str(result.get("proof"))):
-        raise RunthereError("the other side does not know the pairing code; not saving its token")
+        raise RunthereError("the other side does not know the pairing code; not saving its token",
+                            "auth")
     token = security.encode_token(host, port, connection.fingerprint, result["secret"])
     return token, _plain(result)
 
@@ -112,6 +117,9 @@ def _plain_job(job):
 
 
 class Worker:
+    deadline: float | None = None  # when the caller stops waiting (monotonic)
+    contacted = False  # whether it has answered at all
+
     def __init__(self, token: str, address: str | None = None):
         details = security.decode_token(token)
         self.host, self.port = details["host"], details["port"]
@@ -122,13 +130,25 @@ class Worker:
             self.host, self.port = host, int(port)
         self.fingerprint = details["fingerprint"]
         self.secret = details["secret"]
-        self.deadline: float | None = None  # when the caller stops waiting (monotonic)
 
-    def patience(self, seconds: float) -> float:
-        """`seconds`, or little more than what is left until the deadline."""
-        if self.deadline is None:
-            return seconds
-        return min(seconds, max(0.0, self.deadline - time.monotonic()) + 3)
+    def remaining(self) -> float | None:
+        """Seconds left until the deadline, or None if there is none."""
+        return None if self.deadline is None else max(0.0, self.deadline - time.monotonic())
+
+    def out_of_time(self) -> bool:
+        return self.remaining() == 0
+
+    def patience(self, seconds: float, slack: float = 3) -> float:
+        """`seconds`, or `slack` more than what is left until the deadline."""
+        left = self.remaining()
+        return seconds if left is None else min(seconds, left + slack)
+
+    def _lost(self, exc: Exception) -> RunthereError:
+        """What a failed request means: a worker that answered before and is slow
+        now has run us out of time; one that never did is unreachable."""
+        if self.contacted and self.out_of_time():
+            return OutOfTime()
+        return _unreachable(self.host, self.port, exc)
 
     def _request(self, method: str, path: str, body=None, headers: dict | None = None,
                  timeout: float = 60) -> tuple[PinnedConnection, http.client.HTTPResponse]:
@@ -136,7 +156,9 @@ class Worker:
                                       self.patience(CONNECT_SECONDS))
         try:
             connection.connect()
-            connection.sock.settimeout(self.patience(timeout))
+            # Longer for a submission: the worker may be copying the whole project.
+            slack = 10 if (method, path) == ("POST", "/v1/jobs") else 3
+            connection.sock.settimeout(self.patience(timeout, slack))
             begun = time.monotonic()
             connection.request(method, path, body, {
                 "Authorization": f"Bearer {self.secret}", **(headers or {})
@@ -145,7 +167,11 @@ class Worker:
             connection.seconds = time.monotonic() - begun
         except (OSError, http.client.HTTPException) as exc:
             connection.close()
-            raise _unreachable(self.host, self.port, exc) from exc
+            raise self._lost(exc) from exc
+        except BaseException:
+            connection.close()
+            raise
+        self.contacted = True
         if response.status >= 300:
             error = _error_from(response)
             connection.close()
@@ -158,7 +184,7 @@ class Worker:
         try:
             return json.loads(response.read())
         except (OSError, ValueError, RecursionError, http.client.HTTPException) as exc:
-            raise _unreachable(self.host, self.port, exc) from exc
+            raise self._lost(exc) from exc
         finally:
             connection.close()
 
@@ -176,7 +202,7 @@ class Worker:
         try:
             response.read()
         except (OSError, http.client.HTTPException) as exc:
-            raise _unreachable(self.host, self.port, exc) from exc
+            raise self._lost(exc) from exc
         finally:
             connection.close()
         return connection.seconds
@@ -194,9 +220,9 @@ class Worker:
         return self._reply("DELETE", f"/v1/jobs/{quote(job_id, safe='')}")
 
     def submit(self, directory: Path, command: list[str], env: dict | None = None,
-               timeout: int | None = None, no_queue: bool = False, new: bool = False,
-               max_wait: float | None = None) -> upload.Submitted:
-        return upload.submit(self, directory, command, env, timeout, no_queue, new, max_wait)
+               timeout: int | None = None, no_queue: bool = False,
+               new: bool = False) -> upload.Submitted:
+        return upload.submit(self, directory, command, env, timeout, no_queue, new)
 
     def post_job(self, spec: dict, timeout: float) -> dict:
         """The new (or matching) job, or what has to be uploaded first."""
@@ -226,7 +252,7 @@ class Worker:
             return (data, int(response.getheader("X-Offset")),
                     _plain(response.getheader("X-State")), int(code) if code else None)
         except (OSError, http.client.HTTPException) as exc:
-            raise _unreachable(self.host, self.port, exc) from exc
+            raise self._lost(exc) from exc
         finally:
             connection.close()
 
@@ -247,8 +273,8 @@ class Worker:
         """Download one file or folder; the paths written."""
         report = download.download(self, job_id, destination, paths=[path])
         if report.unmatched:
-            raise RunthereError(f"nothing in the job matches {report.unmatched[0]}")
+            raise RunthereError(f"nothing in the job matches {report.unmatched[0]}", "not_found")
         if report.conflicts:
             raise RunthereError("not written over local files: "
-                                + ", ".join(name for name, _ in report.conflicts))
+                                + ", ".join(name for name, _ in report.conflicts), "conflict")
         return report.written

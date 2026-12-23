@@ -61,7 +61,8 @@ def encode_token(host: str, port: int, fingerprint: str, secret: str) -> str:
 def decode_token(token: str) -> dict:
     token = token.strip()
     if not token.startswith(TOKEN_PREFIX):
-        raise RunthereError(f"not a runthere token (it should start with {TOKEN_PREFIX})")
+        raise RunthereError(f"not a runthere token (it should start with {TOKEN_PREFIX})",
+                            "auth")
     body = token[len(TOKEN_PREFIX):]
     try:
         data = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
@@ -72,7 +73,7 @@ def decode_token(token: str) -> dict:
             "secret": str(data["s"]),
         }
     except (ValueError, KeyError, TypeError) as exc:
-        raise RunthereError("the token is damaged; copy it again in full") from exc
+        raise RunthereError("the token is damaged; copy it again in full", "auth") from exc
 
 
 def ensure_certificate(directory: Path) -> tuple[Path, Path, str]:

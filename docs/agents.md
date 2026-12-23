@@ -62,11 +62,13 @@ runthere wait <job-id> --max-wait 90 -o dist/
 
 The agent repeats `wait` until the exit code is something else.
 
+With `--json` the loop needs no judgement about exit codes: every reply holds `next`, the command to run next, and the agent runs it until it is null ([reference](reference.md#output-for-programs)).
+
 ## Why it behaves this way
 
 | Agent constraint | What runthere does |
 |---|---|
-| Commands are killed after a time limit | `--max-wait` returns first, and the job carries on |
+| Commands are killed after a time limit | `--max-wait` bounds upload, waiting and download together, and the job carries on |
 | Output is read as text | Job output only on stdout; runthere's messages on stderr |
 | Success is judged by exit code | The job's exit code is passed through; runthere's own failures are 125 |
 | No interactive prompts | `run`, `check`, `wait`, `jobs`, `logs`, `pull` and `cancel` never prompt |

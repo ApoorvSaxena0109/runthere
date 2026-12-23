@@ -205,8 +205,8 @@ class JobRecordTests(ResultCommandCase):
             self.assertIn(expected, text)
         shown = json.loads(self.ok("jobs", job, "--json"))
         self.assertEqual(shown["job"]["id"], job)
-        self.assertEqual([f["path"] for f in shown["files"]], ["out"])
-        self.assertEqual(shown["deleted"], ["gone"])
+        self.assertEqual([f["path"] for f in shown["data"]["files"]], ["out"])
+        self.assertEqual(shown["data"]["deleted"], ["gone"])
         self.assertEqual(self.cli("jobs", "nonsense").returncode, 125)
 
 
@@ -253,7 +253,7 @@ class SeveralWorkerTests(ResultCommandCase):
         self.assertRegex(result.stdout, rf"box +{first}")
         self.assertRegex(result.stdout, rf"gpu +{second}")
         self.assertIn("asleep", result.stderr)
-        listed = json.loads(self.ok("jobs", "--json"))
+        listed = json.loads(self.ok("jobs", "--json"))["data"]["jobs"]
         self.assertEqual({(j["worker"], j["id"]) for j in listed},
                          {("box", first), ("gpu", second)})
         only = self.ok("jobs", "--host", "gpu")

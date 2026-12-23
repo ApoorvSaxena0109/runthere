@@ -110,7 +110,12 @@ If an unfinished job of yours has the same command, `--env` values, timeout and 
 | `-d`, `--detach` | Submit, print the job ID and return. Fetch results later with `wait` or `pull` |
 | `--no-queue` | Fail if the worker is busy instead of queueing. Checked before anything is uploaded |
 | `--new` | Start another job even if the same one is unfinished |
-| `--max-wait SECONDS` | Stop watching after this long and exit 75; the job continues |
+| `--max-wait SECONDS` | Return after this long with exit 75; the job continues. See [Time limits](#time-limits) |
+| `--json` | See [Output for programs](#output-for-programs) |
+
+`runthere -- command` is short for `runthere run -- command`, and options of `run` may come before the `--`: `runthere --max-wait 90 -- make`.
+
+The job ID and the command that resumes it are printed on stderr as soon as the job exists.
 
 The command is run directly, not through a shell. For shell syntax use `-- sh -c '...'`. Standard error of the job is merged into standard output. Jobs receive no standard input.
 
@@ -123,7 +128,7 @@ Wait for a job to finish, print the last lines of its output and download result
 | Option | Default | Meaning |
 |---|---|---|
 | `--max-wait SECONDS` | no limit | Give up and exit 75 |
-| `--tail N` | `40` | Lines of output to show; `0` for none |
+| `--tail N` | `40` (`100` with `--json`) | Lines of output to show; `0` for none |
 | `-o PATH` | | File or folder to download; repeatable |
 | `--changed` | | Download everything the job added or modified, if it succeeded |
 | `--into DIR` | the job's project | Where to put downloads; see [Which machine, which folder](#which-machine-which-folder) |
@@ -134,7 +139,7 @@ List jobs submitted with this token. With a job ID, show that job and the files 
 
 ### `runthere logs JOB_ID`
 
-Print a job's output. `-f`, `--follow` streams until it ends; `--tail N` prints only the last lines.
+Print a job's output. `-f`, `--follow` streams until it ends; `--tail N` prints only the last lines. `--json` cannot be combined with `--follow`.
 
 ### `runthere pull JOB_ID [PATH...]`
 
@@ -167,6 +172,34 @@ Stop a job; delete a finished job and its files from the worker. If some files c
 
 Print the instructions for AI agents. `--install` writes them to `~/.claude/skills/runthere/SKILL.md`; `--dir` chooses another skills folder.
 
+## Time limits
+
+`--max-wait` on `run` and `wait` is a budget for the whole command, counted from its start: reading and uploading the project, waiting for the job and downloading results. When it runs out, the command exits 75 and can be run again to get further: `wait` for a job that exists, or the same `run` if it ran out during the upload. If nothing at all got further, for example because one file is too large to send in that time, it exits 125 with a `transfer` error instead, so that a loop cannot go on for ever.
+
+It can be exceeded by a few seconds: a request already under way gets at least 3 seconds (10 when the job is being submitted), a download at least 5, and reading one very large file is not interrupted.
+
+## Output for programs
+
+`check`, `run`, `wait`, `jobs`, `logs`, `pull`, `cancel`, `rm` and `hosts` accept `--json`. stdout then carries exactly one JSON object, also when the command line is wrong; messages for people stay on stderr. `run --json` does not stream the job's output.
+
+| Field | Meaning |
+|---|---|
+| `ok` | Whether `exit_code` is 0 |
+| `command` | The command, such as `run` (`status` reports `check`) |
+| `state` | `not_submitted`, `uploading`, `queued`, `running`, `succeeded`, `failed`, `cancelled`, `timeout`, `lost` or null |
+| `exit_code` | runthere's exit code. A job can exit with the same numbers, so read `state` |
+| `job` | `id`, `command`, `state`, `exit_code` (the job's own), `changes` (counts), `created`, `started`, `finished`; or null |
+| `output_tail` | The end of the output: at most 10 lines and 2 KB while running, and 100 lines and 16 KB when finished (64 KB if `--tail` asks for more than 100 lines). Of a line redrawn with a carriage return only the last drawing is kept; terminal colour codes are removed |
+| `downloaded`, `conflicts`, `skipped` | Paths written; paths left alone, as `{"path", "reason"}`. Each list holds at most 50 and has a `_total` |
+| `unchanged_total` | Files that needed no writing |
+| `data` | What the command looked up: `here`, `there`, `link` and `project`, or `workers` (`check`); `jobs`, the newest 20 (`jobs`); `files` and `deleted` (`jobs JOB_ID`); `hosts`; `removed` (`rm`); `into`, `deleted`, `listed` and `unmatched` (downloads). Lists are capped at 50 and have a `_total` |
+| `error` | `{"type", "message"}` or null |
+| `next` | One command to run, or null |
+
+Error types: `usage`, `unreachable`, `auth` (no token, or it was refused), `certificate`, `busy`, `not_found`, `conflict`, `too_large`, `transfer` and `internal`.
+
+**`next`.** Run it, and what it returns, until it is null; this comes to an end once the job does. It is `wait` while a job is unfinished (or the same `run` if the time ran out during the upload), `logs --tail 200` after a failed job whose output was cut, `jobs JOB_ID` after a conflict, a skipped file or too many changes, and `check` when the worker cannot be reached or refuses the token. A `check` never suggests anything. `next` never cancels or removes a job, and never adds `--new` or `--follow`.
+
 ## Exit codes
 
 | Code | Meaning |
@@ -174,7 +207,7 @@ Print the instructions for AI agents. `--install` writes them to `~/.claude/skil
 | job's own | `run`, `wait` and `logs --follow` pass it through |
 | `0` | Success |
 | `2` | Invalid command line |
-| `75` | `--max-wait` elapsed; the job is still running |
+| `75` | `--max-wait` elapsed; the job is still running, or the upload or download is not finished |
 | `124` | The job hit its `--timeout` |
 | `125` | runthere failed: network, token, upload or download |
 | `127` | The command could not be started on the worker |
