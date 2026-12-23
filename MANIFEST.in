@@ -1,0 +1,4 @@
+# The sdist carries the whole test suite. By default setuptools takes only
+# tests/test*.py and would leave out the helper modules they import.
+graft tests
+global-exclude *.py[cod]

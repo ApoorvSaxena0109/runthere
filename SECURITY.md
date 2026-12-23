@@ -33,4 +33,4 @@ runthere exists to run commands sent from another machine. Treat a token like an
 
 ## Reporting a vulnerability
 
-Please report privately to the repository owner rather than opening a public issue.
+Please [report it privately](https://github.com/ApoorvSaxena0109/runthere/security/advisories/new) rather than opening a public issue.
