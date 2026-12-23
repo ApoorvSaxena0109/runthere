@@ -1,0 +1,97 @@
+# Using runthere from AI coding agents
+
+An agent working on a small or busy machine can send heavy commands to a machine you own. This page is for the person setting that up. The instructions the agent itself reads are in [`SKILL.md`](../src/runthere/SKILL.md), which `runthere skill` prints.
+
+## Set-up
+
+Do this once. You handle the token; the agent only runs jobs.
+
+**1. Start the worker** on the machine that will do the work:
+
+```bash
+runthere serve
+```
+
+**2. Install runthere** on the machine where the agent runs (see [Install](../README.md#install)).
+
+**3. Give that machine access**, in one of two ways.
+
+Pair it yourself, so the token is saved there:
+
+```bash
+runthere pair
+```
+
+Or create a token on the worker and set it in the agent's environment:
+
+```bash
+runthere new-token --name build-agent --token-days 7
+```
+
+```bash
+export RUNTHERE_TOKEN="rt_..."
+```
+
+The second suits containers and CI-like set-ups where nothing should be written to disk.
+
+**4. Tell the agent.** For Claude Code:
+
+```bash
+runthere skill --install
+```
+
+This writes `~/.claude/skills/runthere/SKILL.md`; use `--dir` for another skills folder, such as a project's `.claude/skills`. For agents that read an instruction file (`AGENTS.md` and similar), add the output of `runthere skill` to it.
+
+**5. Check.** Ask the agent to run `runthere status`.
+
+## The loop an agent follows
+
+```bash
+runthere status
+```
+
+```bash
+runthere run --max-wait 90 -o dist/ -- make release
+```
+
+If that exits `75`, the job is still running and stderr holds the command to resume it:
+
+```bash
+runthere wait <job-id> --max-wait 90 -o dist/
+```
+
+The agent repeats `wait` until the exit code is something else.
+
+## Why it behaves this way
+
+| Agent constraint | What runthere does |
+|---|---|
+| Commands are killed after a time limit | `--max-wait` returns first, and the job carries on |
+| Output is read as text | Job output only on stdout; runthere's messages on stderr |
+| Success is judged by exit code | The job's exit code is passed through; runthere's own failures are 125 |
+| No interactive prompts | `run`, `status`, `wait`, `jobs`, `logs`, `pull` and `cancel` never prompt |
+| Long logs waste context | `logs --tail N` and `wait --tail N` |
+| State may be forgotten between turns | `jobs --json` lists every job submitted with the token |
+
+A client that is terminated or killed leaves its job running. Only Ctrl+C (SIGINT) cancels it.
+
+## Limiting what an agent can do
+
+A token is permission to run commands on the worker. An agent can make mistakes, and text it reads can try to steer it, so treat its token accordingly.
+
+- Run the worker with `--docker`, so jobs see only the project and the cache:
+
+  ```bash
+  runthere serve --docker python:3.12-slim
+  ```
+
+- Issue a short-lived token with its own name, and revoke it when the task is done:
+
+  ```bash
+  runthere revoke <token-id>
+  ```
+
+- Jobs run one at a time unless you raise `--slots`.
+- Each token sees only its own jobs and its own cache folder. Without `--docker` this is bookkeeping, not isolation: a job can read anything your user can.
+
+See [SECURITY.md](../SECURITY.md).

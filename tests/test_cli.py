@@ -1,0 +1,216 @@
+"""Drive the real `runthere` command against a real `runthere serve` process."""
+
+import json
+import os
+import re
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+import runthere
+from runthere import security
+from runthere.cli import load_hosts, save_host
+
+PACKAGE_PARENT = str(Path(runthere.__file__).resolve().parents[1])
+
+
+def environment(home: Path, **extra) -> dict:
+    env = {k: v for k, v in os.environ.items() if not k.startswith("RUNTHERE_")}
+    env.update({"RUNTHERE_HOME": str(home), "PYTHONPATH": PACKAGE_PARENT, **extra})
+    return env
+
+
+def free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+class CliTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        self.worker_home = self.root / "worker"
+        self.client_home = self.root / "client"
+        self.project = self.root / "project"
+        self.project.mkdir()
+
+        self.port = free_port()
+        log = self.root / "serve.log"
+        with open(log, "w") as out:
+            server = subprocess.Popen(
+                [sys.executable, "-m", "runthere", "serve", "--bind", "127.0.0.1",
+                 "--port", str(self.port)],
+                env=environment(self.worker_home), stdout=out, stderr=subprocess.STDOUT,
+            )
+        self.addCleanup(server.wait, 15)
+        self.addCleanup(server.terminate)
+        deadline = time.monotonic() + 20
+        while "Waiting for jobs" not in log.read_text():
+            if server.poll() is not None or time.monotonic() > deadline:
+                self.fail(f"server did not start: {log.read_text()}")
+            time.sleep(0.05)
+        self.code = re.search(r"Pairing code:\s+(\S+)", log.read_text())[1]
+
+    def cli(self, *args, home=None, stdin="", env=None):
+        return subprocess.run(
+            [sys.executable, "-m", "runthere", *args], cwd=self.project, input=stdin,
+            env=environment(home or self.client_home, **(env or {})),
+            capture_output=True, text=True, timeout=60,
+        )
+
+    def ok(self, *args, **kwargs) -> str:
+        result = self.cli(*args, **kwargs)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout
+
+    def pair(self) -> str:
+        return self.ok("pair", "--ip", "127.0.0.1", "--port", str(self.port),
+                       "--code", self.code).strip()
+
+    def test_pair_status_and_run(self):
+        token = self.pair()
+        self.assertTrue(token.startswith("rt_"))
+        self.assertEqual(self.ok("token").strip(), token)
+        self.assertIn(f"127.0.0.1:{self.port}", self.ok("hosts"))
+        self.assertIn("CPU", self.ok("status"))
+        self.assertEqual(json.loads(self.ok("status", "--json"))["slots"], 1)
+
+        result = self.cli("run", "--", "sh", "-c", "echo hello; exit 3")
+        self.assertEqual((result.returncode, result.stdout), (3, "hello\n"))
+        self.assertEqual(json.loads(self.ok("jobs", "--json"))[0]["exit_code"], 3)
+
+    def test_token_created_on_the_worker(self):
+        token = self.ok("new-token", "--name", "agent", home=self.worker_home)
+        self.assertRegex(token, r"^rt_[\w-]+\n$")
+        self.assertEqual(security.decode_token(token)["port"], self.port)
+        self.assertIn("agent", self.ok("tokens", home=self.worker_home))
+
+        # As an environment variable, with nothing saved on the client.
+        self.ok("status", env={"RUNTHERE_TOKEN": token.strip()})
+        # Piped into login.
+        self.ok("login", stdin=token)
+        self.ok("status")
+
+        self.ok("revoke", "--all", home=self.worker_home)
+        refused = self.cli("status")
+        self.assertEqual(refused.returncode, 125)
+        self.assertIn("revoked", refused.stderr)
+
+    def test_detach_wait_and_results(self):
+        self.pair()
+        job = self.ok("run", "-d", "--", "sh", "-c",
+                      "sleep 2; echo 42 > answer.txt; echo finished").strip()
+        early = self.cli("wait", job, "--max-wait", "0.2")
+        self.assertEqual(early.returncode, 75, early.stderr)
+        done = self.cli("wait", job, "-o", "answer.txt", "--into", "got")
+        self.assertEqual((done.returncode, done.stdout), (0, "finished\n"), done.stderr)
+        self.assertEqual((self.project / "got" / "answer.txt").read_text(), "42\n")
+
+    def test_run_stops_watching_after_max_wait(self):
+        self.pair()
+        result = self.cli("run", "--max-wait", "0.5", "-o", "a.txt", "-o", "b c", "--", "sleep", "30")
+        self.assertEqual(result.returncode, 75, result.stderr)
+        job = re.search(r"job (\w{12}) is still running", result.stderr)[1]
+        self.assertIn(f"runthere wait {job} -o a.txt -o 'b c'\n", result.stderr)
+        self.ok("cancel", job)
+        self.assertEqual(self.cli("wait", job).returncode, 130)
+        self.ok("rm", job)
+        self.assertEqual(json.loads(self.ok("jobs", "--json")), [])
+
+    def start_run(self, *command):
+        """Start `runthere run` in the background and return it with the job ID."""
+        process = subprocess.Popen(
+            [sys.executable, "-m", "runthere", "run", "--", *command], cwd=self.project,
+            env=environment(self.client_home), stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE, text=True,
+            preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
+        )
+        self.addCleanup(process.stderr.close)
+        for line in process.stderr:
+            found = re.search(r"job (\w{12}) on", line)
+            if found:
+                return process, found[1]
+        self.fail("the job was never submitted")
+
+    def state(self, job_id: str) -> str:
+        return next(j["state"] for j in json.loads(self.ok("jobs", "--json")) if j["id"] == job_id)
+
+    def test_ctrl_c_cancels_the_job(self):
+        self.pair()
+        process, job = self.start_run("sleep", "30")
+        time.sleep(1)
+        process.send_signal(signal.SIGINT)
+        self.assertEqual(process.wait(30), 130)
+        self.assertEqual(self.cli("wait", job).returncode, 130)
+        self.assertEqual(self.state(job), "cancelled")
+
+    def test_a_killed_client_leaves_the_job_running(self):
+        self.pair()
+        process, job = self.start_run("sh", "-c", "sleep 2; echo survived")
+        process.kill()
+        process.wait(30)
+        done = self.cli("wait", job)
+        self.assertEqual((done.returncode, done.stdout), (0, "survived\n"), done.stderr)
+
+    def test_long_output_tail_and_closed_pipe(self):
+        self.pair()
+        result = self.cli("run", "--", "sh", "-c", "seq 1 60000")
+        self.assertEqual(result.stdout, "".join(f"{n}\n" for n in range(1, 60001)))
+        job = json.loads(self.ok("jobs", "--json"))[0]["id"]
+        self.assertEqual(self.ok("logs", job, "--tail", "3"), "59998\n59999\n60000\n")
+        self.assertEqual(self.ok("logs", job), result.stdout)
+
+        reader = subprocess.Popen(
+            [sys.executable, "-m", "runthere", "logs", job], cwd=self.project,
+            env=environment(self.client_home), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        reader.stdout.read(10)
+        reader.stdout.close()
+        errors = reader.stderr.read()
+        reader.stderr.close()
+        self.assertEqual(reader.wait(30), 141, errors)
+        self.assertNotIn(b"Traceback", errors)
+
+    def test_runthere_problems_exit_125(self):
+        for args in (["status"], ["run", "--", "true"], ["pair"], ["login"]):
+            result = self.cli(*args)
+            self.assertEqual(result.returncode, 125, f"{args}: {result.stderr}")
+            self.assertNotIn("Traceback", result.stderr)
+
+    def test_skill_print_and_install(self):
+        self.assertTrue(self.ok("skill").startswith("---\nname: runthere\n"))
+        self.ok("skill", "--install", "--dir", str(self.root / "skills"))
+        installed = self.root / "skills" / "runthere" / "SKILL.md"
+        self.assertEqual(installed.read_text(), self.ok("skill"))
+
+
+class SavedWorkerTests(unittest.TestCase):
+    def test_a_second_machine_with_the_same_name_is_not_overwritten(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            previous = os.environ.get("RUNTHERE_HOME")
+            os.environ["RUNTHERE_HOME"] = temporary
+            try:
+                first = security.encode_token("10.0.0.1", 7722, "aa" * 32, "one")
+                renewed = security.encode_token("10.0.0.9", 7722, "aa" * 32, "two")
+                other = security.encode_token("10.0.0.2", 7722, "bb" * 32, "three")
+                self.assertEqual(save_host("laptop", first), "laptop")
+                self.assertEqual(save_host("laptop", renewed), "laptop")
+                self.assertEqual(save_host("laptop", other), "laptop-2")
+                self.assertEqual(load_hosts()["default"], "laptop")
+                self.assertEqual(len(load_hosts()["hosts"]), 2)
+            finally:
+                if previous is None:
+                    del os.environ["RUNTHERE_HOME"]
+                else:
+                    os.environ["RUNTHERE_HOME"] = previous
+
+
+if __name__ == "__main__":
+    unittest.main()
