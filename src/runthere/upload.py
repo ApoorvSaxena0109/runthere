@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import gzip
 import hashlib
 import os
@@ -59,16 +60,25 @@ class Project:
             self.stale = False
 
     def open(self, path: str):
-        """The file, or None if it is no longer a plain file of this project."""
+        """The file, or None if it is no longer a plain file of this project.
+
+        Any other failure to read it is raised: the job must not run without it.
+        """
         try:
             fd, _ = manifest.open_beneath(self.root, path)
-        except PermissionError:
-            raise
-        except (OSError, RunthereError):
-            self.forget(path)
-            del self.files[path]
-            return None
-        return os.fdopen(fd, "rb")
+        except (FileNotFoundError, NotADirectoryError):
+            pass  # deleted since it was listed
+        except RunthereError:
+            self.skipped.append(path)
+        except OSError as exc:
+            if exc.errno not in (errno.ELOOP, errno.ENXIO):  # now a link or a socket
+                raise
+            self.skipped.append(path)
+        else:
+            return os.fdopen(fd, "rb")
+        self.forget(path)
+        del self.files[path]
+        return None
 
 
 def _wait_turn(call, *args):

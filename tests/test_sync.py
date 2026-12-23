@@ -1,5 +1,6 @@
 """Incremental upload, from the client's side of a real worker."""
 
+import errno
 import os
 import socket
 import threading
@@ -351,6 +352,32 @@ class InterruptionTests(SyncCase):
         timer.start()
         self.addCleanup(timer.cancel)
         self.run_job(worker)
+
+
+class UnreadableFileTests(SyncCase):
+    def project_of(self, *names: str) -> upload.Project:
+        for name in names:
+            self.write(name, name.encode())
+        return upload.Project(self.project)
+
+    def test_a_read_failure_is_an_error_and_not_a_missing_file(self):
+        project = self.project_of("a", "b")
+        broken = OSError(errno.EIO, "Input/output error")
+        with mock.patch.object(upload.manifest, "open_beneath", side_effect=broken):
+            with self.assertRaises(OSError):
+                project.open("a")
+        self.assertIn("a", project.files)
+
+    def test_a_file_that_became_something_else_is_reported_as_skipped(self):
+        project = self.project_of("link", "pipe", "gone")
+        for name in ("link", "pipe", "gone"):
+            (self.project / name).unlink()
+        (self.project / "link").symlink_to("/etc/hostname")
+        os.mkfifo(self.project / "pipe")
+        for name in ("link", "pipe", "gone"):
+            self.assertIsNone(project.open(name), name)
+        self.assertEqual(project.files, {})
+        self.assertEqual(project.skipped, ["link", "pipe"])
 
 
 class RerunTests(SyncCase):
