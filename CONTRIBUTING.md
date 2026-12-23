@@ -1,0 +1,134 @@
+# Contributing to runthere
+
+Bug reports, fixes and documentation improvements are welcome. For anything larger than a small fix, open an issue first so that we can agree on the approach before you write it. By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md). Contributions are released under the project's [MIT license](LICENSE).
+
+Do not report security problems in an issue or a pull request. See [Reporting security problems](#reporting-security-problems).
+
+## Contents
+
+- [Get a working copy](#get-a-working-copy)
+- [Run the tests](#run-the-tests)
+- [Try it on one computer](#try-it-on-one-computer)
+- [Where things are](#where-things-are)
+- [What makes a good change](#what-makes-a-good-change)
+- [Pull requests](#pull-requests)
+- [Releases](#releases)
+- [Reporting security problems](#reporting-security-problems)
+
+## Get a working copy
+
+You need git and Python 3.9 or newer, on Linux or macOS. To send a pull request, fork the repository on GitHub and clone your fork instead.
+
+```bash
+git clone https://github.com/ApoorvSaxena0109/runthere.git
+cd runthere
+```
+
+Then install it in editable mode, with uv or with pip.
+
+With uv:
+
+```bash
+uv venv
+source .venv/bin/activate
+uv pip install -e .
+```
+
+With pip. On Debian and Ubuntu you may first need `sudo apt install python3-venv`:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -e .
+```
+
+Do not skip the pip upgrade: old versions of pip cannot install this project in editable mode.
+
+With the environment active, `runthere` and `python -m runthere` run the code in `src/`. Restart `runthere serve` after changing code that the worker runs.
+
+## Run the tests
+
+```bash
+python -m unittest discover -s tests
+```
+
+Add `-v` to see each test, or `-k cancel` to run only the tests with `cancel` in their name. The tests start real workers on 127.0.0.1 and keep runthere's files in temporary folders. The whole run takes several minutes.
+
+## Try it on one computer
+
+runthere keeps its certificate, tokens and saved workers in `~/.runthere`. Set `RUNTHERE_HOME` to use another folder, so that trying your changes does not touch your real set-up. The folders below are inside the repository, and git ignores `.runthere/`.
+
+Open two terminals in the repository. In the first, start a worker:
+
+```bash
+source .venv/bin/activate
+export RUNTHERE_HOME="$PWD/.runthere/worker"
+runthere serve --bind 127.0.0.1 --port 7799
+```
+
+In the second, pair a client with it. `pair` asks for the pairing code shown in the first terminal, so paste this block on its own:
+
+```bash
+source .venv/bin/activate
+export RUNTHERE_HOME="$PWD/.runthere/client"
+unset RUNTHERE_TOKEN RUNTHERE_ADDRESS
+runthere pair --ip 127.0.0.1 --port 7799
+```
+
+Then run something on the worker:
+
+```bash
+runthere check
+mkdir -p .runthere/demo
+echo 'print("hello from the worker")' > .runthere/demo/hello.py
+runthere run --dir .runthere/demo -- python3 hello.py
+```
+
+When you are done, press Ctrl+C in the first terminal, close both, and remove the `.runthere` folder in the repository.
+
+`RUNTHERE_HOME` does not cover `runthere agent install`, which writes the instructions for AI agents under your home folder. When you test it, pass `--dir` with a scratch folder.
+
+## Where things are
+
+| In `src/runthere/` | What is in it |
+|---|---|
+| `cli.py` | Commands, options, messages and exit codes |
+| `client.py` | Pairing and requests to a worker over a certificate-pinned connection |
+| `server.py` | The HTTPS API that `runthere serve` provides |
+| `jobs.py`, `processes.py` | The job queue on the worker, and finding and stopping a job's processes |
+| `auth.py`, `security.py` | Pairing codes, tokens and TLS certificates |
+| `manifest.py` | What a project consists of: ignore rules, path checks, scanning |
+| `upload.py`, `blobs.py` | Sending a project to the worker, and the worker's store of file contents |
+| `results.py`, `download.py` | What a job changed, and writing results on the client safely |
+| `records.py` | What the client remembers about each job |
+| `check.py`, `system.py`, `tools.sh` | `runthere check`: facts about each machine |
+| `report.py` | The `--json` output and the next command it suggests |
+| `agent.py`, `SKILL.md` | Installing the instructions for AI agents, and the instructions |
+| `store.py` | Files under `RUNTHERE_HOME` |
+
+Tests are in `tests/`. User documentation is in `README.md` and `docs/`.
+
+## What makes a good change
+
+- It solves one problem and is as small as it can be.
+- A bug fix comes with a test that fails without it, and new behaviour comes with tests.
+- The client does not trust the worker, and the worker does not trust a job's files. A change to pairing, tokens, TLS, uploads or downloads needs a test for the hostile case.
+- It works with Python 3.9, on Linux and macOS, and adds no dependency.
+- A job's output goes to stdout and runthere's own messages go to stderr. With `--json`, stdout holds exactly one JSON object. Scripts and agents rely on this and on the exit codes.
+- A change that users can see updates `README.md` or `docs/` and adds a line to `CHANGELOG.md`. A test checks that links, anchors and the commands shown in the documents are valid.
+- Any performance number in it is one you measured, and you say how.
+
+Out of scope for now: an MCP server, splitting one job across several workers, and keyboard input to jobs. Discuss these, and Windows support, in an issue before writing code.
+
+## Pull requests
+
+Create a branch from `main` in your fork and open a pull request against `main`. Say what changes, why, and how you tested it, including the operating system. CI runs the tests on Linux and macOS with each supported Python version, and builds and checks the package. All of it has to pass.
+
+## Releases
+
+For maintainers. No release has been made yet. The version is set in two places, `pyproject.toml` and `src/runthere/__init__.py`, which must agree, and `CHANGELOG.md` has one dated entry for each release.
+
+## Reporting security problems
+
+Report vulnerabilities through [GitHub's private report form](https://github.com/ApoorvSaxena0109/runthere/security/advisories/new). [SECURITY.md](SECURITY.md) says what to include.

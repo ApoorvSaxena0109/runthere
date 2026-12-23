@@ -1,0 +1,33 @@
+# Changelog
+
+Notable changes to runthere are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). While the version starts with 0, commands and options may still change between minor versions.
+
+## [0.1.0] - Unreleased
+
+First release.
+
+### Added
+
+- **Worker and pairing.** `runthere serve` turns a machine into a worker. `runthere pair` connects to it with its IP address and a one-time code and returns a token; `new-token` and `login` do the same by copying a token. `tokens` lists tokens and `revoke` withdraws them, cancelling their jobs.
+- **Running jobs.** `runthere run -- <command>` (or `runthere -- <command>`) sends the current project to the worker, runs the command and streams its output. Only contents the worker does not already hold are uploaded, and an interrupted upload continues.
+- **Long jobs.** A queue, `--detach`, `--timeout`, a `--max-wait` budget for the whole command, and `wait`, `jobs`, `logs`, `pull`, `cancel` and `rm`. Jobs keep running when the connection drops, and the same command on the same files attaches to its unfinished job.
+- **Results.** `-o`, `pull` and `--changed` bring files back without overwriting local changes. Conflicts are reported, deletions are listed but never applied, and protected files such as dotfiles are written only when named.
+- **Comparing machines.** `runthere check` (alias `status`) compares this machine with the worker: hardware, tools, link speed and upload size. With several saved workers it lists them all.
+- **Several workers**, managed with `hosts`, `use`, `forget` and `--host`.
+- **For programs and AI agents.** `--json` prints one object with the outcome and the next command to run; exit codes are fixed; `runthere agent install` and `agent show` provide instructions for coding agents.
+- `runthere tunnel` for a client that cannot reach the worker directly, over SSH.
+- Optional Docker isolation with `serve --docker`, and `--docker-gpus`.
+
+### Security
+
+- TLS 1.2 or newer, with the worker's certificate fingerprint pinned in the token. Pairing codes are never sent, work once, expire after 10 minutes and are cancelled after 5 wrong attempts.
+- Tokens expire after 30 days by default. Only their hashes are stored on the worker.
+- Common secret files, `.git`, virtual environments and anything listed in `.runthereignore` are not uploaded.
+
+### Known limitations
+
+- Without `--docker`, a job can do anything the worker's user can, and nothing limits what a job uses. See [the security model](docs/security.md).
+- Linux and macOS only. Windows is not supported.
+- Not yet tried between two physical machines, on macOS or on GPU hardware.
+- There is no background service: `runthere serve` stops when its terminal closes.
+- There has been no outside security audit.
