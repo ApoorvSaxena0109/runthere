@@ -117,7 +117,7 @@ class EndToEndTests(unittest.TestCase):
         state = root / "server"
         state.mkdir()
         self.server = WorkerServer(("127.0.0.1", 0), state)
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        threading.Thread(target=self.server.serve_forever, args=(0.05,), daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
         self.port = self.server.server_address[1]

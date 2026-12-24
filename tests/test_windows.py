@@ -549,7 +549,7 @@ class ClientCommandTests(unittest.TestCase):
         bounded = limits.Limits(log_mb=0) if ON_WINDOWS else limits.Limits()
         self.server = WorkerServer(("127.0.0.1", 0), self.root / "server", max_upload_mb=64,
                                    limits=bounded)
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        threading.Thread(target=self.server.serve_forever, args=(0.05,), daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
         self.port = str(self.server.server_address[1])

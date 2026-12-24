@@ -217,7 +217,7 @@ class SeveralWorkerTests(ResultCommandCase):
         super().setUp()
         (self.root / "server2").mkdir()
         self.second = WorkerServer(("127.0.0.1", 0), self.root / "server2", max_upload_mb=8)
-        threading.Thread(target=self.second.serve_forever, daemon=True).start()
+        threading.Thread(target=self.second.serve_forever, args=(0.05,), daemon=True).start()
         self.addCleanup(self.second.server_close)
         self.addCleanup(self.second.shutdown)
         self.login("gpu", self.second)

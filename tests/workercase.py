@@ -55,7 +55,7 @@ class WorkerCase(unittest.TestCase):
         (self.root / "server").mkdir()
         self.server = WorkerServer(("127.0.0.1", 0), self.root / "server",
                                    max_upload_mb=self.max_upload_mb, **self.server_options)
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        threading.Thread(target=self.server.serve_forever, args=(0.05,), daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
 
