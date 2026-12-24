@@ -5,6 +5,7 @@ runthere 0.1.0 is sharing this machine (desktop)
   isolation    none: jobs run as you
   fingerprint  870d38a162f99be9...
   sleep        not held now; held while jobs run on mains power (sleep and idle)
+  limits       output 100 MB a job, nice 10, jobs stop under 1024 MB of free disk, no new jobs on battery
 
     Pairing code:  DZXB-KM4C
 

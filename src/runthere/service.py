@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import DEFAULT_PORT, RunthereError, jobs, system
+from . import limits as bounds
 from .auth import WorkerAuth
 from .store import private_dir, write_json
 
@@ -128,6 +129,7 @@ class Options:
     docker: str | None = None
     docker_gpus: bool = False
     yes: bool = False
+    limits: bounds.Limits = bounds.Limits(allow_battery=False)
 
 
 @dataclass
@@ -147,6 +149,7 @@ class Plan:
     python: str
     env: dict
     secrets_left_out: int
+    limits: bounds.Limits = bounds.Limits(allow_battery=False)
 
     @property
     def server(self) -> Path:
@@ -163,7 +166,7 @@ class Plan:
             argv.append("--docker-gpus")
         if self.stay_awake:
             argv.append("--stay-awake")
-        return argv
+        return argv + bounds.flags(self.limits)
 
     def tunnel_argv(self) -> list[str]:
         forward = f"127.0.0.1:{self.port}:127.0.0.1:{self.port}"
@@ -625,7 +628,8 @@ def make_plan(host: Host, options: Options) -> Plan:
         raise RunthereError("systemd cannot reliably start a program whose path holds quotes, "
                             f"backslashes or '$': {python}")
     return Plan(home, bind, port, options.slots, options.docker, options.docker_gpus,
-                options.stay_awake, options.boot, tunnel, ssh, python, env, left_out)
+                options.stay_awake, options.boot, tunnel, ssh, python, env, left_out,
+                options.limits)
 
 
 def _check_python(host: Host, plan: Plan) -> None:
@@ -700,6 +704,7 @@ def describe(host: Host, backend, plan: Plan, *, linger: bool, record: dict,
         row("Pairing", "a code is open now and stays valid until it expires or is used")
     row("Jobs run", f"in the Docker image {plan.docker}" if plan.docker else
         f"as {host.user}, with access to everything you can access")
+    row("Limits", plan.limits.summary())
     if plan.tunnel:
         row("Tunnel", f"keeps `ssh -R` open to {plan.tunnel}")
     if plan.boot and linux and not linger:
@@ -717,6 +722,8 @@ def describe(host: Host, backend, plan: Plan, *, linger: bool, record: dict,
         row("Replaces", "the installed service; it restarts")
         if record.get("tunnel") and record["tunnel"] != plan.tunnel:
             row("", f"the tunnel to {record['tunnel']} is removed")
+        if record.get("limits") and record["limits"] != plan.limits.public():
+            row("", "the limits on jobs change to those above")
         if record.get("docker") and record["docker"] != plan.docker:
             row("", f"jobs no longer run in {record['docker']}")
         if record.get("linger_enabled_by_tool") and not plan.boot:
@@ -828,6 +835,7 @@ def install(options: Options, host: Host | None = None) -> int:
             "docker": plan.docker, "docker_gpus": plan.docker_gpus,
             "stay_awake": plan.stay_awake, "boot": plan.boot and linux, "tunnel": plan.tunnel,
             "python": plan.python, "linger_enabled_by_tool": by_us,
+            "limits": plan.limits.public(),
         }
         write_json(record_path, state)
         backend.reload()
@@ -1092,7 +1100,7 @@ def cmd_install(args) -> int:
     return install(Options(
         boot=args.boot, tunnel=args.tunnel, stay_awake=args.stay_awake, bind=args.bind,
         port=args.port, slots=args.slots, docker=args.docker, docker_gpus=args.docker_gpus,
-        yes=args.yes))
+        yes=args.yes, limits=bounds.from_args(args)))
 
 
 def cmd_status(args) -> int:
@@ -1130,6 +1138,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     sub.add_argument("--docker", metavar="IMAGE", help="run every job inside this container image")
     sub.add_argument("--docker-gpus", action="store_true", help="give containers the GPUs")
     sub.add_argument("--yes", action="store_true", help="do not ask for confirmation")
+    bounds.add_options(sub)
 
     sub = action("status", "show whether the service is installed and running", cmd_status)
     sub.add_argument("--json", action="store_true", help="print one JSON object on stdout")

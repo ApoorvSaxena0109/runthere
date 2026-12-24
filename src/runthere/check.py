@@ -101,6 +101,7 @@ def overview(workers: list, directory: Path) -> dict:
                         "running", "queued", "slots"):
                 found[key] = status[key]
             found["paused"] = status.get("paused") is True
+            found["refusing_on_battery"] = status.get("refusing_on_battery") is True
             found["token"] = access.token_report(status, time.time())
         except RunthereError as exc:
             found.update(reachable=not isinstance(exc, Unreachable), error=str(exc))
@@ -139,7 +140,21 @@ def _power(facts: dict) -> str:
 def _state(facts: dict) -> str:
     free = facts["running"] + facts["queued"] < facts["slots"]
     word = "paused" if facts.get("paused") is True else "free" if free else "busy"
+    if facts.get("refusing_on_battery") is True:
+        word = "on battery, takes no new jobs"
     return f"{word} ({facts['running']} running, {facts['queued']} queued)"
+
+
+def _limits(there: dict) -> str:
+    """The limits on a job that the client may run into."""
+    given = there.get("limits")
+    if not isinstance(given, dict):  # an older worker
+        return ""
+    words = (("max_timeout", "{} s a job"), ("memory_mb", "{} MB of memory"),
+             ("cpus", "{} CPUs"), ("job_disk_mb", "{} MB of files"),
+             ("log_mb", "{} MB of output"))
+    return ", ".join(text.format(f"{given[key]:g}") for key, text in words
+                     if type(given.get(key)) in (int, float) and given[key])
 
 
 def render(data: dict) -> list[str]:
@@ -162,6 +177,9 @@ def render(data: dict) -> list[str]:
         lines.append(f"  your access: {access.until(token['expires'], token['hard_expires'])}")
         if token["warning"]:
             lines.append(f"  Warning: {token['warning']}")
+    bounded = _limits(there)
+    if bounded:
+        lines.append(f"  Its owner's limits: {bounded}")
     if there.get("docker_image"):
         lines.append(f"  Jobs there run in {there['docker_image']}; the tools listed are those "
                      "inside it.")

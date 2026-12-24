@@ -59,6 +59,7 @@ runthere 0.1.0 is sharing this machine (laptop)
   isolation    none: jobs run as you
   fingerprint  0e0f51542e74c985...
   sleep        not held now; held while jobs run on mains power (sleep and idle)
+  limits       output 100 MB a job, nice 10, jobs stop under 1024 MB of free disk, no new jobs on battery
 
     Pairing code:  DTWJ-KXTH
 
@@ -114,6 +115,7 @@ Run these on the client, inside your project folder.
 - **What comes back:** only what you ask for. A file you have changed yourself in the meantime is not overwritten.
 - **Software:** jobs use what is installed on the worker. Activate a virtual environment *before* `runthere serve`, or [use Docker](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#run-jobs-in-docker).
 - **Ctrl+C** cancels the job. A lost connection does not.
+- **Your worker stays usable:** jobs run at low priority, their output is capped, and a laptop on battery takes no new ones (`serve --allow-battery` changes that). You can also [limit time, disk, memory and CPUs](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/reference.md#limits-on-jobs).
 - **A new IP address** does not need a new pairing: `runthere find` looks for the worker on the local network by its certificate, and `runthere address NAME new-ip` sets it.
 
 ## Several machines

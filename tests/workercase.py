@@ -41,6 +41,7 @@ def job_body(files=(), dirs=(), command=("true",), **fields) -> bytes:
 
 class WorkerCase(unittest.TestCase):
     max_upload_mb = 8
+    server_options: dict = {}
 
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -53,7 +54,7 @@ class WorkerCase(unittest.TestCase):
         self.project.mkdir()
         (self.root / "server").mkdir()
         self.server = WorkerServer(("127.0.0.1", 0), self.root / "server",
-                                   max_upload_mb=self.max_upload_mb)
+                                   max_upload_mb=self.max_upload_mb, **self.server_options)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)

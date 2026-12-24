@@ -314,9 +314,9 @@ class Control:
 
     # Whether a server is running.
 
-    def mark_running(self, bind: str, port: int) -> None:
-        self._write(self.running_path, {"pid": os.getpid(), "started": time.time(),
-                                        "bind": bind, "port": port, "version": __version__})
+    def mark_running(self, bind: str, port: int, limits: str = "") -> None:
+        self._write(self.running_path, {"pid": os.getpid(), "started": time.time(), "bind": bind,
+                                        "port": port, "version": __version__, "limits": limits})
 
     def clear_running(self) -> None:
         with contextlib.suppress(OSError):
@@ -330,7 +330,8 @@ class Control:
                 "started": _number(data.get("started")),
                 "bind": clean(data.get("bind"), 64),
                 "port": data.get("port") if type(data.get("port")) is int else None,
-                "version": clean(data.get("version"), 32)}
+                "version": clean(data.get("version"), 32),
+                "limits": clean(data.get("limits"), 300)}
 
     def is_serving(self) -> bool:
         """Whether `serve` holds its lock. A process number proves nothing.
@@ -588,6 +589,8 @@ def render(report: dict) -> str:
     if report["stopping"]:
         serving += "; stopping"
     lines.append(f"Serving   {serving}")
+    if server and server.get("limits"):
+        lines.append(f"Limits    {server['limits']}")
     paused = report["paused"]
     lines.append("Paused    " + ("no" if paused is None else
                                  f"YES, since {when(paused['since'])} (runthere worker resume)"))

@@ -20,11 +20,11 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import (DEFAULT_PORT, OutOfTime, RunthereError, __version__, access, agent, check,
-               download, owner, portable, reach, records, report, security, service, system)
+               download, limits, owner, portable, reach, records, report, security, service, system)
 from .auth import WorkerAuth
 from .awake import Keeper
 from .client import Unreachable, Worker, pair
-from .jobs import FINISHED, SECRET_NAME, find_docker
+from .jobs import FINISHED, SECRET_NAME, find_docker, job_environment
 from .store import home, locked, private_dir, read_json, server_dir, write_json
 
 EXIT_USAGE = 2
@@ -284,7 +284,7 @@ def service_command(args) -> str:
         parts += ["--slots", str(args.slots)]
     if args.stay_awake:
         parts.append("--stay-awake")
-    return shlex.join(parts)
+    return shlex.join(parts + limits.flags(limits.from_args(args)))
 
 
 def cmd_serve(args) -> int:
@@ -305,12 +305,17 @@ def cmd_serve(args) -> int:
     if args.docker_gpus and not args.docker:
         raise RunthereError("--docker-gpus only makes sense together with --docker")
 
+    bounded = limits.from_args(args)
+    problem = limits.cannot_enforce(bounded, args.docker, job_environment())
+    if problem:  # never run jobs as if a limit held when it does not
+        raise RunthereError(problem)
+
     keeper = None if args.no_keep_awake else Keeper(args.stay_awake)
     try:
         server = WorkerServer(
             (args.bind, args.port), directory, slots=args.slots, docker_image=args.docker,
             docker_gpus=args.docker_gpus, max_upload_mb=args.max_upload_mb,
-            keep_days=args.keep_days, keeper=keeper,
+            keep_days=args.keep_days, keeper=keeper, limits=bounded,
         )
     except OSError as exc:
         other = (f". Try another port:  runthere serve --port {args.port + 1}"
@@ -325,6 +330,9 @@ def cmd_serve(args) -> int:
     say(f"  isolation    {'Docker image ' + args.docker if args.docker else 'none: jobs run as ' + getpass.getuser()}")
     say(f"  fingerprint  {server.fingerprint[:16]}...")
     say(f"  sleep        {keeper.startup_line() if keeper else 'not managed (--no-keep-awake)'}")
+    say(f"  limits       {bounded.summary()}")
+    if server.jobs.holding_for_power():
+        say("  power        on battery: no new jobs until it is plugged in (--allow-battery)")
     if not args.no_code:
         open_pairing(server.auth, args)
         for line in serve_hints(args.bind, addresses, args.port):
@@ -348,7 +356,7 @@ def cmd_serve(args) -> int:
 
     for each in stops:
         signal.signal(each, stop)
-    control.mark_running(args.bind, server.server_port)
+    control.mark_running(args.bind, server.server_port, bounded.summary())
     control.log("serve", bind=args.bind, port=server.server_port, pid=os.getpid())
     try:
         server.serve_forever()
@@ -1358,6 +1366,7 @@ def build_parser() -> Parser:
     awake.add_argument("--no-keep-awake", action="store_true",
                        help="leave sleep alone, even while a job runs")
     code_options(sub)
+    limits.add_options(sub)
 
     code_options(command("code", cmd_code, "[worker] show a new pairing code"))
     sub = command("new-token", cmd_new_token, "[worker] create a token to paste on another machine")

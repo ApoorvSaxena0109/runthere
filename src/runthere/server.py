@@ -21,7 +21,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import RunthereError, __version__, access, blobs, manifest, owner, results, security, system
+from . import (RunthereError, __version__, access, blobs, limits as bounds, manifest, owner,
+               results, security, system)
 from .auth import WorkerAuth
 from .jobs import FINISHED, Busy, JobManager, env_file_problem
 from .store import write_json
@@ -54,7 +55,8 @@ class WorkerServer(ThreadingHTTPServer):
 
     def __init__(self, address: tuple[str, int], directory: Path, *, slots: int = 1,
                  docker_image: str | None = None, docker_gpus: bool = False,
-                 max_upload_mb: int = 4096, keep_days: float = 7, keeper=None):
+                 max_upload_mb: int = 4096, keep_days: float = 7, keeper=None,
+                 limits: bounds.Limits = bounds.Limits(), power: bounds.Power | None = None):
         self.keeper = keeper  # holds off sleep; None leaves sleep alone
         self.keep_days = keep_days
         self.next_purge = 0.0
@@ -74,6 +76,7 @@ class WorkerServer(ThreadingHTTPServer):
         self.jobs = JobManager(
             directory / "jobs", directory / "cache", slots=slots, docker_image=docker_image,
             docker_gpus=docker_gpus, is_active=self.auth.is_active, exists=self.auth.exists,
+            limits=limits, power=power,
         )
         self.blobs = blobs.BlobStore(directory / "blobs", quota=2 * self.max_upload)
         self.fold_names = _folds_case(directory)
@@ -98,7 +101,8 @@ class WorkerServer(ThreadingHTTPServer):
             if sum(self.uploading.values()):
                 return True
         queued, running = self.jobs.waiting_and_running()
-        return running > 0 or (queued > 0 and self.control.paused() is None)
+        return running > 0 or (queued > 0 and self.control.paused() is None
+                               and not self.jobs.holding_for_power())
 
     def _collect(self) -> None:
         self.jobs.purge(self.keep_days)
@@ -264,6 +268,8 @@ class Handler(BaseHTTPRequestHandler):
                 "queued": queued,
                 "paused": self.server.control.paused() is not None,
                 "docker_image": jobs.docker_image,
+                "limits": jobs.limits.public(),
+                "refusing_on_battery": jobs.holding_for_power(),
                 "max_upload_bytes": self.server.max_upload,
                 "token": self.server.auth.lifetime(token_id),  # the caller's own, only
             })
@@ -423,12 +429,16 @@ class Handler(BaseHTTPRequestHandler):
         if job:
             return None, {"job": _public(job), "existing": True}
         self._refuse_if_paused(token_id)  # an existing job may still be found again
+        if jobs.holding_for_power():
+            self.server.control.log("refused", token=token_id, reason="on battery")
+            raise ApiError(503, bounds.BATTERY_MESSAGE)
         if spec["no_queue"] and jobs.busy():
             raise ApiError(409, "the worker is busy")
         if len(jobs.unfinished(token_id)) >= MAX_UNFINISHED:
             raise ApiError(409, f"you already have {MAX_UNFINISHED} unfinished jobs; "
                                 "wait for them or cancel some")
-        if shutil.disk_usage(jobs.root).free < total + FREE_SPACE_MARGIN:
+        margin = max(FREE_SPACE_MARGIN, jobs.limits.min_free_mb << 20)
+        if shutil.disk_usage(jobs.root).free < total + margin:
             raise ApiError(507, "the worker does not have enough free disk space")
         missing = store.missing(token_id, files)
         if missing:

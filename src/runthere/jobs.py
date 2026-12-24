@@ -16,7 +16,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import RunthereError, owner, processes, results, system
+from . import RunthereError, limits as bounds, owner, processes, results, system
 from .store import private_dir, read_json, write_json
 
 FINISHED = frozenset({"succeeded", "failed", "cancelled", "timeout", "lost"})
@@ -30,6 +30,8 @@ SECRET_NAME = re.compile("KEY|TOKEN|SECRET|PASSW|CREDENTIAL|COOKIE", re.IGNORECA
 ENV_FILE = "docker.env"  # in the job folder, only while its container runs
 MAX_ENV_LINE = 65535  # bytes; `docker run --env-file` refuses longer lines
 SHUTDOWN_SECONDS = 20  # to stop every job: docker's grace period, then ours
+FREE_SECONDS = 2  # how often the free space is looked at while a job runs
+DISK_SECONDS = 5  # the least time between two measurements of a job's folder
 
 
 class Busy(Exception):
@@ -90,7 +92,10 @@ def _readable(job, job_id: str) -> bool:
 class JobManager:
     def __init__(self, root: Path, cache_root: Path, slots: int = 1,
                  docker_image: str | None = None, docker_gpus: bool = False,
-                 is_active=lambda token_id: True, exists=lambda token_id: True):
+                 is_active=lambda token_id: True, exists=lambda token_id: True,
+                 limits: bounds.Limits = bounds.Limits(), power: bounds.Power | None = None):
+        self.limits = limits
+        self.power = power or bounds.Power()
         self.root = private_dir(root)
         self.cache_root = private_dir(cache_root)
         self.slots = slots
@@ -164,6 +169,15 @@ class JobManager:
 
     def busy(self) -> bool:
         return self.active_count() >= self.slots
+
+    def holding_for_power(self) -> bool:
+        """On battery, and the owner does not allow jobs to start then."""
+        return not self.limits.allow_battery and self.power.on_battery()
+
+    def disk_low(self) -> bool:
+        free = bounds.free_bytes(self.root)
+        return bool(self.limits.min_free_mb) and free is not None \
+            and free < self.limits.min_free_mb << 20
 
     def waiting_and_running(self) -> tuple[int, int]:
         with self.lock:
@@ -321,9 +335,16 @@ class JobManager:
                 self._fail(job_id, exc)
 
     def _process(self, job_id: str) -> None:
-        # While the owner has paused the worker, this thread holds the job it took.
-        if not owner.wait_until_resumed(self.control, lambda: self.closing):
-            return  # still queued
+        # While the owner has paused the worker, or it runs on a battery it must not use,
+        # this thread holds the job it took.
+        while True:
+            if not owner.wait_until_resumed(self.control, lambda: self.closing):
+                return  # still queued
+            if not self.holding_for_power():
+                break
+            if self.closing:
+                return
+            time.sleep(0.2)
         with self.lock:
             job = self.jobs.get(job_id)
             if self.closing or not job or job["state"] != "queued":
@@ -360,7 +381,13 @@ class JobManager:
 
         if not self.docker_image:
             environment.update({"RUNTHERE_CACHE": str(cache), **job_env})
-            return job["command"], environment
+            if not (self.limits.memory_mb or self.limits.cpus):
+                return job["command"], environment
+            program = bounds.find_systemd_run()
+            if not program:  # never run a job without the limit that was asked for
+                raise RunthereError("systemd-run is gone, so the owner's limits cannot be applied")
+            bounds.check_program(job["command"][0], str(directory / "work"), environment)
+            return bounds.scope(self.limits, program) + job["command"], environment
 
         if not self.docker:
             raise RunthereError("the docker command is not installed")
@@ -374,35 +401,73 @@ class JobManager:
             "-v", f"{directory / 'work'}:/work", "-w", "/work", "-v", f"{cache}:/cache",
             "--env-file", str(directory / ENV_FILE),
         ]
+        argv += bounds.docker_flags(self.limits)
         if self.docker_gpus:
             argv += ["--gpus", "all"]
         return argv + [self.docker_image, *job["command"]], dict(os.environ)
 
     def _run(self, job: dict) -> None:
         directory = self.directory(job["id"])
+        if self.disk_low():
+            self._say(job, f"not started: the worker's disk has less than "
+                           f"{self.limits.min_free_mb} MB free, which its owner keeps free")
+            self._update(job, state="failed", exit_code=125, finished=time.time())
+            return
+        stopped: list = []  # why a limit ended it, for the log
+        keeper = None
         try:
             argv, environment = self._command(job)
-            with open(directory / "output.log", "ab") as log:
-                process = subprocess.Popen(
-                    # The docker command must not start in the folder of uploaded files.
-                    argv, cwd=directory if self.docker_image else directory / "work",
-                    env=environment, stdin=subprocess.DEVNULL, stdout=log,
-                    stderr=subprocess.STDOUT, start_new_session=True,
-                )
+            log_path = directory / "output.log"
+            with open(log_path, "ab") as log:
+                reading, writing = os.pipe() if self.limits.log_mb else (None, None)
+                try:
+                    process = subprocess.Popen(
+                        # The docker command must not start in the folder of uploaded files.
+                        argv, cwd=directory if self.docker_image else directory / "work",
+                        env=environment, stdin=subprocess.DEVNULL,
+                        stdout=log if writing is None else writing,
+                        stderr=subprocess.STDOUT, start_new_session=True,
+                    )
+                except BaseException:
+                    if reading is not None:
+                        os.close(reading)
+                    raise
+                finally:
+                    if writing is not None:
+                        os.close(writing)
             try:
+                if reading is not None:
+                    keeper = bounds.LogKeeper(reading, log_path, self.limits.log_mb)
+                bounds.lower_priority(process.pid, self.limits.nice)
                 with contextlib.suppress(OSError):  # for finding it again after a crash
                     self._update(job, pid=process.pid, born=processes.started(process.pid))
-                outcome = self._supervise(job, process)
+                outcome = self._supervise(job, process, stopped)
             finally:
-                self._clean_up(job, process)
+                try:
+                    self._clean_up(job, process)
+                finally:
+                    if keeper:
+                        keeper.finish()
         finally:
             with contextlib.suppress(FileNotFoundError):
                 (directory / ENV_FILE).unlink()
         code = process.wait()
         state = outcome or ("succeeded" if code == 0 else "failed")
+        if not outcome and self.limits.memory_mb and code in (-signal.SIGKILL, 128 + signal.SIGKILL):
+            stopped.append("the job was killed (SIGKILL). The worker's owner limits it to "
+                           f"{self.limits.memory_mb} MB of memory, which may be why")
+        for reason in stopped:
+            self._say(job, reason)
         # Listed before the job counts as finished, so a client never sees half a list.
         changes = self._changes_made(job)
         self._update(job, state=state, exit_code=code, finished=time.time(), changes=changes)
+
+    def _say(self, job: dict, text: str) -> None:
+        """A line of runthere's own in a job's output, and in the owner's log."""
+        with contextlib.suppress(OSError):
+            with open(self.directory(job["id"]) / "output.log", "a") as log:
+                log.write(f"runthere: {text}\n")
+        self.control.log("limit", job=job["id"], token=job["token_id"], reason=text)
 
     def _changes_made(self, job: dict) -> dict | None:
         """The counts of what the job changed; None if they could not be worked out."""
@@ -416,10 +481,16 @@ class JobManager:
         except Exception:  # whatever the job left behind, its outcome stands
             return None
 
-    def _supervise(self, job: dict, process: subprocess.Popen) -> str | None:
-        """Wait for the job, stopping it if asked to. Returns why it was stopped."""
-        deadline = time.monotonic() + job["timeout"] if job["timeout"] else None
+    def _supervise(self, job: dict, process: subprocess.Popen, stopped: list) -> str | None:
+        """Wait for the job, stopping it if asked to or past a limit. Returns why it
+        was stopped, and adds what to tell about a limit to `stopped`."""
+        allowed, most = job["timeout"], self.limits.max_timeout
+        capped = bool(most) and (not allowed or most < allowed)
+        allowed = most if capped else allowed
+        deadline = time.monotonic() + allowed if allowed else None
         check_revoked = time.monotonic() + 1
+        check_free = time.monotonic() + FREE_SECONDS
+        check_size = time.monotonic() + DISK_SECONDS
         while process.poll() is None:
             if time.monotonic() > check_revoked:
                 check_revoked = time.monotonic() + 1
@@ -431,6 +502,23 @@ class JobManager:
                 outcome = "cancelled"
             elif deadline and time.monotonic() > deadline:
                 outcome = "timeout"
+                if capped:
+                    stopped.append(f"stopped: the worker's owner allows a job {most} seconds")
+            if not outcome and time.monotonic() > check_free:
+                check_free = time.monotonic() + FREE_SECONDS
+                if self.disk_low():
+                    outcome = "failed"
+                    stopped.append(f"stopped: the worker's disk has less than "
+                                   f"{self.limits.min_free_mb} MB free, which its owner keeps free")
+            if not outcome and self.limits.job_disk_mb and time.monotonic() > check_size:
+                began = time.monotonic()
+                used = bounds.folder_bytes(self.directory(job["id"]) / "work")
+                # A large tree takes long to measure: then look less often.
+                check_size = time.monotonic() + max(DISK_SECONDS, 20 * (time.monotonic() - began))
+                if used > self.limits.job_disk_mb << 20:
+                    outcome = "failed"
+                    stopped.append(f"stopped: the job's folder took {used >> 20} MB, over the "
+                                   f"{self.limits.job_disk_mb} MB the worker's owner allows")
             if outcome:
                 self._terminate(job, process)
                 return outcome

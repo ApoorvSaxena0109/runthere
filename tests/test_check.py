@@ -325,7 +325,7 @@ class BothRolesTests(unittest.TestCase):
             with open(log, "w") as out:
                 server = subprocess.Popen(
                     [sys.executable, "-m", "runthere", "serve", "--bind", "127.0.0.1",
-                     "--port", port, "--no-code", "--no-keep-awake"],
+                     "--port", port, "--no-code", "--no-keep-awake", "--allow-battery"],
                     env=env, stdout=out, stderr=subprocess.STDOUT)
             try:
                 deadline = time.monotonic() + 20

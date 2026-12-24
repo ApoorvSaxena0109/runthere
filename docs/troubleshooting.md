@@ -72,6 +72,9 @@ Messages from runthere start with `runthere:`. Find yours below. `runthere check
 | `refusing to upload a whole home or root directory` | `cd` into a project folder first. |
 | `the project is ... MB, over the worker's ... MB limit` | Leave data out with `.runthereignore`, or raise `serve --max-upload-mb`. |
 | `the worker does not have enough free disk space` | Free disk space on the worker, for example with `runthere rm <job-id>`. |
+| `the worker is on battery power` | Plug the worker in. Its owner can start it with `--allow-battery`. |
+| `stopped: the worker's ...` or `killed (SIGKILL)` with a memory note | A [limit of the worker's owner](reference.md#limits-on-jobs) ended the job. |
+| `serve` says it `does not apply it` or cannot hold a job to a limit | This system cannot enforce that limit without Docker. Leave the option out, or use `--docker`. |
 | `the worker is busy` | You used `--no-queue`. Without it, the job waits its turn. |
 | `the owner of this machine has paused it` | Nothing new is accepted until `runthere worker resume` is run on the worker. If it is not your machine, ask its owner. |
 | `you already have 20 unfinished jobs` | Wait for some, or cancel them with `runthere cancel <job-id>`. |

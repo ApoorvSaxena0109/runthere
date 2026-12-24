@@ -60,6 +60,7 @@ Windows PowerShell 5.1 (not PowerShell 7 or Git Bash) loses the double quotes in
 - If `check` or `run` warns that access to the worker is ending (in `--json` output: `token.warning`), tell the user, with the date. Only they can pair again: never pair yourself.
 - If a saved machine cannot be reached because its address changed, `runthere find NAME` looks for it by its certificate. It contacts every address of the local network, so ask the user before running it.
 - If it is busy, say so. `--no-queue` fails at once instead of queueing.
+- The owner may limit jobs (time, memory, CPUs, output); `check` lists what applies. A job stopped by a limit says so in its output: do not retry it unchanged. If the worker is on battery, tell the user.
 - If it says its owner has paused it, tell the user and do not keep retrying. Pausing, resuming and stopping the worker (`runthere worker resume`) are for its owner: do not run them unless the user asks.
 - Never run `runthere service install` or `service remove`. Keeping a worker running in the background is the owner's decision, made on that machine. If the worker cannot be reached, say so and suggest it to them.
 - Do not send secrets with `--env` unless the user asks; then write `--env KEY`, which copies the variable from your shell, never `KEY=VALUE`.

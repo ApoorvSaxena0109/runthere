@@ -7,6 +7,7 @@ New to runthere? Read [Getting started](getting-started.md) first.
 ## Contents
 
 - [Worker commands](#worker-commands)
+- [Limits on jobs](#limits-on-jobs)
 - [Client commands](#client-commands)
 - [When a worker's address changes](#when-a-workers-address-changes)
 - [Time limits](#time-limits)
@@ -37,6 +38,8 @@ Share this machine. Runs until Ctrl+C, SIGTERM, a closed terminal or `runthere w
 | `--token-days N` | `30` | A token issued by pairing ends after this many days without use; `0` means no expiry |
 | `--max-days N` | `180` | However much it is used, that token ends this many days after pairing. With `--token-days` above this it keeps its `--token-days` date and is not renewed |
 | `--no-renew` | off | Fixed end date: use does not extend the token |
+
+`serve` also takes the [limits on jobs](#limits-on-jobs).
 
 One `serve` runs per `RUNTHERE_HOME`.
 
@@ -97,6 +100,7 @@ Keep the worker running without a terminal: a systemd user service on Linux (`~/
 | `--stay-awake` | off | Do not sleep while on mains power |
 | `--bind ADDRESS`, `--port N` | what `serve` last used | |
 | `--slots N`, `--docker IMAGE`, `--docker-gpus` | as for `serve` | |
+| [Limits on jobs](#limits-on-jobs) | as for `serve` | Written into the service file; `install` without them goes back to the defaults |
 | `--yes` | off | Do not ask |
 
 `serve` options not listed here keep their defaults. The variables a job would inherit (such as `PATH`) are copied from your shell into the service file, leaving out names that look like secrets. On Linux, logs are in `journalctl --user -u runthere.service`; on macOS, in `server/service.log` under `RUNTHERE_HOME`, which is not rotated.
@@ -110,6 +114,31 @@ Keep the worker running without a terminal: a systemd user service on Linux (`~/
 Forward port `--port` (default 7722) on the server's loopback address back to this machine, using `ssh -R`. On the server, use the IP `127.0.0.1`. Runs until Ctrl+C. SSH options such as keys and jump hosts come from your `~/.ssh/config`.
 
 Two machines that tunnel into the same server need different ports: give the second one, for example, `runthere serve --bind 127.0.0.1 --port 7723` and `runthere tunnel user@server --port 7723`.
+
+## Limits on jobs
+
+The worker's owner sets these on `runthere serve` or `service install`. `serve` prints what is in force, and so do `runthere worker status` and, for the client, `runthere check`.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--max-log-mb N` | `100` | Keep the first N MB of a job's output, and when the job ends its last 64 KB. The job runs on. `0` keeps everything |
+| `--nice N` | `10` | Run jobs at this niceness (0 to 19), so that your own work comes first. `0` leaves priority alone |
+| `--max-timeout SECONDS` | none | No job runs longer, whatever it asked for; it ends as `timeout` |
+| `--max-job-disk-mb N` | none | Stop a job whose own folder, the uploaded files included, takes more than this |
+| `--min-free-mb N` | `1024` | Below this much free space on the disk of `RUNTHERE_HOME`, stop the running jobs, start none and accept no project that would not leave it. `0` turns it off |
+| `--max-memory-mb N` | none | Memory for one job, with all it starts, without swap |
+| `--max-cpus N` | none | CPUs for one job, such as `2` or `0.5` |
+| `--allow-battery` | off | Take new jobs on battery. Without it they are refused, and queued ones wait until mains power is back; running jobs carry on. A computer that does not say what powers it counts as on mains |
+
+A job stopped or refused by a limit says so in its output. Each limit counts per job: with `--slots 2`, two jobs may use twice as much.
+
+**How they are enforced.**
+
+- **Disk** limits are checked every few seconds (less often for very large folders), so a fast writer can overshoot before it is stopped. `--max-job-disk-mb` does not count `$RUNTHERE_CACHE`, stored uploads or anything written elsewhere. The free-space watch acts whatever filled the disk.
+- **Priority** is niceness, and on Linux the niceness of the job's scheduler autogroup too. How much it helps depends on the system's scheduler. A container does not inherit it: with `--docker`, containers get a smaller CPU share (`--cpu-shares`) instead.
+- **Memory and CPUs with `--docker`** are passed to Docker as `--memory` and `--cpus`. runthere does not check that your Docker can apply them; a rootless Docker may ignore them.
+- **Memory and CPUs without Docker** need Linux with systemd and cgroup v2: each job starts in a `systemd-run --user --scope`. `serve` tries it at startup, reads back what was set and **refuses to start** if the limit would not apply. Many distributions do not hand the `cpu` controller to users, so `--max-cpus` is refused there until an administrator adds `Delegate=cpu cpuset memory pids` to `user@.service`. macOS has no way to do this: use `--docker`, or leave the limit out.
+- **Without `--docker` none of this is a barrier** against a hostile job. It runs as you, and can leave its scope, write elsewhere or restart the worker without limits.
 
 ## Client commands
 
@@ -283,7 +312,7 @@ It can be exceeded by a few seconds: a request already under way gets at least 3
 | `error` | `{"type", "message"}` or null |
 | `next` | One command to run, or null |
 
-Error types: `usage`, `unreachable`, `auth` (no token, or it was refused), `certificate`, `busy` (also: the worker's owner has paused it), `not_found`, `conflict`, `too_large`, `transfer` and `internal`.
+Error types: `usage`, `unreachable`, `auth` (no token, or it was refused), `certificate`, `busy` (also: the worker's owner has paused it, or it is on battery), `not_found`, `conflict`, `too_large`, `transfer` and `internal`.
 
 **`next`.** Run it, and what it returns, until it is null; this comes to an end once the job does. It is `wait` while a job is unfinished (or the same `run` if the time ran out during the upload), `logs --tail 200` after a failed job whose output was cut, `jobs JOB_ID` after a conflict, a skipped file or too many changes, and `check` when the worker cannot be reached or refuses the token. A `check` never suggests anything. `next` never cancels or removes a job, and never adds `--new` or `--follow`.
 
@@ -295,7 +324,7 @@ Error types: `usage`, `unreachable`, `auth` (no token, or it was refused), `cert
 | `0` | Success |
 | `2` | Invalid command line |
 | `75` | `--max-wait` elapsed; the job is still running, or the upload or download is not finished |
-| `124` | The job hit its `--timeout` |
+| `124` | The job hit its `--timeout`, or the worker's `--max-timeout` |
 | `125` | runthere failed: network, token, upload or download |
 | `127` | The command could not be started on the worker |
 | `130` | Cancelled or interrupted |
