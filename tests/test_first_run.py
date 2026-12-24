@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from runthere import RunthereError, security
+from runthere import RunthereError, security, system
 from runthere.cli import main, save_host
 from runthere.client import Worker, pair
 from runthere.store import server_dir
@@ -24,6 +24,31 @@ def unused_port() -> int:
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         return probe.getsockname()[1]
+
+
+class AddressTests(unittest.TestCase):
+    IP = ("1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever\n"
+          "2: nat0    inet 10.0.2.15/24 brd 10.0.2.255 scope global dynamic nat0\\  x\n"
+          "3: priv0    inet 10.77.0.2/24 brd 10.77.0.255 scope global priv0\\  x\n"
+          "4: docker0    inet 172.17.0.1/16 scope global docker0\\  x\n"
+          "5: br-a4ad18    inet 172.21.0.1/16 scope global br-a4ad18\\  x\n")
+    IFCONFIG = ("lo0: flags=8049<UP,LOOPBACK> mtu 16384\n\tinet 127.0.0.1 netmask 0xff000000\n"
+                "en0: flags=8863<UP> mtu 1500\n\tinet6 fe80::1%en0 prefixlen 64\n"
+                "\tinet 192.168.1.5 netmask 0xffffff00 broadcast 192.168.1.255\n"
+                "bridge100: flags=8a63<UP> mtu 1500\n\tinet 192.168.64.1 netmask 0xffffff00\n")
+
+    def test_the_addresses_of_every_network_interface(self):
+        self.assertEqual(system.parse_interfaces(self.IP), ["10.0.2.15", "10.77.0.2"])
+        self.assertEqual(system.parse_interfaces(self.IFCONFIG), ["192.168.1.5"])
+
+    def test_without_a_default_route_the_interfaces_still_say(self):
+        def no_route(*args):
+            raise OSError(101, "Network is unreachable")
+
+        with mock.patch.object(socket.socket, "connect", no_route), \
+                mock.patch.object(system.portable, "find_program", return_value=None), \
+                mock.patch.object(system, "_output", return_value=self.IP):
+            self.assertEqual(system.local_addresses(), ["10.0.2.15", "10.77.0.2"])
 
 
 class Command(unittest.TestCase):

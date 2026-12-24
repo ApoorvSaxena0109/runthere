@@ -263,6 +263,32 @@ def tools(env: dict | None = None, timeout: float = TOOLS_SECONDS) -> tuple[dict
                          dict(os.environ if env is None else env), empty, timeout)
 
 
+# Interfaces that lead only to containers and virtual machines on this computer.
+INTERNAL_INTERFACES = ("lo", "docker", "br-", "veth", "virbr", "vmnet", "vboxnet", "cni",
+                       "flannel", "cali", "bridge")
+
+
+def parse_interfaces(text: str) -> list[str]:
+    """The IPv4 addresses in what `ip -4 -o addr show up` or `ifconfig` prints, without
+    those of loopback and of interfaces that stay inside this computer."""
+    found, name = [], ""
+    for line in text.splitlines():
+        one_line = re.match(r"\d+:\s+([^\s:@]+)\S*\s+inet (\d+(?:\.\d+){3})", line)  # ip
+        header = re.match(r"([^\s:]+):\s", line)  # ifconfig: the lines below belong to it
+        below = re.match(r"\s+inet (?:addr:)?(\d+(?:\.\d+){3})", line)
+        if one_line:
+            name, address = one_line.groups()
+        elif below:
+            address = below[1]
+        else:
+            if header:
+                name = header[1]
+            continue
+        if not name.startswith(INTERNAL_INTERFACES) and not address.startswith("127."):
+            found.append(address)
+    return found
+
+
 def local_addresses() -> list[str]:
     """Addresses another machine might use to reach this one."""
     found = []
@@ -284,4 +310,8 @@ def local_addresses() -> list[str]:
                 found += result.stdout.split()
         except (subprocess.SubprocessError, OSError):
             pass
-    return list(dict.fromkeys(found)) or ["127.0.0.1"]
+    # The probe above sees one network, the one with the way out, and none without such a way.
+    found += parse_interfaces(_output("ip", "-4", "-o", "addr", "show", "up")
+                              or _output("ifconfig"))
+    usable = [address for address in found if not address.startswith("169.254.")] or found
+    return list(dict.fromkeys(usable)) or ["127.0.0.1"]

@@ -44,6 +44,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 - `check` no longer calls a worker free while it refuses every job for lack of disk space, the refusal says how much is free and needed, and the limits `check` prints now include the disk kept free, niceness and whether jobs are taken on battery.
 - `serve` started while the worker is paused says so.
 - With lingering on, as after `service install --boot`, `worker stop`, `worker status` and `service install` say that a stopped worker comes back at the next boot, not at the next login.
+- `serve`, `new-token` and `service install` list the addresses of all network interfaces, not only that of the one with the way to the internet, so a second network, or one with no default route, is no longer missed.
 ## [0.1.0] - 2026-12-24
 
 First release.

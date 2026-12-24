@@ -495,9 +495,10 @@ def cmd_code(args) -> int:
 def cmd_new_token(args) -> int:
     directory = server_dir()
     listen = read_json(directory / "listen.json", {"bind": "0.0.0.0", "port": DEFAULT_PORT})
-    ip = args.ip
+    ip, others = args.ip, []
     if not ip:
-        ip = system.local_addresses()[0] if listen["bind"] == "0.0.0.0" else listen["bind"]
+        ip, *others = (system.local_addresses() if listen["bind"] == "0.0.0.0"
+                       else [listen["bind"]])
     port = args.port or listen["port"]
     fingerprint = security.ensure_certificate(directory)[2]
     label = args.name or "created on this machine"
@@ -507,6 +508,9 @@ def cmd_new_token(args) -> int:
     say(f"Token {token_id} for {ip}:{port}; it {access.terms(expires, None, None)}. "
         "It is shown only once.\n")
     print(security.encode_token(ip, port, fingerprint, secret), flush=True)
+    if others:
+        say(f"\nThis machine also has {', '.join(others)}. If the other machine cannot reach {ip}, "
+            "make a token with --ip.")
     say("\nOn the machine that will use it:  runthere login    (then paste the token)")
     say("Keep `runthere serve` running here.")
     return 0
