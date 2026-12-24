@@ -108,6 +108,7 @@ Run these on the client, inside your project folder.
 | Run a command and fetch a file or folder | `runthere run -o dist/ -- make release` |
 | Fetch everything the job added or changed | `runthere run --changed -- make` |
 | Use shell syntax such as `&&` or pipes | `runthere run -- sh -c 'make && make test'` |
+| Build again from where the last run stopped | `runthere run --workspace --tail 30 -- make` |
 | Start a long job and leave | `runthere run --detach -- python3 train.py` |
 | Come back for it (it prints the job ID) | `runthere wait <job-id> -o checkpoints/` |
 | Compare this machine with the worker | `runthere check` |

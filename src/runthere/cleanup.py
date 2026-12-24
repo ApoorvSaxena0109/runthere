@@ -86,6 +86,9 @@ def survey(control: owner.Control, serving: bool, keep_cache: bool = False) -> S
     records = control.job_records()
     deadline = time.monotonic() + owner.DISK_SECONDS
     in_use: set = set()
+    wanted = {(str(record.get("store") or record.get("token_id")), record.get("workspace"))
+              for record in records.values()
+              if record["state"] not in FINISHED and record.get("workspace")}
     for folder in _entries(directory / "jobs"):
         job_id = folder.name
         if not owner.JOB_ID.fullmatch(job_id) or folder.is_symlink() or not folder.is_dir():
@@ -99,7 +102,10 @@ def survey(control: owner.Control, serving: bool, keep_cache: bool = False) -> S
             keep = False
         if not keep:
             holds = record and record.get("holds") and not record.get("taken_by")
-            if not (keep_cache and holds):
+            next_one = holds and serving and (  # a waiting job is about to take it over
+                str(record.get("store") or record.get("token_id")), record.get("workspace")
+            ) in wanted
+            if not (next_one or (keep_cache and holds)):
                 found.jobs[job_id] = _measure(found, folder, deadline)
             continue
         found.kept.append(job_id)

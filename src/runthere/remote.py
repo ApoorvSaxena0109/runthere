@@ -23,7 +23,7 @@ import subprocess
 import sys
 import tempfile
 
-from . import DEFAULT_PORT, RunthereError, __version__, cli, download, portable
+from . import DEFAULT_PORT, RunthereError, __version__, access, cli, download, portable
 
 SOURCE = "git+https://github.com/ApoorvSaxena0109/runthere"
 ARCHIVE = "https://github.com/ApoorvSaxena0109/runthere/archive/refs/heads/main.tar.gz"
@@ -172,7 +172,9 @@ def _summary(there: dict, args) -> list:
         if there.get("os") == "Linux" and not args.boot and there.get("linger") != "yes":
             lines.append("    Without --boot it stops when your last login there ends.")
     if server or not args.no_service:
-        lines += ["  - open a pairing code, which this computer uses at once", "",
+        lines += ["  - open a pairing code, which this computer uses at once; the access ends "
+                  f"after {access.DEFAULT_TOKEN_DAYS:g} days without use, at the latest "
+                  f"{access.DEFAULT_MAX_DAYS:g} days from now", "",
                   "On this computer:", "  - pair with it and save it as a worker"]
     lines += ["", "Jobs sent from here will run there as "
               f"{download.printable(there.get('user', 'you'))}, with that account's full rights "

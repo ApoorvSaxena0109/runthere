@@ -133,6 +133,20 @@ class ServingTests(test_owner.Live):
         self.until(lambda: self.state(running) == "cancelled")
         self.finished(busy)  # and it takes work again
 
+    def test_clean_leaves_the_workspace_a_waiting_job_will_use(self):
+        client = self.worker()
+        _, reply = self.submit(client, ["sh", "-c", "touch made"], workspace="a" * 32)
+        first = reply["job"]["id"]
+        self.until(lambda: self.state(first) == "succeeded")
+        busy = self.start(client)  # takes the only slot
+        _, reply = self.submit(client, ["ls", "made"], workspace="a" * 32)
+        second = reply["job"]["id"]
+        code, _, err = invoke("clean", "--yes")
+        self.assertEqual(code, 0, err)
+        self.control.request_cancel(busy)
+        self.until(lambda: self.state(second) in ("succeeded", "failed"))
+        self.assertEqual(self.state(second), "succeeded")
+
     def test_clean_frees_the_upload_quota(self):
         client = self.worker()
         data = b"y" * 5000
