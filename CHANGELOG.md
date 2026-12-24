@@ -4,6 +4,10 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-25
+
+**Upgrade both machines.** With 0.1.0, downloading results after the other machine lost power could replace a good file with an empty one, and a line added to `.runthereignore` with PowerShell's `>>` was ignored, so the file it named was uploaded. Upgrade with `pipx upgrade runthere`, `uv tool upgrade runthere` or `brew upgrade runthere`, then restart `runthere serve`.
+
 ### Changed
 
 - When more than one worker is saved, the line that shows the job ID also names the worker.
@@ -100,4 +104,5 @@ First release.
 - The worker needs Linux or macOS. Windows can only be the client.
 - Memory and CPU limits without Docker need Linux with systemd and delegated cgroup controllers. macOS has neither.
 
+[0.1.1]: https://github.com/ApoorvSaxena0109/runthere/releases/tag/v0.1.1
 [0.1.0]: https://github.com/ApoorvSaxena0109/runthere/releases/tag/v0.1.0

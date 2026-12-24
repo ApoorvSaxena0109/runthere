@@ -1,16 +1,16 @@
 % title: On the machine that will do the work
 $ runthere serve
-runthere 0.1.0 is sharing this machine (desktop)
+runthere 0.1.1 is sharing this machine (desktop)
   address      192.168.1.42   port 7722
   isolation    none: jobs run as you
-  fingerprint  870d38a162f99be9...
+  fingerprint  a8771bb5ca0eb053...
   sleep        not held now; held while jobs run on mains power (sleep and idle)
   limits       output 100 MB a job, nice 10, jobs stop under 1024 MB of free disk, no new jobs on battery
 
-    Pairing code:  DZXB-KM4C
+    Pairing code:  SWM5-8W3S
 
     Works once, for 10 minutes. Get another with `runthere code`.
-    Whoever pairs with it gets access that ends after 30 days without use, at the latest 2027-06-22 08:09.
+    Whoever pairs with it gets access that ends after 30 days without use, at the latest 2027-06-23 06:26.
 
   On the other machine (install runthere there first):  runthere pair --ip 192.168.1.42
   If it cannot connect at all, allow TCP port 7722 through this machine's firewall.
