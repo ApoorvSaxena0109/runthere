@@ -1026,7 +1026,8 @@ def fetch_results(args, worker: Worker, job_id: str, into: Path, outputs: list[s
         if exc.progress or late:  # waiting again will have more of its time for this
             say(f"runthere: --max-wait ran out while downloading; {len(out.downloaded)} file(s) "
                 "written so far. Get the rest with: "
-                + report.wait_command(job_id, out.host, outputs, out.into, args.changed))
+                + report.wait_command(job_id, out.host, outputs, out.into, args.changed,
+                                      max_wait=args.max_wait))
             out.unfinished = True
             return EXIT_STILL_RUNNING
         message = "nothing could be downloaded within --max-wait; raise it"
@@ -1195,7 +1196,8 @@ def cmd_run(args) -> int:
     # Left out only if `wait`, run here, would find this folder by itself.
     found = saved and record["root"] == str(directory)
     into = None if found and directory == Path.cwd().resolve() else str(directory)
-    again = report.wait_command(job_id, out.host, outputs, into, args.changed)
+    again = report.wait_command(job_id, out.host, outputs, into, args.changed,
+                                max_wait=args.max_wait)
     if args.detach:
         if not args.json:
             print(job_id)
@@ -1286,7 +1288,7 @@ def cmd_wait(args) -> int:
     if state not in FINISHED:
         again = str(Path(args.into).resolve()) if args.into else None
         return still_running(out, args.job_id, state, report.wait_command(
-            args.job_id, out.host, outputs, again, args.changed))
+            args.job_id, out.host, outputs, again, args.changed, max_wait=args.max_wait))
     say(f"runthere: job {args.job_id} {outcome(state, job['exit_code'])}")
     code = exit_status(state, job["exit_code"])
     if not wanted:

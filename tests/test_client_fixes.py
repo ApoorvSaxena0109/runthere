@@ -2,18 +2,21 @@
 
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from test_cli import environment, free_port
 from test_next import JsonCase
 from test_review_fixes import second_server
 
-from runthere import owner, security
+from runthere import owner, results, security
 from runthere.client import Worker
 
 HINT = "This token is from RUNTHERE_TOKEN: unset it to use a saved worker, or set a new one."
@@ -140,6 +143,39 @@ class AddressOverrideHintTests(JsonCase):
         self.assertEqual(named["next"], "runthere check --json --host box")
         other = self.cli("run", "-d", "--host", "gpu", "--", "true", env=env)
         self.assertIn("--host gpu", other.stderr.split("Follow it with: ")[1])
+
+
+@unittest.skipIf(os.name == "nt", "the worker needs Linux or macOS")
+class ResumeCommandTests(JsonCase):
+    def test_resume_commands_keep_max_wait(self):
+        ran = self.cli("run", "--max-wait", "2", "--", "sleep", "30")
+        self.assertEqual(ran.returncode, 75, ran.stderr)
+        job = re.search(r"job ([0-9a-f]{12}) is still running", ran.stderr)[1]
+        again = f"runthere wait {job} --max-wait 2\n"
+        self.assertIn(f"pick the job up with: {again}", ran.stderr)
+        self.assertIn(f"Check again with: {again}", ran.stderr)
+        waited = self.cli("wait", job, "--max-wait", "0.5")
+        self.assertIn(f"Check again with: runthere wait {job} --max-wait 0.5\n", waited.stderr)
+        self.ok("cancel", job)
+
+    def test_the_rest_of_a_download_keeps_max_wait(self):
+        _, job = self.run_job("echo 1 > a; echo 2 > b")
+        release, real = threading.Event(), results.send
+
+        def send(directory, path, offset, write, copy_of):
+            if path == "b":
+                release.wait(30)
+            real(directory, path, offset, write, copy_of)
+
+        with mock.patch.object(results, "send", send):
+            try:
+                waited = self.cli("wait", job, "--max-wait", "3", "-o", "a", "-o", "b",
+                                  "--into", "got")
+            finally:
+                release.set()
+        self.assertEqual(waited.returncode, 75, waited.stderr)
+        self.assertIn(f"Get the rest with: runthere wait {job} --max-wait 3 -o a -o b",
+                      waited.stderr)
 
 
 if __name__ == "__main__":
