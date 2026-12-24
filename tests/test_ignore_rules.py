@@ -95,6 +95,17 @@ class EncodingTests(Project):
                            b"data/\r\nsecret.txt\r\n" + f"{name}\r\n".encode("utf-16-le"))
                 self.assertEqual(self.sent(), sorted(set(names) - {name} | {"main.py"}))
 
+    def test_a_character_is_not_taken_for_a_pattern_with_a_wildcard(self):
+        for name in ("config.json", "\u4e2a.txt", "run.log", "secret.txt", "PLAN", "main.py"):
+            self.write(name)
+        # The character is the bytes of `*N`, which would leave out all that ends in n.
+        self.write(manifest.IGNORE_FILE,
+                   b"data/\r\n" + "\u4e2a.txt\r\n".encode("utf-16-le"))
+        self.assertEqual(self.sent(), ["PLAN", "config.json", "main.py", "run.log", "secret.txt"])
+        # A pattern with a wildcard on a last line that has no line break still counts.
+        self.write(manifest.IGNORE_FILE, b"*.log" + "secret.txt\r\n".encode("utf-16-le"))
+        self.assertEqual(self.sent(), ["PLAN", "config.json", "main.py", "\u4e2a.txt"])
+
     def test_a_cut_off_utf_16_file_is_still_read(self):
         for name in ("customers.csv", "main.py"):
             self.write(name)

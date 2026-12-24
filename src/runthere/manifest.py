@@ -82,7 +82,9 @@ def _mixed_lines(data: bytes) -> list[str]:
         wide = data[at:] if stop < 0 else data[at:stop]
         lines += wide.decode("utf-16-le", errors="replace").splitlines()
         glued = chunk.find(b"\0") - 1  # added after a line that had no line break
-        if not wide_file and glued > 0 and chunk[:glued].isascii():
+        # Two bytes with a wildcard are more likely one character than such a pattern.
+        char = glued == 2 and any(byte in b"*?[" for byte in chunk[:2])
+        if not wide_file and glued > 0 and not char and chunk[:glued].isascii():
             # Both readings stand: it may also be one name that does not begin in Latin.
             lines.append(chunk[:glued].decode("ascii"))
             at += glued
