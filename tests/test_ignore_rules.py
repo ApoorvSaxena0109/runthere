@@ -43,3 +43,23 @@ class EncodingTests(Project):
         self.assertEqual(self.sent(), ["main.py"])
 
 
+class FolderPatternTests(Project):
+    def test_a_final_slash_leaves_out_folders_only(self):
+        for name in ("data/big.bin", "src/data", "scripts/data", "out/cache/x", "lib/cache"):
+            self.write(name)
+        self.write(manifest.IGNORE_FILE, b"data/\ncache/\n")
+        self.assertEqual(self.sent(), ["lib/cache", "scripts/data", "src/data"])
+
+    def test_it_also_holds_for_patterns_from_the_top_and_in_any_folder(self):
+        for name in ("data", "a/logs", "b/logs/1", "build/1", "a/build"):
+            self.write(name)
+        self.write(manifest.IGNORE_FILE, b"/data/\n**/logs/\n/build/\n")
+        self.assertEqual(self.sent(), ["a/build", "a/logs", "data"])
+
+    def test_without_the_slash_files_and_folders_are_left_out(self):
+        for name in ("data/big.bin", "src/data", "main.py"):
+            self.write(name)
+        self.write(manifest.IGNORE_FILE, b"data\n")
+        self.assertEqual(self.sent(), ["main.py"])
+
+

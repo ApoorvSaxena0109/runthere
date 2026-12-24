@@ -42,6 +42,7 @@ def permissions(mode: int) -> int:
 
 
 def load_ignores(root: Path) -> list[str]:
+    """The patterns in force. One with a final slash is for folders only."""
     patterns = list(DEFAULT_IGNORES)
     ignore_file = root / IGNORE_FILE
     if ignore_file.is_file():
@@ -54,7 +55,7 @@ def load_ignores(root: Path) -> list[str]:
         for line in text.splitlines():
             line = line.strip()
             if line and not line.startswith("#"):
-                patterns.append(line.rstrip("/"))
+                patterns.append(line)
     return patterns
 
 
@@ -342,6 +343,8 @@ def scan(root: Path, cache: StatCache | None = None, until: float | None = None,
     final slash. Raises OutOfTime at `until` (monotonic)."""
     root = root.resolve()
     patterns = load_ignores(root)
+    of_files = [pattern for pattern in patterns if not pattern.endswith("/")]
+    patterns = [pattern.rstrip("/") for pattern in patterns]
     top = portable.extended(str(root))  # or deep files are silently missed on Windows
     files: list = []
     folders: list[str] = []
@@ -368,7 +371,7 @@ def scan(root: Path, cache: StatCache | None = None, until: float | None = None,
         directories[:] = kept
         for name in sorted(names):
             relative = prefix + name
-            if ignored(relative, patterns):
+            if ignored(relative, of_files):
                 if left_out is not None:
                     left_out.append(relative)
                 continue
