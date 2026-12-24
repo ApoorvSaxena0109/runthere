@@ -3,6 +3,8 @@
 import contextlib
 import io
 import os
+import shlex
+import sys
 import time
 import unittest
 from unittest import mock
@@ -54,10 +56,12 @@ class WorkspaceTests(Case):
         self.put("same", "s")
         self.put("edited", "e")
         os.utime(self.project / "same", (1_000_000, 1_000_000))
-        self.run_("touch -d '2001-01-01' built")
+        self.run_("touch -t 200101010000 built")  # macOS's touch and stat are not GNU's
         self.put("edited", "f")
         os.utime(self.project / "edited", (900_000, 900_000))  # a client clock that is behind
-        _, said = self.run_("find . -newer built -type f | sort; stat -c %Y same")
+        mtime = 'import os; print(int(os.stat("same").st_mtime))'
+        _, said = self.run_("find . -newer built -type f | sort; "
+                            f"{shlex.quote(sys.executable)} -c {shlex.quote(mtime)}")
         self.assertEqual(said.split(), ["./edited", "1000000"])
 
     def test_links_left_by_a_job_are_not_written_through(self):
