@@ -24,8 +24,8 @@ import tempfile
 
 from . import DEFAULT_PORT, RunthereError, __version__, access, cli, download, portable
 
-SOURCE = "git+https://github.com/ApoorvSaxena0109/runthere"
-ARCHIVE = "https://github.com/ApoorvSaxena0109/runthere/archive/refs/heads/main.tar.gz"
+# The latest release on PyPI. Not pinned to this version: `uv tool upgrade` keeps to a pin.
+SOURCE = "runthere"
 CODE_SECONDS = 120
 
 # The shell ssh starts for a command reads no profile, so on a Mac it lacks Homebrew's folders.
@@ -40,9 +40,6 @@ PROBE = _PATH + r"""
 echo "os=$(uname -s)"
 echo "user=$(id -un)"
 for p in uv pipx; do command -v "$p" >/dev/null 2>&1 && echo "has=$p"; done
-# A Mac without the developer tools has a git that only offers to install them.
-if command -v git >/dev/null 2>&1 &&
-   { [ "$(uname -s)" != Darwin ] || xcode-select -p >/dev/null 2>&1; }; then echo has=git; fi
 if r=$(command -v runthere); then
   echo "runthere=$r"
   echo "version=$("$r" --version 2>/dev/null)"
@@ -147,7 +144,7 @@ def _service_command(there: dict, args) -> list:
 
 
 def _install_command(there: dict, args) -> list:
-    source = args.source or (SOURCE if "git" in there["has"] else ARCHIVE)
+    source = args.source or SOURCE
     if "uv" in there["has"]:
         return ["uv", "tool", "install", source]
     if "pipx" in there["has"]:

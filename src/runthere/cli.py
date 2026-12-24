@@ -1707,7 +1707,7 @@ def build_parser() -> Parser:
                      help="do not install a background service there")
     sub.add_argument("--source", metavar="SPEC",
                      help="what uv or pipx installs there if runthere is missing "
-                          "(default: its repository on GitHub)")
+                          "(default: the latest release on PyPI)")
     sub = command("login", cmd_login, "save a token obtained elsewhere")
     sub.add_argument("token", nargs="?", help="visible to other users of this machine as an "
                                              "argument, so leave it out to be asked")

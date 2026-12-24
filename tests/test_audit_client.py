@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+import types
 import unittest
 from unittest import mock
 
@@ -14,7 +15,7 @@ from test_next import JsonCase
 from test_results_cli import ResultCommandCase
 from workercase import WorkerCase
 
-from runthere import RunthereError, cli, portable
+from runthere import RunthereError, cli, portable, remote
 
 
 @unittest.skipIf(os.name == "nt", "the worker needs Linux or macOS")
@@ -144,6 +145,22 @@ class NoAccountTests(WorkerCase):
         for error in (KeyError, OSError, ImportError):
             with mock.patch("getpass.getuser", side_effect=error):
                 self.assertTrue(portable.user_name())
+
+
+class SetupSourceTests(unittest.TestCase):
+    """What `setup` installs on the other machine."""
+
+    def command(self, has: set, source=None) -> list:
+        args = types.SimpleNamespace(source=source, target="user@host")
+        return remote._install_command({"has": has}, args)
+
+    def test_the_release_on_pypi_without_a_pinned_version(self):
+        for has in ({"uv"}, {"uv", "git"}):
+            self.assertEqual(self.command(has), ["uv", "tool", "install", "runthere"])
+        for has in ({"pipx"}, {"pipx", "git"}):
+            self.assertEqual(self.command(has), ["pipx", "install", "runthere"])
+        main = "git+https://github.com/ApoorvSaxena0109/runthere"
+        self.assertEqual(self.command({"uv"}, main), ["uv", "tool", "install", main])
 
 
 if __name__ == "__main__":
