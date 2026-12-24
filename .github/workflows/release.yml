@@ -106,10 +106,17 @@ jobs:
           fi
           repo="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
           version=${GITHUB_REF_NAME#v}
-          # 0.2.0rc1 or 0.2.0.dev1 must not become the "latest" release.
+          # Install by name: an install from the wheel's address is never upgraded.
+          # 0.2.0rc1 or 0.2.0.dev1 must not become the "latest" release, and an
+          # install by name skips it, so its notes give the wheel.
           flags=()
-          if [[ $version =~ (a|b|rc|dev)[0-9] ]]; then flags+=(--prerelease); fi
-          wheel="$repo/releases/download/$GITHUB_REF_NAME/runthere-$version-py3-none-any.whl"
+          package=runthere
+          brew=$'\n\nor with Homebrew:\n\n    brew install ApoorvSaxena0109/tap/runthere'
+          if [[ $version =~ (a|b|rc|dev)[0-9] ]]; then
+            flags+=(--prerelease)
+            package="$repo/releases/download/$GITHUB_REF_NAME/runthere-$version-py3-none-any.whl"
+            brew=
+          fi
           cat > notes.md <<EOF
           $CHANGES
 
@@ -117,11 +124,11 @@ jobs:
 
           On both machines, with pipx:
 
-              pipx install $wheel
+              pipx install $package
 
           or with uv:
 
-              uv tool install $wheel
+              uv tool install $package$brew
 
           See the [changelog]($repo/blob/$GITHUB_REF_NAME/CHANGELOG.md). SHA256SUMS has the checksums of the files.
           EOF
