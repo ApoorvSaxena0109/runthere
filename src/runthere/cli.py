@@ -1799,7 +1799,7 @@ def build_parser() -> Parser:
     sub.add_argument("job_id", help=JOB_ID)
     sub.add_argument("paths", nargs="*", metavar="path", help="file or folder to download")
     sub.add_argument("--changed", action="store_true",
-                     help="download everything the job added or modified")
+                     help="download everything the job added or modified, if it succeeded")
     sub.add_argument("--into", metavar="DIR",
                      help="where to download to (default: the project the job came from)")
     json_option(sub)

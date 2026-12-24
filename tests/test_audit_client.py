@@ -163,5 +163,12 @@ class SetupSourceTests(unittest.TestCase):
         self.assertEqual(self.command({"uv"}, main), ["uv", "tool", "install", main])
 
 
+class HelpTests(unittest.TestCase):
+    def test_pull_changed_says_it_needs_a_job_that_succeeded(self):
+        commands = cli.build_parser().commands
+        said = " ".join(commands["pull"].format_help().split())
+        self.assertIn("added or modified, if it succeeded", said)
+
+
 if __name__ == "__main__":
     unittest.main()
