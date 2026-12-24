@@ -2,6 +2,7 @@
 
 import os
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import test_owner
@@ -101,7 +102,8 @@ class OfflineTests(unittest.TestCase):
         self.assertIsNotNone(owner.Control(self.directory).paused())
         self.assertIn("reset", [e["event"] for e in owner.Control(self.directory).read_log(9)[0]])
         first = (self.directory / "cert.pem").read_bytes()
-        invoke("reset", "--yes")
+        with mock.patch.object(owner, "service_file", return_value=Path("runthere.service")):
+            self.assertIn("background service again", invoke("reset", "--yes")[2])
         self.assertNotEqual((self.directory / "cert.pem").read_bytes(), first)
 
     def test_clean_does_not_start_beside_a_worker(self):

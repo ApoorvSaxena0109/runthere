@@ -287,7 +287,9 @@ def cmd_reset(args) -> int:
         lock.close()
     control.log("reset", reason=f"revoked {_many(len(tokens), 'token')}")
     owner._say(f"Reset. New certificate fingerprint: {fingerprint[:16]}...")
-    owner._say("Start the worker with `runthere serve`, then pair each computer again.")
+    again = ("Start the background service again (`runthere service status` shows how)"
+             if owner.service_file() else "Start the worker with `runthere serve`")
+    owner._say(f"{again}, then pair each computer again.")
     if failed:
         owner._say(f"Could not delete all of: {', '.join(failed[:10])}. Files a container made "
                    "as another user need that user to remove them.")
