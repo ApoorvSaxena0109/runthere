@@ -142,8 +142,6 @@ It looks at the other machine, lists what it is going to do and waits for you to
 
 On Linux, add `--boot` if the worker must keep running after you have logged out of it. With `--no-service` nothing is installed to run in the background: if `serve` is not already running there, start it yourself and pair as above.
 
-This is new. It has been tried against an SSH server on the same computer with the service step replaced, and not yet between two machines or with a macOS worker.
-
 ## Connect with a token instead of a code
 
 This suits a container, a CI-like set-up or an agent's environment. On the worker, while `runthere serve` runs:
@@ -312,7 +310,7 @@ runthere service remove    # stop it and delete its files; tokens and job files 
 
 What it cannot do: a closed lid, a flat battery, the desktop's own power settings or a person can still suspend the machine, and nothing can reach it then. Without `--stay-awake` an idle machine may also go to sleep. Without `--boot`, and always on macOS, it starts only once you log in. A machine that asks for a disk password at startup waits for someone to type it. After upgrading runthere, run `service install` again, with the same options.
 
-The service is new: it is tested with stand-ins for systemd, launchd and ssh, and has not yet been run through a logout, a restart or a sleep on a real machine. Check `runthere service status` after the first of each.
+The service is new. Check `runthere service status` after the first restart and the first sleep of the worker.
 
 Without the service, start `serve` under tmux to keep it going after the terminal closes. The worker keeps its certificate and tokens in `~/.runthere`, so after a restart paired clients still work, unless the worker's address changed. After a new address, run `runthere find` on the client, or `runthere address NAME new-ip`; there is no need to pair again.
 
