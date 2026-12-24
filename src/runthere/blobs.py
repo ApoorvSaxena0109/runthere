@@ -346,15 +346,21 @@ class BlobStore:
         """
         record: list = []
         bad: list = []
+        base = os.fspath(work)  # plain strings: a project may have very many files
+        made: set = set()  # folders of `work` known to exist, so each is made once
         with self.lock(token_id):
+            store = self.root / token_id
             for path in dirs:
-                (work / path).mkdir(parents=True, exist_ok=True)
+                os.makedirs(os.path.join(base, path), exist_ok=True)
             for path, size, mode, mtime_ns, digest in files:
                 if digest in bad:
                     continue
-                target = work / path
-                target.parent.mkdir(parents=True, exist_ok=True)
-                if not self._copy(token_id, digest, size, target):
+                target = os.path.join(base, path)
+                parent = os.path.dirname(target)
+                if parent not in made:
+                    os.makedirs(parent, exist_ok=True)
+                    made.add(parent)
+                if not self._copy(token_id, store, digest, size, target):
                     bad.append(digest)
                     continue
                 os.chmod(target, manifest.permissions(mode))
@@ -362,15 +368,14 @@ class BlobStore:
                 record.append([path, size, digest, os.stat(target).st_mtime_ns])
         return record, bad
 
-    def _copy(self, token_id: str, digest: str, size: int, target: Path) -> bool:
+    def _copy(self, token_id: str, store: Path, digest: str, size: int, target: str) -> bool:
         if digest == manifest.EMPTY:
-            target.open("xb").close()
+            open(target, "xb").close()
             return True
-        blob = self.path(token_id, digest)
         try:
-            source, _ = manifest.open_beneath(self.root / token_id, f"{digest[:2]}/{digest}")
+            source, _ = manifest.open_beneath(store, f"{digest[:2]}/{digest}")
         except (OSError, RunthereError):
-            self._delete(token_id, blob)
+            self._delete(token_id, self.path(token_id, digest))
             return False
         hasher, copied = hashlib.sha256(), 0
         with os.fdopen(source, "rb") as reader, open(target, "xb") as writer:
@@ -380,8 +385,8 @@ class BlobStore:
                 copied += len(chunk)
         if copied == size and hasher.hexdigest() == digest:
             return True
-        target.unlink()
-        self._delete(token_id, blob)
+        os.unlink(target)
+        self._delete(token_id, self.path(token_id, digest))
         return False
 
     def collect(self, keep_days: float, exists) -> None:
