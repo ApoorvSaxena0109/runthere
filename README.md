@@ -186,6 +186,7 @@ The skill goes where Claude Code, Codex, Cursor and Gemini CLI look for skills; 
 | [Command reference](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/reference.md) | Every command, option, exit code and environment variable |
 | [AI agents](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/agents.md) | Setting up an agent and limiting what it can do |
 | [Security model](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/security.md) | Protections, limits and what is stored where |
+| [Examples](https://github.com/ApoorvSaxena0109/runthere/tree/main/examples) | Scripts to run: tests from a laptop, a long job, agent code in a container without network |
 
 If SSH and rsync already serve you well, keep using them: [when to use which](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#runthere-or-plain-ssh).
 

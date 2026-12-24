@@ -32,6 +32,7 @@ First release.
 - `runthere tunnel` for a client that cannot reach the worker directly, over SSH.
 - Optional Docker isolation with `serve --docker`, with `--docker-gpus` to give containers the GPUs and `--docker-network none` to give them no network.
 - A native Windows client. The worker can run on the same PC under WSL2.
+- Three examples in `examples/` that run on one computer: tests on another machine, a long job, and a script in a container without network.
 
 ### Security
 
