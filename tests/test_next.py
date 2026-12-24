@@ -301,7 +301,7 @@ class EnvelopeTests(JsonCase):
         self.assertEqual(kind("check", "--json", "--host", "nobody"), ("usage", 125, None))
         self.assertEqual(kind("run", "--json", "--", "true",
                               env={"RUNTHERE_HOME": str(self.root / "unpaired")}),
-                         ("auth", 125, "runthere check --json"))
+                         ("auth", 125, None))
 
         wrong = security.encode_token("127.0.0.1", self.server.server_address[1], "00" * 32, "s")
         self.assertEqual(kind("jobs", "--json", env={"RUNTHERE_TOKEN": wrong}),
