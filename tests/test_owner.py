@@ -107,8 +107,12 @@ class Live(WorkerCase):
     def start(self, client, command=SLEEP, state="running") -> str:
         status, reply = self.submit(client, command)
         self.assertEqual(status, 201, reply)
-        self.until(lambda: self.state(reply["job"]["id"]) == state)
-        return reply["job"]["id"]
+        job_id = reply["job"]["id"]
+        # The owner's commands read the record on disk, which is written just after the
+        # state in memory changes: wait for both.
+        self.until(lambda: self.state(job_id) == state
+                   and self.control.job_records().get(job_id, {}).get("state") == state)
+        return job_id
 
     def state(self, job_id: str) -> str:
         return self.server.jobs.jobs[job_id]["state"]
