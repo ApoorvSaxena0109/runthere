@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import RunthereError, Unreachable, access, system, upload
+from .download import printable
 from .report import size_text
 
 LINK_BYTES = 4 << 20  # posted to measure the speed of the link
@@ -111,6 +112,9 @@ def overview(workers: list, directory: Path) -> dict:
                 found[key] = status[key]
             found["paused"] = status.get("paused") is True
             found["refusing_on_battery"] = status.get("refusing_on_battery") is True
+            image = status.get("docker_image")  # None: jobs run as the worker's user
+            found["docker_image"] = image if isinstance(image, str) else None
+            found["docker_network"] = status.get("docker_network")
             found["token"] = access.token_report(status, time.time())
         except RunthereError as exc:
             found.update(reachable=not isinstance(exc, Unreachable), error=str(exc))
@@ -124,6 +128,12 @@ def overview(workers: list, directory: Path) -> dict:
 
 
 # --- for a person ----------------------------------------------------------
+
+def _image(facts: dict) -> str:
+    """The image jobs run in, and whether their containers have a network."""
+    offline = ", without network" if facts.get("docker_network") == "none" else ""
+    return printable(str(facts["docker_image"])) + offline
+
 
 def _cpu(facts: dict) -> str:
     load = "" if facts["load"] is None else f", load {facts['load']}"  # Windows has none
@@ -190,7 +200,7 @@ def render(data: dict) -> list[str]:
     if bounded:
         lines.append(f"  Its owner's limits: {bounded}")
     if there.get("docker_image"):
-        lines.append(f"  Jobs there run in {there['docker_image']}; the tools listed are those "
+        lines.append(f"  Jobs there run in {_image(there)}; the tools listed are those "
                      "inside it.")
     if there.get("tools_note"):
         lines.append(f"  tools there: {there['tools_note']}")
@@ -227,6 +237,8 @@ def render_overview(data: dict) -> list[str]:
             except (KeyError, TypeError, ValueError):
                 text = f"error: {NONSENSE}"
         lines.append(f"{mark} {worker['name']:<{width}}{text}")
+        if not worker["error"] and worker.get("docker_image"):
+            lines.append(f"    Jobs run in the Docker image {_image(worker)}")
         token = worker.get("token")
         if token and token["warning"]:
             lines.append(f"    Warning: {token['warning']}")

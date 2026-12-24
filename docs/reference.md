@@ -199,12 +199,12 @@ Compare this machine with a worker, to decide where to run something. `runthere 
 With one saved worker, with `RUNTHERE_TOKEN` set, or with `--host NAME`, it reports:
 
 - **Both machines:** operating system, CPU count and load, memory, free disk, GPUs, power source and battery, and the versions of `python3`, `node`, `gcc`, `g++`, `clang`, `make`, `cmake`, `cargo`, `go`, `java`, `docker` and `nvcc`, whether `python3` can make a virtual environment, and the `torch`, `tensorflow`, `jax` and `numpy` installed for that `python3` (read from their metadata, not imported; packages installed with `pip --user` are not seen).
-- **The worker:** whether its owner has paused it, running and queued jobs, slots and, with `serve --docker`, the image. The tools listed are then those inside the image. `check` never fetches an image.
+- **The worker:** whether its owner has paused it, running and queued jobs, slots and, with `serve --docker`, the image and whether its containers have no network. The tools listed are then those inside the image. `check` never fetches an image.
 - **Your access:** when your token ends and how far use renews it, with a warning when that is close.
 - **The link:** latency, and the speed of sending 4 MB.
 - **The project in the current directory:** files, size, and how much of it the worker does not hold yet. Nothing is uploaded and no job is made. Skipped in a home or root directory.
 
-With no `--host` and two or more saved workers, it asks all of them and prints one line for each, then one for this machine. A worker that does not answer is shown as unreachable; the command fails only if none can be asked. runthere never chooses a machine for you: pick one and pass `--host NAME`.
+With no `--host` and two or more saved workers, it asks all of them and prints one line for each, then one for this machine. Under a worker that runs jobs in Docker, a second line names the image. A worker that does not answer is shown as unreachable; the command fails only if none can be asked. runthere never chooses a machine for you: pick one and pass `--host NAME`.
 
 The worker finds its tool versions with its own copy of a short shell script, in the environment jobs get, and gives up after 20 seconds, keeping what it found.
 

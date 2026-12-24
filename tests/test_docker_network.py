@@ -15,7 +15,7 @@ from test_security import DockerCase
 from test_service import ServiceCase
 from workercase import WorkerCase
 
-from runthere import RunthereError, cli
+from runthere import RunthereError, check, cli
 
 
 class ContainerTests(DockerCase):
@@ -53,9 +53,32 @@ class ContainerTests(DockerCase):
 class StatusTests(WorkerCase):
     server_options = {"docker_image": "img", "docker_network": "none"}
 
+    def setUp(self):
+        super().setUp()
+        self.server.jobs.docker = None  # no real docker is asked about the image
+
     def test_the_client_is_told(self):
         status = self.worker().status()
         self.assertEqual((status["docker_image"], status["docker_network"]), ("img", "none"))
+
+    def test_check_shows_the_image(self):
+        worker = self.worker()
+        report = "\n".join(check.render(check.detail(worker, "box", self.project)))
+        self.assertIn("Jobs there run in img, without network;", report)
+        data = check.overview([("box", True, lambda: worker)], self.project)
+        self.assertEqual((data["workers"][0]["docker_image"], data["workers"][0]["docker_network"]),
+                         ("img", "none"))
+        self.assertIn("    Jobs run in the Docker image img, without network",
+                      check.render_overview(data))
+
+    def test_check_tells_a_plain_worker_apart(self):
+        self.server.jobs.docker_image = self.server.jobs.docker_network = None
+        worker = self.worker()
+        data = check.overview([("box", True, lambda: worker)], self.project)
+        self.assertIsNone(data["workers"][0]["docker_image"])
+        self.assertNotIn("Docker", "\n".join(check.render_overview(data)))
+        data["workers"][0]["docker_image"] = "a\x1b[2J"  # what a hostile worker might send
+        self.assertIn("    Jobs run in the Docker image a?[2J", check.render_overview(data))
 
 
 class CommandLineTests(unittest.TestCase):
