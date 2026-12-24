@@ -134,7 +134,12 @@ class DiskTests(JobCase):
     def test_a_running_job_is_stopped_when_the_disk_fills(self):
         worker = self.worker()
         job = worker.submit(self.project, ["sleep", "30"]).job
-        self.wait(worker, job["id"], {"running"})
+        # "running" is shown before the command is started, and a full disk would then
+        # keep it from starting. Wait for its process.
+        deadline = time.monotonic() + 20
+        while not self.server.jobs.jobs[job["id"]].get("pid"):
+            self.assertLess(time.monotonic(), deadline, "the job never started")
+            time.sleep(0.02)
         with mock.patch.object(limits, "free_bytes", return_value=1000):
             job = self.wait(worker, job["id"])
         self.assertEqual(job["state"], "failed")

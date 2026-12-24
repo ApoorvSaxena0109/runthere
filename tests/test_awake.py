@@ -106,12 +106,13 @@ class KeeperCase(unittest.TestCase):
 
     def holding(self):
         """What the newest running stand-in holds."""
-        for marker in sorted(self.root.glob("holding.*"), key=lambda p: -p.stat().st_mtime_ns):
+        held = []
+        for marker in self.root.glob("holding.*"):
             try:
-                return marker.read_text() or None
-            except FileNotFoundError:
+                held.append((marker.stat().st_mtime_ns, marker.read_text()))
+            except FileNotFoundError:  # its stand-in has just let go
                 pass
-        return None
+        return max(held, key=lambda pair: pair[0])[1] or None if held else None
 
 
 class LinuxKeeperTests(KeeperCase):
