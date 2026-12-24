@@ -17,6 +17,7 @@ First release.
 - **Comparing machines.** `runthere check` (alias `status`) compares this machine with the worker: hardware, tools, link speed and upload size. With several saved workers it lists them all.
 - **Access that lasts while you use it.** A token from pairing now ends after 30 days without use, and at the latest 180 days after pairing; the worker shows these terms with the code. `serve` and `code` accept `--max-days` and `--no-renew`. `check` shows your dates, `run` and `check` warn near the end, and `tokens` shows when and from where each token was last used.
 - **Messages that say what to do.** A failed job is reported with its exit code; an unknown worker, job or token ID names the command that lists them; an incomplete download says how to see what the job changed.
+- **Help and agent instructions.** `--help` describes every argument. The agent skill says that exit code 125 after a successful job means only the download is incomplete, and lists more commands that belong to the owner. The README has a prompt to paste to an agent.
 - **No token on screen.** `runthere pair` saves the token and does not print it; `runthere token` prints it on request.
 - **Pairing again keeps your cache.** A computer that pairs again gets the cache and uploaded files of its earlier token, known by a secret it holds and never by its label. Revoking the token ends that.
 - **The owner stays in charge.** On the worker, `runthere worker status`, `pause`, `resume`, `cancel`, `stop` and `log` show and control what runs there.

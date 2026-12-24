@@ -5,7 +5,7 @@ description: Run heavy commands (builds, test suites, training, data processing,
 
 # Running work on another machine
 
-`runthere` sends the current project folder to another machine, runs a command there and brings results back. The user may own one or several other machines and has connected them. Pairing and tokens are theirs: never run `pair`, `login`, `token`, `new-token` or `code`, and never `use`, which changes the default for every session.
+`runthere` sends the current project folder to another machine, runs a command there and brings results back. The user may own one or several other machines and has connected them. Pairing and tokens are theirs: never run `pair`, `login`, `token`, `new-token`, `code`, `revoke` or `forget`, and never `use`, which changes the default for every session.
 
 ## 1. See what there is
 
@@ -33,6 +33,8 @@ The reply is one JSON object. **While `next` is not null, run it, as given.** Th
 ## 3. Results
 
 - `-o PATH` (repeatable) downloads a file or folder when the job ends. `--changed` downloads everything the job added or modified, if it succeeded. Otherwise files stay on that machine.
+- If `state` is `succeeded` but `exit_code` is 125, the job did its work and only the download is incomplete (`error` says why). Do not run it again: fetch what is missing with `runthere pull JOB_ID PATH --json`.
+- A job sent with `--detach` is picked up with `runthere wait JOB_ID --json`; give it the same `-o`.
 - A local file that differs from what the job started with is not overwritten; `error.type` is `conflict`. To compare, fetch the job's version into a new folder: `runthere pull JOB_ID PATH --into DIR --json`.
 - `runthere jobs JOB_ID --json` lists what a job changed, `runthere logs JOB_ID --tail 200 --json` shows more of its output and `runthere cancel JOB_ID --json` stops it.
 
@@ -63,7 +65,7 @@ Windows PowerShell 5.1 (not PowerShell 7 or Git Bash) loses the double quotes in
 - If it is busy, say so. `--no-queue` fails at once instead of queueing.
 - The owner may limit jobs (time, memory, CPUs, output); `check` lists what applies. A job stopped by a limit says so in its output: do not retry it unchanged. If the worker is on battery, tell the user.
 - If it says its owner has paused it, tell the user and do not keep retrying. Pausing, resuming and stopping the worker (`runthere worker resume`) are for its owner: do not run them unless the user asks.
-- Never run `runthere setup user@host`, `worker clean` or `worker reset`: setting up and deleting are for the owner.
+- Never run `runthere serve`, `tunnel`, `setup user@host`, `worker clean` or `worker reset`: sharing a machine, setting it up and deleting are for the owner.
 - Never run `runthere service install` or `service remove`. Keeping a worker running in the background is the owner's decision, made on that machine. If the worker cannot be reached, say so and suggest it to them.
 - Do not send secrets with `--env` unless the user asks; then write `--env KEY`, which copies the variable from your shell, never `KEY=VALUE`.
 - After an interruption, `runthere jobs --json` shows what is still running. The same command on unchanged files attaches to its unfinished job.

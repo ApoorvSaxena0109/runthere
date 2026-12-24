@@ -49,7 +49,12 @@ runthere agent install
 
 This writes the skill to `~/.agents/skills/runthere`, the folder for Codex, Cursor and Gemini CLI, and links it as `~/.claude/skills/runthere` for Claude Code. `--project` does the same inside the current project, and `--dir` writes one copy to another skills folder. For an agent that reads none of these, add the output of `runthere agent show` to its instruction file.
 
-**5. Check.** Ask the agent to run `runthere check`. Then ask it for something real, such as "run the tests on my other machine".
+**5. Check.** Paste this to the agent:
+
+```text
+Run `runthere check`. Then run this project's tests on my other machine with runthere and tell me the result.
+If this computer is not paired yet, stop and tell me. I will pair it myself.
+```
 
 With several workers, pair each with `--name`. `check` then lists them all, and the agent picks one with `--host NAME`.
 

@@ -1025,7 +1025,7 @@ def add_parser(subparsers) -> argparse.ArgumentParser:
         .add_argument("--now", action="store_true", help="also cancel the running jobs")
     action("resume", cmd_resume, "accept and start jobs again")
     sub = action("cancel", cmd_cancel, "stop a job, whoever sent it")
-    sub.add_argument("job_id", nargs="?")
+    sub.add_argument("job_id", nargs="?", help="as `runthere worker status` shows it")
     sub.add_argument("--all", action="store_true", help="every running and queued job")
     action("stop", cmd_stop, "shut the worker down")
     action("log", cmd_log, "what happened here") \

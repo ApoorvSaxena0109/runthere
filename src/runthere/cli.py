@@ -1376,6 +1376,9 @@ def json_option(sub) -> None:
                      help="print one JSON object on stdout, with the next command to run")
 
 
+JOB_ID = "the ID `run` printed (`runthere jobs` lists them)"
+
+
 def build_parser() -> Parser:
     parser = Parser(
         prog="runthere",
@@ -1414,7 +1417,8 @@ def build_parser() -> Parser:
 
     sub = command("serve", cmd_serve, "[worker] share this machine's compute")
     sub.add_argument("--bind", default="0.0.0.0", help="address to listen on (127.0.0.1 for tunnel only)")
-    sub.add_argument("--port", type=port_number, default=DEFAULT_PORT)
+    sub.add_argument("--port", type=port_number, default=DEFAULT_PORT,
+                     help=f"TCP port to listen on (default {DEFAULT_PORT})")
     sub.add_argument("--slots", type=number(int, 1, 1000, "a number of jobs, 1 or more"), default=1,
                      help="jobs to run at once (default 1)")
     sub.add_argument("--docker", metavar="IMAGE", help="run every job inside this container image")
@@ -1442,8 +1446,9 @@ def build_parser() -> Parser:
                      help="fixed lifetime; 0 means no expiry (default 30)")
     command("tokens", cmd_tokens, "[worker] list issued tokens")
     sub = command("revoke", cmd_revoke, "[worker] revoke a token")
-    sub.add_argument("token_id", nargs="?")
-    sub.add_argument("--all", action="store_true")
+    sub.add_argument("token_id", nargs="?", help="as `runthere tokens` shows it")
+    sub.add_argument("--all", action="store_true",
+                     help="every token, and close an open pairing code")
     owner.add_parser(commands)
     background = "[worker] keep the worker running in the background (opt-in)"
     sub = commands.add_parser("service", help=background, description=background)
@@ -1451,7 +1456,8 @@ def build_parser() -> Parser:
     service.add_arguments(sub)
     sub = command("tunnel", cmd_tunnel, "[worker] let an SSH server reach this machine")
     sub.add_argument("target", help="user@server, as you would give it to ssh")
-    sub.add_argument("--port", type=port_number, default=DEFAULT_PORT)
+    sub.add_argument("--port", type=port_number, default=DEFAULT_PORT,
+                     help=f"port `runthere serve` listens on here (default {DEFAULT_PORT})")
 
     sub = command("pair", cmd_pair, "connect to a worker with its IP and pairing code")
     sub.add_argument("--ip", help="address that `runthere serve` showed (asked for if left out)")
@@ -1476,11 +1482,13 @@ def build_parser() -> Parser:
     sub = command("login", cmd_login, "save a token obtained elsewhere")
     sub.add_argument("token", nargs="?", help="visible to other users of this machine as an "
                                              "argument, so leave it out to be asked")
-    sub.add_argument("--name")
+    sub.add_argument("--name", help="what to call this worker (default: its hostname)")
     remote("token", cmd_token, "print a saved token")
     json_option(command("hosts", cmd_hosts, "list saved workers"))
-    command("use", cmd_use, "choose the default worker").add_argument("name")
-    command("forget", cmd_forget, "delete a saved worker").add_argument("name")
+    command("use", cmd_use, "choose the default worker").add_argument(
+        "name", help="saved worker (see `runthere hosts`)")
+    command("forget", cmd_forget, "delete a saved worker").add_argument(
+        "name", help="saved worker (see `runthere hosts`)")
     sub = command("address", cmd_address, "show or set where a saved worker is")
     sub.add_argument("name", help="saved worker (see `runthere hosts`)")
     sub.add_argument("addresses", nargs="*", metavar="address",
@@ -1537,10 +1545,10 @@ def build_parser() -> Parser:
     sub.add_argument("command", nargs=argparse.REMAINDER, help="-- command and arguments")
 
     sub = remote("jobs", cmd_jobs, "list your jobs, or show one and what it changed")
-    sub.add_argument("job_id", nargs="?")
+    sub.add_argument("job_id", nargs="?", help="one job (default: list them)")
     json_option(sub)
     sub = remote("wait", cmd_wait, "wait for a detached job and fetch its results")
-    sub.add_argument("job_id")
+    sub.add_argument("job_id", help=JOB_ID)
     sub.add_argument("--max-wait", type=seconds, metavar="SECONDS",
                      help="return after this long in all with exit 75")
     sub.add_argument("--tail", type=line_count, help="lines of output to show (default 40; "
@@ -1553,12 +1561,13 @@ def build_parser() -> Parser:
     sub.add_argument("--into", metavar="DIR",
                      help="where to download to (default: the project the job came from)")
     sub = remote("logs", cmd_logs, "print a job's output")
-    sub.add_argument("job_id")
-    sub.add_argument("-f", "--follow", action="store_true")
+    sub.add_argument("job_id", help=JOB_ID)
+    sub.add_argument("-f", "--follow", action="store_true",
+                     help="keep printing until the job ends")
     sub.add_argument("--tail", type=line_count, metavar="N", help="only the last N lines")
     json_option(sub)
     sub = remote("pull", cmd_pull, "download results from a finished job")
-    sub.add_argument("job_id")
+    sub.add_argument("job_id", help=JOB_ID)
     sub.add_argument("paths", nargs="*", metavar="path", help="file or folder to download")
     sub.add_argument("--changed", action="store_true",
                      help="download everything the job added or modified")
@@ -1568,7 +1577,7 @@ def build_parser() -> Parser:
     for name, handler, help_text in (("cancel", cmd_cancel, "stop a job"),
                                      ("rm", cmd_rm, "delete a finished job from the worker")):
         sub = remote(name, handler, help_text)
-        sub.add_argument("job_id")
+        sub.add_argument("job_id", help=JOB_ID)
         json_option(sub)
     parser.commands = commands.choices
     return parser
