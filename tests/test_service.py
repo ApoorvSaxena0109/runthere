@@ -23,6 +23,7 @@ from pathlib import Path
 from unittest import mock
 
 from runthere import RunthereError, service
+from runthere import limits as bounds
 
 # One program that stands in for all of them, told apart by the name it is run as.
 FAKE = r'''
@@ -570,6 +571,11 @@ class LinuxTests(ServiceCase):
         self.assertFalse(self.unit("runthere-tunnel.service").exists())
         self.assertEqual(self.state()["enabled"], ["runthere.service"])
 
+    def test_a_limit_that_cannot_be_enforced_is_refused_before_asking(self):
+        with mock.patch.object(bounds, "find_systemd_run", return_value=None):
+            self.assert_refused("needs systemd", limits=bounds.Limits(memory_mb=500))
+        self.assertEqual(self.asked, [])
+
     def test_boot_turns_lingering_on_and_remove_turns_it_off(self):
         self.install(boot=True)
         self.assertIn(["loginctl", "enable-linger", "4242"], self.calls())
@@ -787,6 +793,11 @@ class LinuxTests(ServiceCase):
 
 class MacTests(ServiceCase):
     platform = "darwin"
+
+    def test_a_limit_that_cannot_be_enforced_is_refused_before_asking(self):
+        for wanted in (bounds.Limits(memory_mb=500), bounds.Limits(cpus=1.5)):
+            self.assert_refused("no way to hold", limits=wanted)
+        self.assertEqual(self.asked, [])
 
     def plist(self, label="runthere.worker") -> Path:
         return self.home / "Library" / "LaunchAgents" / f"{label}.plist"

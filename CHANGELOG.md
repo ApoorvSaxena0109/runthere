@@ -46,6 +46,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 - With lingering on, as after `service install --boot`, `worker stop`, `worker status` and `service install` say that a stopped worker comes back at the next boot, not at the next login.
 - `serve`, `new-token` and `service install` list the addresses of all network interfaces, not only that of the one with the way to the internet, so a second network, or one with no default route, is no longer missed.
 - With `serve --docker`, a program that the image does not have is reported as not found, and `serve` warns at the start about an image that is not there yet, a Docker that does not answer, or `--docker-gpus` with no `nvidia-smi`.
+- `service install` refuses a memory or CPU limit that cannot be enforced before it asks anything, instead of installing a worker that does not stay running and undoing it.
 ## [0.1.0] - 2026-12-24
 
 First release.

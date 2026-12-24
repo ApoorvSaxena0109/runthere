@@ -657,6 +657,11 @@ def make_plan(host: Host, options: Options) -> Plan:
         if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
             env[key] = _check_text(host.environ[key], f"the variable {key}")
     env["RUNTHERE_HOME"] = str(home)
+    # What `serve` would refuse, refused here: not after the yes, by a worker that will not start.
+    problem = bounds.cannot_enforce(options.limits, options.docker, dict(host.environ),
+                                    host.platform)
+    if problem:
+        raise RunthereError(problem)
 
     if options.docker is not None:
         if (not options.docker or options.docker.startswith("-") or not options.docker.isprintable()
