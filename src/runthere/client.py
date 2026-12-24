@@ -6,6 +6,7 @@ import gzip
 import hmac
 import http.client
 import json
+import re
 import secrets
 import ssl
 import time
@@ -52,9 +53,14 @@ class PinnedConnection(http.client.HTTPSConnection):
             )
 
 
+def _reason(exc: Exception) -> str:
+    """What went wrong on the way, without the system's error number."""
+    return re.sub(r"^\[(Errno|WinError) -?\d+\] ", "", download.printable(str(exc)))
+
+
 def _unreachable(host: str, port: int, exc: Exception) -> Unreachable:
     return Unreachable(
-        f"cannot reach {host}:{port} ({download.printable(str(exc))}). Check that `runthere serve` is running there, "
+        f"cannot reach {host}:{port} ({_reason(exc)}). Check that `runthere serve` is running there, "
         f"that its firewall allows TCP port {port} and that the two machines can see each other "
         "(same network, VPN or `runthere tunnel`)."
     )
@@ -143,7 +149,8 @@ class Worker:
         if address:
             host, separator, port = address.rpartition(":")
             if not separator or not port.isdigit():
-                raise RunthereError("the address override must look like host:port")
+                raise RunthereError("RUNTHERE_ADDRESS must look like host:port, such as "
+                                    "192.168.1.42:7722")
             self.addresses = [(host, int(port))]
         self.host, self.port = self.addresses[0]
         self.on_move, self.hint = on_move, "" if address else hint
@@ -202,7 +209,7 @@ class Worker:
             raise failures[0]
         if len(order) == 1 or (self.contacted and self.out_of_time()):
             raise self._lost(failures[0]) from failures[0]
-        tried = "; ".join(f"{host}:{port}: {download.printable(str(exc))}"
+        tried = "; ".join(f"{host}:{port}: {_reason(exc)}"
                           for (host, port), exc in zip(order, failures))
         raise Unreachable(
             f"cannot reach the worker at any of its saved addresses ({tried}). Check that "

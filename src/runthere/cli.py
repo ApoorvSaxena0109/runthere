@@ -323,7 +323,8 @@ def cmd_serve(args) -> int:
     control.clear_running()
 
     if args.docker and not find_docker():
-        raise RunthereError("--docker was given but the docker command is not installed")
+        raise RunthereError("--docker was given but the docker command is not installed; "
+                            "install Docker or leave --docker out")
     if args.docker_gpus and not args.docker:
         raise RunthereError("--docker-gpus only makes sense together with --docker")
 
@@ -434,13 +435,13 @@ def cmd_tokens(args) -> int:
 def cmd_revoke(args) -> int:
     auth = WorkerAuth(server_dir())
     if bool(args.token_id) == args.all:
-        raise RunthereError("give one token ID, or --all")
+        raise RunthereError("give one token ID, or --all (`runthere tokens` lists them)")
     if args.all:
         auth.close_pairing()  # first, or a waiting code could issue a token just afterwards
     targets = list(auth.list_tokens()) if args.all else [args.token_id]
     for token_id in targets:
         if not auth.revoke(token_id):
-            raise RunthereError(f"no token with ID {token_id}")
+            raise RunthereError(f"no token with ID {token_id} (see `runthere tokens`)")
         owner.Control(server_dir()).log("revoke", token=token_id)
         say(f"Revoked {token_id}.")
     return 0
@@ -475,7 +476,7 @@ def split_address(text: str, port: int) -> tuple[str, int]:
     if not found:
         return text, port
     if not 0 < int(found[2]) < 65536:
-        raise RunthereError(f"there is no port {found[2]}", "usage")
+        raise RunthereError(f"there is no port {found[2]}; a port is 1 to 65535", "usage")
     return found[1], int(found[2])
 
 
@@ -499,7 +500,8 @@ def cmd_pair(args) -> int:
     ip = args.ip or ask("IP address of the machine to use: ")
     code = args.code or ask("Pairing code shown on that machine: ")
     if not ip or not code:
-        raise RunthereError("both the IP address and the code are needed")
+        raise RunthereError("both the IP address and the code are needed; `runthere serve` on "
+                            "the other machine shows them")
     ip, port = split_address(ip, args.port)
     label = f"{getpass.getuser()}@{socket.gethostname()}"
     name, _, result = pair_and_save(ip, port, code, label, secret, args.name)
@@ -586,7 +588,7 @@ def cmd_hosts(args) -> int:
 def cmd_use(args) -> int:
     with changing_hosts() as config:
         if args.name not in config["hosts"]:
-            raise RunthereError(f"no saved worker called {args.name!r}", "usage")
+            raise RunthereError(f"no saved worker called {args.name!r} (see `runthere hosts`)", "usage")
         config["default"] = args.name
     say(f"Default worker is now '{args.name}'.")
     return 0
@@ -595,7 +597,7 @@ def cmd_use(args) -> int:
 def cmd_forget(args) -> int:
     with changing_hosts() as config:
         if config["hosts"].pop(args.name, None) is None:
-            raise RunthereError(f"no saved worker called {args.name!r}", "usage")
+            raise RunthereError(f"no saved worker called {args.name!r} (see `runthere hosts`)", "usage")
         if config["default"] == args.name:
             config["default"] = next(iter(config["hosts"]), None)
     label = f"{getpass.getuser()}@{socket.gethostname()}"
@@ -749,7 +751,7 @@ def follow(worker: Worker, job_id: str, again: str) -> tuple[str | None, int | N
         if state in FINISHED:
             # The worker reads the state before the log, so a short chunk is the last one.
             if len(data) < LOG_CHUNK:
-                say(f"runthere: job {job_id} {state}")
+                say(f"runthere: job {job_id} {outcome(state, code)}")
                 return state, exit_status(state, code)
         if worker.out_of_time():
             return state, None
@@ -799,6 +801,11 @@ def add_tail(args, worker: Worker, job_id: str, state: str | None,
 def set_job(args, job: dict) -> None:
     args.out.job = report.job_facts(job)
     args.out.state = args.out.job["state"]
+
+
+def outcome(state: str, code: int | None) -> str:
+    """How a job ended, as a person reads it: a failure with its exit code."""
+    return f"{state} (exit {code})" if state == "failed" and type(code) is int else state
 
 
 def still_running(job_id: str, state: str | None, again: str) -> int:
@@ -883,6 +890,8 @@ def tell(report_: download.Report, job_id: str, host: str | None, outputs: list[
         say_list("deleted by the job and kept here:", report_.deleted)
     if report_.unmatched:
         say_list("could not download, nothing in the job matches:", report_.unmatched)
+        jobs = ["runthere", "jobs", job_id, *(["--host", host] if host else [])]
+        say(f"  See what the job changed: {portable.join_command(jobs)}")
 
 
 def fetch_results(args, worker: Worker, job_id: str, into: Path, outputs: list[str],
@@ -941,7 +950,8 @@ def parse_env(items: list[str]) -> dict:
             raise RunthereError(f"--env {key!r}: that is not a variable name", "usage")
         if not separator:
             if key not in os.environ:
-                raise RunthereError(f"--env {key}: that variable is not set here", "usage")
+                raise RunthereError(f"--env {key}: that variable is not set here; set it in this "
+                                     "shell first", "usage")
             value = os.environ[key]
         elif SECRET_NAME.search(key):
             warn_visible(f"If {key} is secret, set it in your shell and use `--env {key}`.")
@@ -980,7 +990,7 @@ def cmd_run(args) -> int:
     out.state = "not_submitted"
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
     if not command or not command[0]:
-        raise RunthereError("nothing to run. Example: runthere run -- python train.py", "usage")
+        raise RunthereError("nothing to run. Example: runthere run -- python3 train.py", "usage")
     resolve_token(args.host)  # not paired is the first thing to say, wherever this is run
     directory = Path(args.dir).resolve()
     if not directory.is_dir():
@@ -1049,7 +1059,7 @@ def cmd_run(args) -> int:
             state = job["state"]
             exit_code = exit_status(state, job["exit_code"]) if state in FINISHED else None
             if exit_code is not None:
-                say(f"runthere: job {job_id} {state}")
+                say(f"runthere: job {job_id} {outcome(state, job['exit_code'])}")
         else:
             state, exit_code = follow(worker, job_id, again)
     except KeyboardInterrupt:
@@ -1129,7 +1139,7 @@ def cmd_wait(args) -> int:
         again = str(Path(args.into).resolve()) if args.into else None
         return still_running(args.job_id, state, report.wait_command(
             args.job_id, out.host, outputs, again, args.changed))
-    say(f"runthere: job {args.job_id} {state}")
+    say(f"runthere: job {args.job_id} {outcome(state, job['exit_code'])}")
     code = exit_status(state, job["exit_code"])
     if not wanted:
         mention_changes(worker, args.job_id, out.host)
@@ -1371,7 +1381,8 @@ def build_parser() -> Parser:
         prog="runthere",
         description="Run heavy commands on another machine you own.",
         epilog=START_HERE,
-        formatter_class=argparse.RawDescriptionHelpFormatter,
+        formatter_class=lambda prog: argparse.RawDescriptionHelpFormatter(
+            prog, max_help_position=22),  # or `check (status)` takes a line of its own
     )
     parser.add_argument("--version", action="version", version=f"runthere {__version__}")
     commands = parser.add_subparsers(dest="action", required=True, metavar="command")

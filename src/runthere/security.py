@@ -72,8 +72,8 @@ def encode_token(host: str, port: int, fingerprint: str, secret: str) -> str:
 def decode_token(token: str) -> dict:
     token = token.strip()
     if not token.startswith(TOKEN_PREFIX):
-        raise RunthereError(f"not a runthere token (it should start with {TOKEN_PREFIX})",
-                            "auth")
+        raise RunthereError(f"not a runthere token (it should start with {TOKEN_PREFIX}); "
+                            "`runthere new-token` on the worker makes one", "auth")
     body = token[len(TOKEN_PREFIX):]
     try:
         data = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))

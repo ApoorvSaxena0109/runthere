@@ -131,6 +131,23 @@ class StartingOutTests(Command):
         with self.assertRaisesRegex(RunthereError, f"firewall allows TCP port {port}"):
             worker.status()
 
+    def test_errors_say_where_to_look_next(self):
+        for argv, hint in ((("use", "nope"), "see `runthere hosts`"),
+                           (("forget", "nope"), "see `runthere hosts`"),
+                           (("revoke", "nope"), "see `runthere tokens`"),
+                           (("login", "nope"), "`runthere new-token` on the worker makes one"),
+                           (("wait", "nope"), "see `runthere jobs`"),
+                           (("run", "--"), "runthere run -- python3 train.py")):
+            code, _, err = self.run_command(*argv)
+            self.assertNotEqual(code, 0, argv)
+            self.assertIn(hint, err, argv)
+
+    def test_an_unreachable_worker_is_named_without_an_error_number(self):
+        with self.assertRaises(RunthereError) as refused:
+            pair("127.0.0.1", 1, "AAAA-AAAA", "guess")
+        self.assertIn("cannot reach 127.0.0.1:1", str(refused.exception))
+        self.assertNotRegex(str(refused.exception), r"Errno|WinError")
+
 
 class ServeTextTests(unittest.TestCase):
     def hints(self, bind, addresses, port=7722):

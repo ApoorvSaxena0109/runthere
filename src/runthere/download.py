@@ -86,7 +86,8 @@ def printable(text: str) -> str:
 
 def check_job_id(job_id) -> str:
     if not (isinstance(job_id, str) and JOB_ID.fullmatch(job_id)):
-        raise RunthereError(f"not a job ID: {printable(str(job_id))!r}", "usage")
+        raise RunthereError(f"not a job ID: {printable(str(job_id))!r} (see `runthere jobs`)",
+                            "usage")
     return job_id
 
 

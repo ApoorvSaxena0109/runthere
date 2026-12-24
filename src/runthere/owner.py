@@ -314,7 +314,8 @@ class Control:
 
     def request_cancel(self, job_id: str) -> None:
         if not isinstance(job_id, str) or not JOB_ID.fullmatch(job_id):
-            raise RunthereError(f"{clean(job_id, 40)!r} is not a job ID")
+            raise RunthereError(f"{clean(job_id, 40)!r} is not a job ID "
+                                "(`runthere worker status` lists running jobs)")
         self._write(self.cancel_path / job_id, {"requested": time.time()})
 
     def cancel_requests(self) -> list[str]:
@@ -882,7 +883,8 @@ def cmd_cancel(args) -> int:
     if bool(args.job_id) == args.all:
         raise RunthereError("give one job ID, or --all")
     if args.job_id and not JOB_ID.fullmatch(args.job_id):
-        raise RunthereError(f"{clean(args.job_id, 40)!r} is not a job ID")
+        raise RunthereError(f"{clean(args.job_id, 40)!r} is not a job ID "
+                             "(`runthere worker status` lists running jobs)")
     control = _control()
     notes: list = []
     records = control.job_records(notes)
@@ -893,7 +895,8 @@ def cmd_cancel(args) -> int:
         if record is None:
             damaged = (control.directory / "jobs" / args.job_id).is_dir()
             if not damaged:
-                raise RunthereError(f"there is no job {args.job_id} on this machine")
+                raise RunthereError(f"there is no job {args.job_id} on this machine "
+                                     "(`runthere worker status` lists running jobs)")
             if not control.is_serving():
                 raise RunthereError(f"the record of job {args.job_id} cannot be read, "
                                     "and nothing is serving")

@@ -136,9 +136,11 @@ class ExitCodeTests(ResultCommandCase):
         self.assertEqual(self.cli("jobs", job, "extra").returncode, 2)
 
     def test_a_failed_job_keeps_its_own_code(self):
-        result, _ = self.run_job("exit 3", "-o", "no-such-file")
+        result, job = self.run_job("exit 3", "-o", "no-such-file")
         self.assertEqual(result.returncode, 3, result.stderr)
+        self.assertIn(f"job {job} failed (exit 3)", result.stderr)
         self.assertIn("no-such-file", result.stderr)
+        self.assertIn(f"See what the job changed: runthere jobs {job}", result.stderr)
 
     def test_version_control_cannot_be_named(self):
         result = self.cli("run", "-o", ".git/config", "--", "true")
