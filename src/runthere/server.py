@@ -5,6 +5,7 @@ from __future__ import annotations
 import collections
 import contextlib
 import errno
+import http.client
 import json
 import math
 import os
@@ -13,9 +14,11 @@ import shutil
 import socket
 import socketserver
 import ssl
+import sys
 import tempfile
 import threading
 import time
+import traceback
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -35,6 +38,10 @@ MAX_FETCH = 1000  # files in one /fetch
 MAX_ECHO = 8 << 20  # for measuring the speed of the link
 MAX_CONNECTIONS = 64
 UNAUTHENTICATED_SECONDS = 30
+MAX_HEADER_BYTES = 16 << 10  # of one request in all; ours are a few hundred bytes
+# A connection is cut this long after its token stopped being valid: meanwhile the
+# request under way can still end with a reply that says why.
+REVOKED_GRACE_SECONDS = 5
 MAX_MANIFEST_BODY = 16 << 20
 MAX_MANIFEST = 48 << 20  # once inflated
 MAX_UNFINISHED = 20  # jobs of one token
@@ -64,6 +71,9 @@ class WorkerServer(ThreadingHTTPServer):
         self.manifests = threading.BoundedSemaphore(2)  # each can take much memory to parse
         self.uploading: collections.Counter = collections.Counter()
         self.uploading_lock = threading.Lock()
+        self.live: dict = {}  # connection -> [its token ID, since when that is not valid]
+        self.live_lock = threading.Lock()
+        self.next_check = 0.0
         self.auth = WorkerAuth(directory)
         self.control = owner.Control(directory)
         cert_path, key_path, self.fingerprint = security.ensure_certificate(directory)
@@ -91,10 +101,41 @@ class WorkerServer(ThreadingHTTPServer):
         owner.apply_flags(self.control, self)  # what the owner asked for from a terminal
         if self.keeper:  # never waits, never raises
             self.keeper.update(self._has_work())
+        if time.monotonic() >= self.next_check:
+            self.next_check = time.monotonic() + 1
+            self._cut_ended()
         if time.monotonic() >= self.next_purge:
             self.next_purge = time.monotonic() + 3600
             # Deleting can take long, and this is the thread that accepts connections.
             threading.Thread(target=self._collect, daemon=True).start()
+
+    def _cut_ended(self) -> None:
+        """Close the connections of tokens that were revoked, or ran out, meanwhile:
+        one that is slow enough would otherwise stay open for as long as it likes."""
+        with self.live_lock, contextlib.suppress(Exception):  # never stop serving
+            if not self.live:
+                return
+            now, tokens = time.time(), self.auth.list_tokens()
+            for connection, seen in self.live.items():
+                entry = tokens.get(seen[0])
+                if entry and access.is_live(entry, now):
+                    seen[1] = None
+                    continue
+                seen[1] = seen[1] or time.monotonic()
+                if time.monotonic() - seen[1] >= REVOKED_GRACE_SECONDS:
+                    _cut(connection)
+
+    def handle_error(self, request, client_address) -> None:
+        """One line for a request that failed unexpectedly, not a traceback that
+        anyone who reaches the port could repeat at will."""
+        exc = sys.exc_info()[1]
+        where = traceback.extract_tb(exc.__traceback__)[-1:] if exc else []
+        place = f" ({Path(where[0].filename).name}:{where[0].lineno})" if where else ""
+        text = f"{type(exc).__name__}: {exc}"[:200]
+        text = "".join(ch if ch.isprintable() else "?" for ch in text)
+        with contextlib.suppress(OSError):
+            print(f"[{time.strftime('%H:%M:%S')}] {client_address[0]}  request failed: "
+                  f"{text}{place}", flush=True)
 
     def _has_work(self) -> bool:
         """An upload or a job is under way. Waiting jobs of a paused worker are not."""
@@ -149,13 +190,15 @@ class WorkerServer(ThreadingHTTPServer):
         secured = None
         try:
             secured = self.context.wrap_socket(request, server_side=True)
-            secured.deadline = deadline
+            secured.deadline, secured.guard = deadline, guard
             self.RequestHandlerClass(secured, client_address, self)
             _linger(secured, self.max_body)
         except (ssl.SSLError, OSError):
             pass
         finally:
             deadline.cancel()
+            with self.live_lock:
+                self.live.pop(guard, None)
             guard.close()
             if secured:
                 secured.close()
@@ -226,6 +269,21 @@ def _cut(connection: socket.socket) -> None:
         pass
 
 
+class _HeaderBudget:
+    """Where a request's headers are read from, no further than MAX_HEADER_BYTES."""
+
+    def __init__(self, source):
+        self.source, self.left = source, MAX_HEADER_BYTES
+
+    def readline(self, limit: int = -1) -> bytes:
+        most = self.left + 1 if limit < 0 else min(limit, self.left + 1)
+        line = self.source.readline(most)
+        self.left -= len(line)
+        if self.left < 0:  # answered with 431 before the token is even looked at
+            raise http.client.HTTPException(f"headers over {MAX_HEADER_BYTES} bytes")
+        return line
+
+
 class Handler(BaseHTTPRequestHandler):
     server: WorkerServer
     server_version = "runthere"
@@ -236,6 +294,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def _event(self, message: str) -> None:
         print(f"[{time.strftime('%H:%M:%S')}] {self.client_address[0]}  {message}", flush=True)
+
+    def parse_request(self) -> bool:
+        source, self.rfile = self.rfile, _HeaderBudget(self.rfile)
+        try:
+            return super().parse_request()
+        finally:
+            self.rfile = source
 
     def do_GET(self) -> None:
         self._dispatch("GET")
@@ -248,7 +313,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def _dispatch(self, method: str) -> None:
         try:
-            self._route(method, urlsplit(self.path))
+            try:
+                url = urlsplit(self.path)
+            except ValueError:  # such as "http://["
+                raise ApiError(400, "malformed request") from None
+            self._route(method, url)
         except ApiError as exc:
             self._json({"error": str(exc)}, exc.status)
         except RunthereError as exc:
@@ -280,7 +349,8 @@ class Handler(BaseHTTPRequestHandler):
         if (method, url.path) == ("GET", "/v1/tools"):
             return self._json(jobs.tools())
         if (method, url.path) == ("POST", "/v1/echo"):
-            return self._echo()
+            with self.server.upload_slot(token_id):
+                return self._echo()
         if (method, url.path) == ("GET", "/v1/jobs"):
             listed = jobs.list(token_id, self.server.auth.earlier(token_id))
             return self._json({"jobs": [_public(job) for job in listed]})
@@ -332,6 +402,8 @@ class Handler(BaseHTTPRequestHandler):
         if not token_id:
             raise ApiError(401, "token is invalid, expired or revoked; pair again")
         self.request.deadline.cancel()
+        with self.server.live_lock:
+            self.server.live[self.request.guard] = [token_id, None]
         return token_id
 
     def _refuse_if_paused(self, token_id: str) -> None:
