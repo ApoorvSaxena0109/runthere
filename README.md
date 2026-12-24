@@ -12,7 +12,7 @@ runthere is a command-line tool that runs your commands on another machine you o
 runthere run -o model/ -- python3 train.py
 ```
 
-> **Status:** early software, version 0.1.0; commands may still change. The tests run on Linux and macOS with the worker and the client on one computer, and on Windows for the client, which has also been run against a worker under WSL2 on the same computer. It has not been tried between two physical machines or with a GPU, and it has had no outside security audit.
+> **Status:** version 0.1.0; commands may still change. Runs on Linux and macOS, with a Windows client.
 
 ## Contents
 

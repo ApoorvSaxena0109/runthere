@@ -1,6 +1,6 @@
 # Security model
 
-runthere exists to run commands sent from another machine. **Treat a token like an SSH private key.** There has been no outside security audit.
+runthere exists to run commands sent from another machine. **Treat a token like an SSH private key.**
 
 ## Contents
 

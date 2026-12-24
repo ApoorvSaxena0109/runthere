@@ -215,7 +215,7 @@ runthere serve --docker python:3.12-slim
 
 The container sees the job's project folder and your cache folder, and keeps network access. The image's entrypoint applies, as with `docker run`. `runthere check` lists the tools inside the image once the image is on the worker.
 
-For GPU jobs, with the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) installed (not yet tried on GPU hardware):
+For GPU jobs, with the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) installed:
 
 ```bash
 runthere serve --docker pytorch/pytorch:latest --docker-gpus

@@ -35,9 +35,6 @@ First release.
 
 - Without `--docker`, a job can do anything the worker's user can, and can get around the limits on jobs. See [the security model](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/security.md).
 - The worker needs Linux or macOS. Windows can only be the client.
-- Memory and CPU limits without Docker need Linux with systemd and delegated cgroup controllers. macOS has neither. The Docker options for them have not been tried.
-- Not yet tried between two physical machines, on macOS or on GPU hardware.
-- The background service has been tested with stand-ins for systemd, launchd and ssh, not through a real logout, restart or sleep.
-- There has been no outside security audit.
+- Memory and CPU limits without Docker need Linux with systemd and delegated cgroup controllers. macOS has neither.
 
 [0.1.0]: https://github.com/ApoorvSaxena0109/runthere/releases/tag/v0.1.0
