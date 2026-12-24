@@ -820,6 +820,18 @@ def say_queued(job_id: str) -> bool:
     return True
 
 
+def may_still_run(exc: Unreachable, again: str) -> Unreachable:
+    """Losing the worker does not stop a job: say how to pick it up."""
+    return Unreachable(f"{exc}\nThe job may still be running. Resume with: {again}")
+
+
+def resume_command(args, job_id: str, host: str | None, outputs: list, into: str | None) -> str:
+    """The `wait` to give in an error message; with --json, in the form an agent runs."""
+    max_wait = report.MAX_WAIT if args.json and args.max_wait is None else args.max_wait
+    return report.wait_command(job_id, host, outputs, into, args.changed, json=args.json,
+                               max_wait=max_wait)
+
+
 def follow(worker: Worker, job_id: str, again: str,
            start: int = 0) -> tuple[str | None, int | None]:
     """Stream a job's output. Returns its state and exit status; the status is None
@@ -840,8 +852,7 @@ def follow(worker: Worker, job_id: str, again: str,
         except Unreachable as exc:
             failures += 1
             if failures > 10:
-                raise Unreachable(f"{exc}\nThe job may still be running. "
-                                  f"Resume with: {again}") from exc
+                raise may_still_run(exc, again) from exc
             worker.retrying()
             time.sleep(3 if remaining is None else min(3, remaining))
             continue
@@ -1207,7 +1218,11 @@ def cmd_run(args) -> int:
 
     try:
         if args.json or args.tail is not None:  # nothing is streamed
-            job = await_job(worker, job_id, job)
+            try:
+                job = await_job(worker, job_id, job)
+            except Unreachable as exc:
+                raise may_still_run(
+                    exc, resume_command(args, job_id, out.host, outputs, into)) from exc
             state = job["state"]
             exit_code = exit_status(state, job["exit_code"]) if state in FINISHED else None
             if exit_code is not None:
@@ -1276,8 +1291,13 @@ def cmd_wait(args) -> int:
         out.into = str(into.resolve())
     set_budget(args, worker)
     known = saved_name(args, record)  # the saved workers may change during the wait
+    where = str(Path(args.into).resolve()) if args.into else None
     with known_job(args, args.job_id):
-        job = await_job(worker, args.job_id)
+        try:
+            job = await_job(worker, args.job_id)
+        except Unreachable as exc:
+            raise may_still_run(
+                exc, resume_command(args, args.job_id, out.host, outputs, where)) from exc
     set_job(args, job, worker=known)
     state = job["state"]
     with contextlib.suppress(RunthereError):
@@ -1286,9 +1306,8 @@ def cmd_wait(args) -> int:
         else:
             print_tail(worker, args.job_id, TAIL if args.tail is None else args.tail)
     if state not in FINISHED:
-        again = str(Path(args.into).resolve()) if args.into else None
         return still_running(out, args.job_id, state, report.wait_command(
-            args.job_id, out.host, outputs, again, args.changed, max_wait=args.max_wait))
+            args.job_id, out.host, outputs, where, args.changed, max_wait=args.max_wait))
     say(f"runthere: job {args.job_id} {outcome(state, job['exit_code'])}")
     code = exit_status(state, job["exit_code"])
     if not wanted:

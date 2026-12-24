@@ -1,5 +1,7 @@
 """What the client says and suggests when something is in the way."""
 
+import contextlib
+import io
 import json
 import os
 import re
@@ -8,6 +10,8 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -15,8 +19,9 @@ from unittest import mock
 from test_cli import environment, free_port
 from test_next import JsonCase
 from test_review_fixes import second_server
+from workercase import WorkerCase
 
-from runthere import owner, results, security
+from runthere import cli, client, owner, results, security
 from runthere.client import Worker
 
 HINT = "This token is from RUNTHERE_TOKEN: unset it to use a saved worker, or set a new one."
@@ -176,6 +181,48 @@ class ResumeCommandTests(JsonCase):
         self.assertEqual(waited.returncode, 75, waited.stderr)
         self.assertIn(f"Get the rest with: runthere wait {job} --max-wait 3 -o a -o b",
                       waited.stderr)
+
+
+@unittest.skipIf(os.name == "nt", "the worker needs Linux or macOS")
+class LostWhileWaitingTests(WorkerCase):
+    """The connection goes while nothing is streamed."""
+
+    def lost(self, *argv) -> dict:
+        lost = client.Unreachable("cannot reach it")
+        clock = types.SimpleNamespace(sleep=lambda _: None, time=time.time,
+                                      monotonic=time.monotonic)
+        printed = io.StringIO()
+        with mock.patch.object(client.Worker, "job", side_effect=lost), \
+                mock.patch.object(cli, "time", clock), \
+                contextlib.redirect_stdout(printed), contextlib.redirect_stderr(io.StringIO()):
+            cli.main(list(argv))
+        # The worker in this process logs to stdout too.
+        return json.loads(next(line for line in printed.getvalue().splitlines()
+                               if line.startswith("{")))
+
+    def test_the_error_says_how_to_resume(self):
+        code = self.server.auth.create_code()
+        token, _ = client.pair("127.0.0.1", self.server.server_address[1], code, "test")
+        with mock.patch.dict("os.environ", {"RUNTHERE_TOKEN": token}):
+            ran = self.lost("run", "--json", "--dir", str(self.project), "-o", "out",
+                            "--", "sleep", "30")
+            job = ran["job"]["id"]
+            self.assertEqual((ran["error"]["type"], ran["next"]),
+                             ("unreachable", "runthere check --json"))
+            resume = "The job may still be running. Resume with: "
+            command = ran["error"]["message"].split(resume)[1]
+            self.assertEqual(shlex.split(command), [
+                "runthere", "wait", job, "--json", "--max-wait", "90", "-o", "out",
+                "--into", str(self.project)])
+            waited = self.lost("wait", job, "--json", "--max-wait", "600", "--changed",
+                               "--into", str(self.project))
+            command = waited["error"]["message"].split(resume)[1]
+            self.assertEqual(shlex.split(command), [
+                "runthere", "wait", job, "--json", "--max-wait", "600", "--changed",
+                "--into", str(self.project)])
+        worker = client.Worker(token)
+        worker.cancel(job)
+        self.wait(worker, job)
 
 
 if __name__ == "__main__":
