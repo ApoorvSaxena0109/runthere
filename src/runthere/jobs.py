@@ -111,6 +111,7 @@ class JobManager:
         self.lock = threading.RLock()
         self.pending: queue.Queue = queue.Queue()
         self.cancel_requested: set[str] = set()
+        self.cancelled_by_owner: set[str] = set()
         self.closing = False
         self.tools_lock = threading.Lock()
         self.image_tools: tuple[str, dict] | None = None  # of the image with that ID
@@ -322,12 +323,17 @@ class JobManager:
                     if job["token_id"] == token_id or job["token_id"] in earlier]
         return sorted(mine, key=lambda job: job["created"])
 
-    def cancel(self, job: dict) -> None:
+    def cancel(self, job: dict, by_owner: bool = False) -> None:
         with self.lock:
             if job["state"] in FINISHED:
                 return
+            # Not an owner's cancel if the client had asked first: that was what ended it.
+            if by_owner and job["id"] not in self.cancel_requested:
+                self.cancelled_by_owner.add(job["id"])
             self.cancel_requested.add(job["id"])
             if job["state"] != "running":
+                if job["id"] in self.cancelled_by_owner:
+                    self._note(job, "cancelled by the worker's owner")
                 self._update(job, state="cancelled", finished=time.time())
 
     def forget_deleted(self) -> None:
@@ -514,16 +520,25 @@ class JobManager:
                            f"{self.limits.memory_mb} MB of memory, which may be why")
         for reason in stopped:
             self._say(job, reason)
+        if state == "cancelled":  # say so if it was not the client, which would try again
+            if job["id"] in self.cancelled_by_owner:
+                self._note(job, "cancelled by the worker's owner")
+            elif job["id"] not in self.cancel_requested:
+                self._note(job, "cancelled because the worker was stopped")
         # Listed before the job counts as finished, so a client never sees half a list.
         changes = self._changes_made(job)
         self._update(job, state=state, exit_code=code, finished=time.time(), changes=changes)
 
     def _say(self, job: dict, text: str) -> None:
         """A line of runthere's own in a job's output, and in the owner's log."""
+        self._note(job, text)
+        self.control.log("limit", job=job["id"], token=job["token_id"], reason=text)
+
+    def _note(self, job: dict, text: str) -> None:
+        """A line of runthere's own in a job's output."""
         with contextlib.suppress(OSError):
             with open(self.directory(job["id"]) / "output.log", "a") as log:
                 log.write(f"runthere: {text}\n")
-        self.control.log("limit", job=job["id"], token=job["token_id"], reason=text)
 
     def _changes_made(self, job: dict) -> dict | None:
         """The counts of what the job changed; None if they could not be worked out."""

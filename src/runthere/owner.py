@@ -729,7 +729,7 @@ def apply_flags(control: Control, server) -> None:
                 job = server.jobs.jobs.get(job_id)
                 if job and job["state"] not in FINISHED:
                     control.log("cancel", job=job_id, token=job.get("token_id"), by="owner")
-                    server.jobs.cancel(job)
+                    server.jobs.cancel(job, by_owner=True)
         uploads = control.take_cleaned()
         if uploads is not None:
             server.jobs.forget_deleted()
