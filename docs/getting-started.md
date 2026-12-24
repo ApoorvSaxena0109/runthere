@@ -43,6 +43,14 @@ uv tool install git+https://github.com/ApoorvSaxena0109/runthere
 pipx install git+https://github.com/ApoorvSaxena0109/runthere
 ```
 
+With uv already there, on Linux or macOS, one line does the same and also works without git. It saves the [install script](../install.sh) under its own name, where you can read it, and runs it:
+
+```bash
+curl -fsSLo runthere-install.sh https://raw.githubusercontent.com/ApoorvSaxena0109/runthere/main/install.sh && sh runthere-install.sh
+```
+
+The script runs `uv tool install` and nothing else that changes your machine: it does not install uv, start a worker, install a service or edit your shell's files. If uv is missing, it says where to get it and stops.
+
 Without git, install from the source archive:
 
 ```bash
