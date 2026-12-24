@@ -16,6 +16,10 @@ runthere run -o model/ -- python3 train.py
 
 > **Status:** version 0.1.0; commands may still change. Runs on Linux and macOS, with a Windows client.
 
+![Two terminals: runthere serve on the desktop shows a pairing code; on the laptop, runthere pair takes it and runthere run runs the tests on the desktop and brings the report back.](https://raw.githubusercontent.com/ApoorvSaxena0109/runthere/main/docs/assets/demo.svg)
+
+*Real output, recorded between two containers named laptop and desktop on one computer. Lines are shortened with "..."; typing and pauses are paced for reading.*
+
 ## Contents
 
 - [Install](#install)

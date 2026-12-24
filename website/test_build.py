@@ -119,6 +119,10 @@ class BuildTests(unittest.TestCase):
         for line in re.findall(r"(?m)^(?:uv tool|pipx) install .+$", readme):
             self.assertIn(line, home)
 
+    def test_the_readme_demo_is_part_of_the_site(self):
+        demo = ROOT / "docs" / "assets" / "demo.svg"
+        self.assertEqual((self.out / "assets" / "demo.svg").read_bytes(), demo.read_bytes())
+
     def test_a_page_has_one_table_of_contents(self):
         # The site lists the headings beside the text, so the list kept for GitHub is dropped.
         for name, page in self.pages.items():

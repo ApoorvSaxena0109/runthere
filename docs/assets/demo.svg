@@ -1,0 +1,166 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="628" viewBox="0 0 860 628" role="img" aria-labelledby="t d">
+<title id="t">runthere: serve, pair, run a test on the other machine</title>
+<desc id="d">On desktop, runthere serve shows a pairing code. On laptop, runthere pair takes the code, runthere run runs the tests on desktop and brings back test-report.txt.</desc>
+<style>
+text{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono','Liberation Mono',monospace;font-size:14px;white-space:pre}
+@keyframes a1{0%{opacity:0;animation-timing-function:step-end}0.000%,100%{opacity:1}}
+.a1{animation:a1 25.0s linear infinite}
+@keyframes a2{0%,2.000%{transform:translateX(0);animation-timing-function:steps(14,end)}5.200%,100%{transform:translateX(119.6px)}}
+.a2{transform:translateX(119.6px);animation:a2 25.0s linear infinite}
+@keyframes a3{0%{opacity:0;animation-timing-function:step-end}8.716%,100%{opacity:1}}
+.a3{animation:a3 25.0s linear infinite}
+@keyframes a4{0%{opacity:0;animation-timing-function:step-end}8.720%,100%{opacity:1}}
+.a4{animation:a4 25.0s linear infinite}
+@keyframes a5{0%{opacity:0;animation-timing-function:step-end}8.720%,100%{opacity:1}}
+.a5{animation:a5 25.0s linear infinite}
+@keyframes a6{0%{opacity:0;animation-timing-function:step-end}8.764%,100%{opacity:1}}
+.a6{animation:a6 25.0s linear infinite}
+@keyframes a7{0%{opacity:0;animation-timing-function:step-end}8.764%,100%{opacity:1}}
+.a7{animation:a7 25.0s linear infinite}
+@keyframes a8{0%{opacity:0;animation-timing-function:step-end}33.636%,100%{opacity:1}}
+.a8{animation:a8 25.0s linear infinite}
+@keyframes a9{0%{opacity:0;animation-timing-function:step-end}54.592%,100%{opacity:1}}
+.a9{animation:a9 25.0s linear infinite}
+@keyframes a10{0%{opacity:0;animation-timing-function:step-end}14.400%,100%{opacity:1}}
+.a10{animation:a10 25.0s linear infinite}
+@keyframes a11{0%,16.800%{transform:translateX(0);animation-timing-function:steps(28,end)}22.400%,100%{transform:translateX(237.2px)}}
+.a11{transform:translateX(237.2px);animation:a11 25.0s linear infinite}
+@keyframes a12{0%{opacity:0;animation-timing-function:step-end}24.392%,100%{opacity:1}}
+.a12{animation:a12 25.0s linear infinite}
+@keyframes a13{0%,26.792%{transform:translateX(0);animation-timing-function:steps(9,end)}30.392%,100%{transform:translateX(77.6px)}}
+.a13{transform:translateX(77.6px);animation:a13 25.0s linear infinite}
+@keyframes a14{0%{opacity:0;animation-timing-function:step-end}34.036%,100%{opacity:1}}
+.a14{animation:a14 25.0s linear infinite}
+@keyframes a15{0%{opacity:0;animation-timing-function:step-end}34.036%,100%{opacity:1}}
+.a15{animation:a15 25.0s linear infinite}
+@keyframes a16{0%{opacity:0;animation-timing-function:step-end}34.036%,100%{opacity:1}}
+.a16{animation:a16 25.0s linear infinite}
+@keyframes a17{0%{opacity:0;animation-timing-function:step-end}38.836%,100%{opacity:1}}
+.a17{animation:a17 25.0s linear infinite}
+@keyframes a18{0%,44.000%{transform:translateX(0);animation-timing-function:steps(55,end)}52.000%,100%{transform:translateX(464.0px)}}
+.a18{transform:translateX(464.0px);animation:a18 25.0s linear infinite}
+@keyframes a19{0%{opacity:0;animation-timing-function:step-end}54.592%,100%{opacity:1}}
+.a19{animation:a19 25.0s linear infinite}
+@keyframes a20{0%{opacity:0;animation-timing-function:step-end}54.592%,100%{opacity:1}}
+.a20{animation:a20 25.0s linear infinite}
+@keyframes a21{0%{opacity:0;animation-timing-function:step-end}54.592%,100%{opacity:1}}
+.a21{animation:a21 25.0s linear infinite}
+@keyframes a22{0%{opacity:0;animation-timing-function:step-end}56.260%,100%{opacity:1}}
+.a22{animation:a22 25.0s linear infinite}
+@keyframes a23{0%{opacity:0;animation-timing-function:step-end}56.268%,100%{opacity:1}}
+.a23{animation:a23 25.0s linear infinite}
+@keyframes a24{0%{opacity:0;animation-timing-function:step-end}56.268%,100%{opacity:1}}
+.a24{animation:a24 25.0s linear infinite}
+@keyframes a25{0%{opacity:0;animation-timing-function:step-end}56.268%,100%{opacity:1}}
+.a25{animation:a25 25.0s linear infinite}
+@keyframes a26{0%{opacity:0;animation-timing-function:step-end}56.268%,100%{opacity:1}}
+.a26{animation:a26 25.0s linear infinite}
+@keyframes a27{0%{opacity:0;animation-timing-function:step-end}56.268%,100%{opacity:1}}
+.a27{animation:a27 25.0s linear infinite}
+@keyframes a28{0%{opacity:0;animation-timing-function:step-end}56.268%,100%{opacity:1}}
+.a28{animation:a28 25.0s linear infinite}
+@keyframes a29{0%{opacity:0;animation-timing-function:step-end}56.380%,100%{opacity:1}}
+.a29{animation:a29 25.0s linear infinite}
+@keyframes a30{0%{opacity:0;animation-timing-function:step-end}65.600%,100%{opacity:1}}
+.a30{animation:a30 25.0s linear infinite}
+@keyframes a31{0%,68.000%{transform:translateX(0);animation-timing-function:steps(19,end)}71.600%,100%{transform:translateX(161.6px)}}
+.a31{transform:translateX(161.6px);animation:a31 25.0s linear infinite}
+@keyframes a32{0%{opacity:0;animation-timing-function:step-end}72.012%,100%{opacity:1}}
+.a32{animation:a32 25.0s linear infinite}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+<rect x="1" y="1" width="858" height="202" rx="8" fill="#0d1117" stroke="#57606a"/><path d="M1.5 31V9q0-7.5 7.5-7.5H851q7.5 0 7.5 7.5v22z" fill="#1c2430"/>
+<text x="20" y="21" fill="#e6edf3" font-weight="bold">desktop<tspan fill="#8b949e" font-weight="normal">   does the work</tspan></text>
+<g class="a1">
+<text x="20.0" y="55" fill="#7ee787" xml:space="preserve" textLength="8.4" lengthAdjust="spacingAndGlyphs">$</text>
+<text x="36.8" y="55" fill="#e6edf3" xml:space="preserve" textLength="117.6" lengthAdjust="spacingAndGlyphs">runthere serve</text>
+<svg x="36.8" y="41" width="118.6" height="19"><g class="a2"><rect width="119.6" height="19" fill="#0d1117"/><rect y="2" width="8.4" height="15" fill="#8b949e"/></g></svg>
+</g>
+<g class="a3">
+<text x="20.0" y="74" fill="#e6edf3" xml:space="preserve" textLength="403.2" lengthAdjust="spacingAndGlyphs">runthere 0.1.0 is sharing this machine (desktop)</text>
+</g>
+<g class="a4">
+<text x="20.0" y="93" fill="#e6edf3" xml:space="preserve" textLength="302.4" lengthAdjust="spacingAndGlyphs">  address      10.77.0.2   port 7722</text>
+</g>
+<g class="a5">
+<text x="20.0" y="112" fill="#8b949e" xml:space="preserve" textLength="25.2" lengthAdjust="spacingAndGlyphs">...</text>
+</g>
+<g class="a6">
+<text x="20.0" y="131" fill="#e6edf3" xml:space="preserve" textLength="235.2" lengthAdjust="spacingAndGlyphs">    Pairing code:  <tspan fill="#f2cc60" font-weight="bold">Q2ZK-SYET</tspan></text>
+</g>
+<g class="a7">
+<text x="20.0" y="150" fill="#8b949e" xml:space="preserve" textLength="25.2" lengthAdjust="spacingAndGlyphs">...</text>
+</g>
+<g class="a8">
+<text x="20.0" y="169" fill="#79c0ff" xml:space="preserve" textLength="352.8" lengthAdjust="spacingAndGlyphs">[02:01:58] 10.77.0.3  paired new token ...</text>
+</g>
+<g class="a9">
+<text x="20.0" y="188" fill="#79c0ff" xml:space="preserve" textLength="562.8" lengthAdjust="spacingAndGlyphs">[02:01:59] 10.77.0.3  job 0aedfb5df3ea queued: python3 run_tests.py</text>
+</g>
+<rect x="1" y="215" width="858" height="411" rx="8" fill="#0d1117" stroke="#57606a"/><path d="M1.5 245V223q0-7.5 7.5-7.5H851q7.5 0 7.5 7.5v22z" fill="#1c2430"/>
+<text x="20" y="235" fill="#e6edf3" font-weight="bold">laptop<tspan fill="#8b949e" font-weight="normal">   where you type</tspan></text>
+<g class="a10">
+<text x="20.0" y="269" fill="#7ee787" xml:space="preserve" textLength="8.4" lengthAdjust="spacingAndGlyphs">$</text>
+<text x="36.8" y="269" fill="#e6edf3" xml:space="preserve" textLength="235.2" lengthAdjust="spacingAndGlyphs">runthere pair --ip 10.77.0.2</text>
+<svg x="36.8" y="255" width="236.2" height="19"><g class="a11"><rect width="237.2" height="19" fill="#0d1117"/><rect y="2" width="8.4" height="15" fill="#8b949e"/></g></svg>
+</g>
+<g class="a12">
+<text x="20.0" y="288" fill="#e6edf3" xml:space="preserve" textLength="378.0" lengthAdjust="spacingAndGlyphs">Pairing code shown on that machine: <tspan fill="#f2cc60" font-weight="bold">Q2ZK-SYET</tspan></text>
+<svg x="322.4" y="274" width="76.6" height="19"><g class="a13"><rect width="77.6" height="19" fill="#0d1117"/><rect y="2" width="8.4" height="15" fill="#8b949e"/></g></svg>
+</g>
+<g class="a14">
+<text x="20.0" y="307" fill="#7ee787" xml:space="preserve" textLength="546.0" lengthAdjust="spacingAndGlyphs">Paired. Token b9bd8b98: access ends after 30 days without use ...</text>
+</g>
+<g class="a15">
+<text x="20.0" y="326" fill="#e6edf3" xml:space="preserve" textLength="193.2" lengthAdjust="spacingAndGlyphs">Saved worker 'desktop'.</text>
+</g>
+<g class="a16">
+<text x="20.0" y="345" fill="#8b949e" xml:space="preserve" textLength="25.2" lengthAdjust="spacingAndGlyphs">...</text>
+</g>
+<g class="a17">
+<text x="20.0" y="364" fill="#7ee787" xml:space="preserve" textLength="8.4" lengthAdjust="spacingAndGlyphs">$</text>
+<text x="36.8" y="364" fill="#e6edf3" xml:space="preserve" textLength="462.0" lengthAdjust="spacingAndGlyphs">runthere run -o test-report.txt -- python3 run_tests.py</text>
+<svg x="36.8" y="350" width="463.0" height="19"><g class="a18"><rect width="464.0" height="19" fill="#0d1117"/><rect y="2" width="8.4" height="15" fill="#8b949e"/></g></svg>
+</g>
+<g class="a19">
+<text x="20.0" y="383" fill="#8b949e" xml:space="preserve" textLength="445.2" lengthAdjust="spacingAndGlyphs">runthere: uploaded project/: 3 of 3 files (1 KB sent)</text>
+</g>
+<g class="a20">
+<text x="20.0" y="402" fill="#8b949e" xml:space="preserve" textLength="512.4" lengthAdjust="spacingAndGlyphs">runthere: job 0aedfb5df3ea on 10.77.0.2: python3 run_tests.py</text>
+</g>
+<g class="a21">
+<text x="20.0" y="421" fill="#8b949e" xml:space="preserve" textLength="25.2" lengthAdjust="spacingAndGlyphs">...</text>
+</g>
+<g class="a22">
+<text x="20.0" y="440" fill="#e6edf3" xml:space="preserve" textLength="462.0" lengthAdjust="spacingAndGlyphs">test_empty (test_pricing.PricingTest.test_empty) ... ok</text>
+</g>
+<g class="a23">
+<text x="20.0" y="459" fill="#e6edf3" xml:space="preserve" textLength="428.4" lengthAdjust="spacingAndGlyphs">test_sum (test_pricing.PricingTest.test_sum) ... ok</text>
+</g>
+<g class="a24">
+<text x="20.0" y="478" fill="#e6edf3" xml:space="preserve" textLength="428.4" lengthAdjust="spacingAndGlyphs">test_tax (test_pricing.PricingTest.test_tax) ... ok</text>
+</g>
+<g class="a25">
+<text x="20.0" y="497" fill="#8b949e" xml:space="preserve" textLength="25.2" lengthAdjust="spacingAndGlyphs">...</text>
+</g>
+<g class="a26">
+<text x="20.0" y="516" fill="#e6edf3" xml:space="preserve" textLength="176.4" lengthAdjust="spacingAndGlyphs">Ran 3 tests in 0.002s</text>
+</g>
+<g class="a27">
+<text x="20.0" y="535" fill="#7ee787" xml:space="preserve" textLength="16.8" lengthAdjust="spacingAndGlyphs">OK</text>
+</g>
+<g class="a28">
+<text x="20.0" y="554" fill="#8b949e" xml:space="preserve" textLength="302.4" lengthAdjust="spacingAndGlyphs">runthere: job 0aedfb5df3ea succeeded</text>
+</g>
+<g class="a29">
+<text x="20.0" y="573" fill="#8b949e" xml:space="preserve" textLength="327.6" lengthAdjust="spacingAndGlyphs">runthere: downloaded 1 file(s) into ...</text>
+</g>
+<g class="a30">
+<text x="20.0" y="592" fill="#7ee787" xml:space="preserve" textLength="8.4" lengthAdjust="spacingAndGlyphs">$</text>
+<text x="36.8" y="592" fill="#e6edf3" xml:space="preserve" textLength="159.6" lengthAdjust="spacingAndGlyphs">cat test-report.txt</text>
+<svg x="36.8" y="578" width="160.6" height="19"><g class="a31"><rect width="161.6" height="19" fill="#0d1117"/><rect y="2" width="8.4" height="15" fill="#8b949e"/></g></svg>
+</g>
+<g class="a32">
+<text x="20.0" y="611" fill="#f2cc60" xml:space="preserve" textLength="277.2" lengthAdjust="spacingAndGlyphs">3 tests, 0 failed, <tspan fill="#7ee787" font-weight="bold">run on desktop</tspan></text>
+</g>
+</svg>
