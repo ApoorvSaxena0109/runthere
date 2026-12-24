@@ -137,8 +137,9 @@ class InterruptTests(WorkerCase):
 class FollowAcrossARestartTests(unittest.TestCase):
     NOTE = b"runthere: the worker stopped or restarted before this job finished; it had started\n"
 
-    def followed(self, after: bytes) -> str:
-        """What `follow` prints: ticks, a lost connection, then `after` as the log."""
+    def followed(self, after: bytes, tail: bool = False) -> str:
+        """What `follow` prints: ticks, a lost connection, then `after` as the log. With
+        `tail`, the ticks are shown as `logs -f --tail` does, before following."""
         ticks = b"".join(b"tick %d\n" % n for n in range(1, 9))
 
         class Worker:
@@ -167,7 +168,9 @@ class FollowAcrossARestartTests(unittest.TestCase):
         said = io.StringIO()
         with mock.patch.object(cli.sys, "stdout", stdout), \
                 mock.patch.object(cli.time, "sleep"), contextlib.redirect_stderr(said):
-            state, _ = cli.follow(Worker(), "0" * 12, "again")
+            worker = Worker()
+            start, seen = cli.print_tail(worker, "0" * 12, 20) if tail else (0, b"")
+            state, _ = cli.follow(worker, "0" * 12, "again", start, seen)
         self.assertEqual(state, "lost")
         self.said = said.getvalue()
         return written.getvalue().decode()
@@ -182,6 +185,14 @@ class FollowAcrossARestartTests(unittest.TestCase):
         for after in (self.NOTE, b"tick 1\n" + self.NOTE):
             with self.subTest(after=after):
                 text = self.followed(after)
+                self.assertTrue(text.endswith(after.decode()), text)
+                self.assertIn("lost some of this job's output", self.said)
+
+
+    def test_nor_after_logs_has_shown_the_end_of_it(self):
+        for after in (self.NOTE, b"tick 1\n" + self.NOTE):
+            with self.subTest(after=after):
+                text = self.followed(after, tail=True)
                 self.assertTrue(text.endswith(after.decode()), text)
                 self.assertIn("lost some of this job's output", self.said)
 

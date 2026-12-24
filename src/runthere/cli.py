@@ -852,11 +852,11 @@ def say_not_answering(out, again: str) -> None:
 
 
 def follow(worker: Worker, job_id: str, again: str,
-           start: int = 0) -> tuple[str | None, int | None]:
+           start: int = 0, seen: bytes = b"") -> tuple[str | None, int | None]:
     """Stream a job's output. Returns its state and exit status; the status is None
-    if the time ran out first. `again` is how to resume."""
+    if the time ran out first. `again` is how to resume. `seen` is the end of the
+    output that was read before `start`."""
     offset, failures, state, said = start, 0, None, False
-    seen = b""  # the end of what was read, to know the output again by
     while True:
         remaining = worker.remaining()
         pause = None if remaining is None else min(remaining, 20)
@@ -883,7 +883,7 @@ def follow(worker: Worker, job_id: str, again: str,
         if data[:again_from] != seen[len(seen) - again_from:]:
             say("\nrunthere: the worker lost some of this job's output when it stopped; "
                 "what it has now ends:")
-            offset, seen = print_tail(worker, job_id, TAIL), b""
+            offset, seen = print_tail(worker, job_id, TAIL)
             continue
         offset, data = end, data[again_from:]
         seen = (seen + data)[-SEEN_BYTES:]
@@ -1430,14 +1430,15 @@ def cmd_wait(args) -> int:
                          submitted_to(into, record), records.uploaded(args.job_id), state == "lost")
 
 
-def print_tail(worker: Worker, job_id: str, lines: int) -> int:
-    """Print the last `lines` lines. Returns where in the output they end."""
+def print_tail(worker: Worker, job_id: str, lines: int) -> tuple[int, bytes]:
+    """Print the last `lines` lines. Returns where in the output they end, and its last
+    bytes, for `follow` to go on from."""
     data, end = worker.read_log(job_id, -LOG_CHUNK, wait=0)[:2]
     if lines > 0:
         data = reaching_back(worker, job_id, data, end, lines)
         sys.stdout.buffer.write(b"".join(data.splitlines(keepends=True)[-lines:]))
         sys.stdout.buffer.flush()
-    return end
+    return end, data[-SEEN_BYTES:]
 
 
 def line_breaks(data: bytes) -> int:
@@ -1576,10 +1577,10 @@ def cmd_logs(args) -> int:
             host = ["--host", args.out.host] if args.out.host else []
             again = portable.join_command(["runthere", "logs", args.job_id, *host, "-f"])
             try:
-                start = 0
+                start, seen = 0, b""
                 if args.tail is not None:
-                    start = print_tail(worker, args.job_id, args.tail)
-                return follow(worker, args.job_id, again, start)[1]
+                    start, seen = print_tail(worker, args.job_id, args.tail)
+                return follow(worker, args.job_id, again, start, seen)[1]
             except KeyboardInterrupt:
                 return EXIT_INTERRUPTED
         if args.tail is not None:
