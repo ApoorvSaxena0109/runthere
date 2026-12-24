@@ -100,6 +100,23 @@ class DockerMessageTests(Case):
         self.assertEqual(jobs.docker_notes(self.docker("echo sha256:1"), "x", False), [])
 
 
+class TokenTests(Case):
+    server_options = {"slots": 1}
+
+    def test_a_job_cancelled_with_its_token_says_so(self):
+        running = self.client.submit(self.project, ["sleep", "30"]).job["id"]
+        self.wait(self.client, running, states=("running",))
+        waiting = self.client.submit(self.project, ["true"]).job["id"]
+        jobs = self.server.jobs
+        self.server.auth.revoke(jobs.jobs[waiting]["token_id"])
+        jobs.cancel_inactive()
+        deadline = time.monotonic() + 20
+        while jobs.jobs[running]["state"] == "running" and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertIn("expired or was revoked", self.output(waiting))
+        self.assertIn("cancelled because its token was revoked", self.output(running))
+
+
 class LostTests(unittest.TestCase):
     def test_a_job_lost_to_a_restart_says_so_in_its_output(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -43,6 +43,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 - A `run` or `logs -f` that loses a worker to a power cut no longer prints the end of a line, such as `b finished; it had started`, when it connects again. It says that output was lost and shows how the output now ends.
 - `check` no longer calls a worker free while it refuses every job for lack of disk space, the refusal says how much is free and needed, and the limits `check` prints now include the disk kept free, niceness and whether jobs are taken on battery.
 - `serve` started while the worker is paused says so.
+- A job cancelled because its token was revoked or expired says so in its output.
 - With lingering on, as after `service install --boot`, `worker stop`, `worker status` and `service install` say that a stopped worker comes back at the next boot, not at the next login.
 - `serve`, `new-token` and `service install` list the addresses of all network interfaces, not only that of the one with the way to the internet, so a second network, or one with no default route, is no longer missed.
 - With `serve --docker`, a program that the image does not have is reported as not found, and `serve` warns at the start about an image that is not there yet, a Docker that does not answer, or `--docker-gpus` with no `nvidia-smi`.

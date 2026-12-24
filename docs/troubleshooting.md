@@ -87,7 +87,7 @@ Messages from runthere start with `runthere:`. Find yours below. `runthere check
 | A worker inside WSL2 stops answering once its windows are closed | WSL shuts down when no Windows program is using it, also with the background service. Keep a WSL window open. See [Windows](getting-started.md#windows). |
 | `has Windows line endings` | Save the script with LF line endings. See [Windows](getting-started.md#windows). |
 | A job shows `lost` | It was waiting when `serve` stopped, or the worker crashed, was killed or lost power before the job ended; the job's output says whether it had started. A file that the job was writing may be cut short, and `-o` downloads it: check it before you use it. Only an empty one does not replace a file here that has content. A job that had not started has no files to download. Run the job again if that is safe. |
-| A job shows `cancelled` that nobody cancelled from here | Its output says who did: the worker's owner, or `serve` being stopped while it ran, as at a reboot. |
+| A job shows `cancelled` that nobody cancelled from here | Its output says why: the worker's owner cancelled it, `serve` was stopped while it ran, as at a reboot, or its token was revoked, or expired while it waited. |
 
 ## Getting results
 

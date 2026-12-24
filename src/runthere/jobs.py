@@ -445,7 +445,11 @@ class JobManager:
         with self.lock:
             for job in self.jobs.values():
                 if job["state"] == "queued" and not self.is_active(job["token_id"]):
-                    self._update(job, state="cancelled", finished=time.time())
+                    self._cancel_inactive(job)
+
+    def _cancel_inactive(self, job: dict) -> None:
+        self._note(job, "cancelled before it started: its token expired or was revoked")
+        self._update(job, state="cancelled", finished=time.time())
 
     def forget_deleted(self) -> None:
         """Drop finished jobs whose files `worker clean` deleted."""
@@ -522,7 +526,7 @@ class JobManager:
             if self.closing or not job or job["state"] != "queued":
                 return
             if not self.is_active(job["token_id"]):
-                self._update(job, state="cancelled", finished=time.time())
+                self._cancel_inactive(job)
                 return
             self._update(job, state="running", started=time.time())
         self._run(job)
@@ -654,6 +658,8 @@ class JobManager:
         if state == "cancelled":  # say so if it was not the client, which would try again
             if job["id"] in self.cancelled_by_owner:
                 self._note(job, "cancelled by the worker's owner")
+            elif not self.exists(job["token_id"]):
+                self._note(job, "cancelled because its token was revoked")
             elif job["id"] not in self.cancel_requested:
                 self._note(job, "cancelled because the worker was stopped")
         # Listed before the job counts as finished, so a client never sees half a list.
