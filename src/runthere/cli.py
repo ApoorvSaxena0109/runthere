@@ -40,6 +40,7 @@ SHOWN = 20  # entries of a list of files
 QUEUED_AFTER = 1.0  # seconds in the queue before that is mentioned
 TAIL = 40  # lines of output `wait` shows
 DOWNLOAD_SECONDS = 5  # the least time given to downloading, however late the job ended
+CANCEL_SECONDS = 10  # how long `cancel` waits to see the job stop
 FIRST_JOB = "mkdir -p ~/runthere-test && cd ~/runthere-test && runthere run -- uname -n"
 # One command to a line: Windows PowerShell has no && and no `mkdir -p`.
 FIRST_JOB_WINDOWS = "mkdir runthere-test\n    cd runthere-test\n    runthere run -- uname -n"
@@ -1364,11 +1365,16 @@ def cmd_cancel(args) -> int:
     worker, _ = connect_for(args, args.job_id)
     with known_job(args, args.job_id):
         job = worker.cancel(args.job_id)
-    set_job(args, job)
     if job["state"] in FINISHED - {"cancelled"}:
         say(f"Job {args.job_id} had already finished ({job['state']}); there is nothing to cancel.")
     else:
-        say(f"Cancel requested for {args.job_id}.")
+        if job["state"] not in FINISHED:  # "running" in the reply would read as not cancelled
+            worker.deadline = time.monotonic() + CANCEL_SECONDS
+            with contextlib.suppress(RunthereError):  # the request itself got through
+                job = await_job(worker, args.job_id, job)
+        say(f"Cancelled {args.job_id}." if job["state"] in FINISHED
+            else f"Cancel requested for {args.job_id}; it is still stopping.")
+    set_job(args, job)
     return 0
 
 
