@@ -911,8 +911,13 @@ def add_tail(args, worker: Worker, job_id: str, state: str | None,
     else:
         limit = LOG_CHUNK if count > report.TAIL_LINES else report.TAIL_BYTES
     data, end = worker.read_log(job_id, -LOG_CHUNK, wait=0)[:2]
+    short = end > len(data)
+    if short:  # the chunk most likely begins inside a line: leave that line out
+        first = data.find(b"\n")
+        if 0 <= first < len(data) - 1:
+            data = data[first + 1:]
     args.out.output_tail, cut = report.tail_text(data, count, limit)
-    args.out.truncated = cut or end > len(data)
+    args.out.truncated = cut or short
 
 
 def set_job(args, job: dict, **more) -> None:
@@ -1341,9 +1346,32 @@ def print_tail(worker: Worker, job_id: str, lines: int) -> int:
     """Print the last `lines` lines. Returns where in the output they end."""
     data, end = worker.read_log(job_id, -LOG_CHUNK, wait=0)[:2]
     if lines > 0:
+        data = reaching_back(worker, job_id, data, end, lines)
         sys.stdout.buffer.write(b"".join(data.splitlines(keepends=True)[-lines:]))
         sys.stdout.buffer.flush()
     return end
+
+
+def line_breaks(data: bytes) -> int:
+    """How many line endings `data` holds, counted as `bytes.splitlines` splits."""
+    return data.count(b"\n") + data.count(b"\r") - data.count(b"\r\n")
+
+
+def reaching_back(worker: Worker, job_id: str, data: bytes, end: int, lines: int) -> bytes:
+    """`data`, which ends at `end` of a job's output, with enough of what came before
+    it to hold `lines` whole lines, or all of the output."""
+    chunks, start, breaks = [data], end - len(data), line_breaks(data)
+    while breaks <= lines and start > 0:
+        offset = max(0, start - LOG_CHUNK)
+        earlier = worker.read_log(job_id, offset, wait=0)[0][:start - offset]
+        if len(earlier) != start - offset:
+            break
+        breaks += line_breaks(earlier)
+        if earlier.endswith(b"\r") and chunks[-1].startswith(b"\n"):
+            breaks -= 1  # one ending, cut in two
+        chunks.append(earlier)
+        start = offset
+    return b"".join(reversed(chunks))
 
 
 def command_text(job: dict) -> str:
