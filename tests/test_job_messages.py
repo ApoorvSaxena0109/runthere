@@ -52,6 +52,12 @@ class NotStartedTests(Case):
         self.script("tool", b"#!/nonexistent/sh\n")
         self.assertIn("'./tool' is there", self.said(["./tool"], keep_workspace=True))
 
+    def test_a_program_that_is_not_executable_is_named(self):
+        self.script("tool", b"#!/bin/sh\n")
+        (self.project / "tool").chmod(0o644)
+        self.assertIn("'./tool' is there but is not executable (try: chmod +x)",
+                      self.said(["./tool"]))
+
     def test_a_program_that_is_missing_is_still_not_found(self):
         self.assertIn("'./absent' was not found on the worker", self.said(["./absent"]))
 
