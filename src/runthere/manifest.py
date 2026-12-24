@@ -10,6 +10,7 @@ import json
 import os
 import re
 import stat
+import sys
 import time
 import unicodedata
 from pathlib import Path
@@ -17,11 +18,15 @@ from pathlib import Path
 from . import OutOfTime, RunthereError, portable
 from .store import home, private_dir, write_json
 
-# Version control, local environments, caches and files that usually hold secrets.
-DEFAULT_IGNORES = (
-    ".git", "node_modules", "__pycache__", "*.pyc", ".venv", "venv", ".DS_Store",
+# Files that usually hold secrets.
+SECRETS = (
     ".env", ".env.*", "*.pem", "*.key", "id_rsa*", "id_ed25519*",
     ".ssh", ".aws", ".netrc", ".npmrc", ".pypirc", ".runthere",
+)
+# Version control, local environments, caches and secrets.
+DEFAULT_IGNORES = (
+    ".git", "node_modules", "__pycache__", "*.pyc", ".venv", "venv", ".DS_Store",
+    *SECRETS,
     "*.runthere-part", ".pytest_cache", ".mypy_cache", ".ruff_cache",
 )
 IGNORE_FILE = ".runthereignore"
@@ -101,6 +106,14 @@ def ignored(relative: str, patterns: list[str]) -> bool:
     if below and below(path):
         return True
     return bool(rooted) and any(_rooted(relative, pattern) for pattern in rooted)
+
+
+def _left_out(relative: str, patterns: list[str]) -> bool:
+    """Whether an upload leaves this out."""
+    if ignored(relative, patterns):
+        return True
+    # A Mac's disk usually ignores case: what opens `.env` gets `.ENV`.
+    return sys.platform == "darwin" and ignored(relative.casefold(), SECRETS)
 
 
 def check_path(path) -> str:
@@ -357,7 +370,7 @@ def scan(root: Path, cache: StatCache | None = None, until: float | None = None,
         kept = []
         for name in sorted(directories):
             relative = prefix + name
-            if ignored(relative, patterns):
+            if _left_out(relative, patterns):
                 if left_out is not None:
                     left_out.append(relative + "/")
                 continue
@@ -374,7 +387,7 @@ def scan(root: Path, cache: StatCache | None = None, until: float | None = None,
         directories[:] = kept
         for name in sorted(names):
             relative = prefix + name
-            if ignored(relative, of_files):
+            if _left_out(relative, of_files):
                 if left_out is not None:
                     left_out.append(relative)
                 continue

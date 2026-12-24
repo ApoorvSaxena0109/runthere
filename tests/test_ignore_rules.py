@@ -83,3 +83,29 @@ class SpellingTests(Project):
             self.assertEqual(self.sent(), ["data/1", "out/cache/1", "src/main.py"])
 
 
+class CapitalsTests(Project):
+    NAMES = (".ENV", ".Env.local", "server.KEY", "cert.PEM", "ID_RSA", ".SSH/config",
+             ".Aws/credentials", ".NETRC", "kept.txt")
+
+    def setUp(self):
+        super().setUp()
+        for name in self.NAMES:
+            self.write(name)
+
+    @unittest.skipIf(os.name == "nt", "Windows ignores case in every pattern")
+    def test_secrets_are_left_out_whatever_their_capitals_on_a_mac(self):
+        with mock.patch.object(sys, "platform", "darwin"):
+            self.assertEqual(self.sent(), ["kept.txt"])
+
+    @unittest.skipIf(os.name == "nt", "Windows ignores case in every pattern")
+    def test_the_users_own_patterns_and_other_systems_keep_case(self):
+        self.write(manifest.IGNORE_FILE, b"KEPT.txt\n")
+        with mock.patch.object(sys, "platform", "darwin"):
+            self.assertEqual(self.sent(), ["kept.txt"])
+        with mock.patch.object(sys, "platform", "linux"):
+            # Read back by name: a Mac's disk may hold them under these spellings only.
+            self.assertEqual(len(self.sent()), len(self.NAMES))
+
+
+if __name__ == "__main__":
+    unittest.main()
