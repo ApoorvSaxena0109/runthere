@@ -28,7 +28,7 @@ from . import (RunthereError, __version__, access, blobs, limits as bounds, mani
                results, security, system, workspace)
 from .auth import WorkerAuth
 from .jobs import FINISHED, Busy, JobManager, env_file_problem
-from .store import write_json
+from .store import flush_disk, write_json
 
 LOG_CHUNK = 64 * 1024
 LONG_POLL_SECONDS = 20
@@ -506,6 +506,7 @@ class Handler(BaseHTTPRequestHandler):
         if answer:  # sent without the lock: a slow reader must not hold up other uploads
             return self._json(answer)
 
+        flush_disk()  # the upload, before the job can be run or lost
         jobs.enqueue(job)
         summary = "".join(ch if ch.isprintable() else " " for ch in " ".join(command))
         self._event(f"job {job['id']} queued: {summary[:100]}")

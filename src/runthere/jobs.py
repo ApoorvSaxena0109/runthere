@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 
 from . import RunthereError, limits as bounds, owner, processes, results, system, workspace
-from .store import private_dir, read_json, write_json
+from .store import flush_disk, private_dir, read_json, write_json
 
 FINISHED = frozenset({"succeeded", "failed", "cancelled", "timeout", "lost"})
 
@@ -593,7 +593,9 @@ class JobManager:
                 self._note(job, "cancelled because the worker was stopped")
         # Listed before the job counts as finished, so a client never sees half a list.
         changes = self._changes_made(job)
+        flush_disk()  # the results, before the record says the job ended
         self._update(job, state=state, exit_code=code, finished=time.time(), changes=changes)
+        flush_disk()  # and that record, or a power cut now would call the job lost
 
     def _say(self, job: dict, text: str) -> None:
         """A line of runthere's own in a job's output, and in the owner's log."""

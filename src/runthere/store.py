@@ -15,6 +15,14 @@ def home() -> Path:
     return Path(os.environ.get("RUNTHERE_HOME") or Path.home() / ".runthere")
 
 
+def flush_disk() -> None:
+    """Put on the disk whatever has been written. A job's record is flushed, so its files
+    must be too: after a power cut an uploaded file that was left empty would pass for one
+    the job changed, and be downloaded over the client's own."""
+    if hasattr(os, "sync"):  # not on Windows, where there is no worker
+        os.sync()
+
+
 def private_dir(path: Path) -> Path:
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.chmod(path, 0o700)
