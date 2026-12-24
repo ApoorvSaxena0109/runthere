@@ -37,6 +37,7 @@ VERSION_CONTROL = frozenset({".git", ".hg", ".svn", "git~1"})
 # Read by agents or holding keys: written only when asked for by name, as are all
 # names that start with a dot.
 PROTECTED = ("claude.md", "claude.local.md", "agents.md", "agents.override.md", "gemini.md",
+             "agent.md", "qwen.md", "opencode.json", "opencode.jsonc",
              "*.pem", "*.key", "id_rsa*", "id_ed25519*")
 
 
@@ -430,6 +431,14 @@ def _check_folder(plan: _Wanted) -> None:
         raise _Conflict("its folder became a link while it was being fetched")
 
 
+def _new_mode(mode: int) -> int:
+    """The mode of a file that was not here: the job's, within what this user's umask
+    allows. Never set-id, and always readable and writable by its owner."""
+    mask = os.umask(0o077)  # the only way to read it
+    os.umask(mask)
+    return manifest.permissions(mode) & ~mask | 0o600
+
+
 def _receive(response, plan: _Wanted, offset: int, deadline: float | None) -> bool:
     """Take one file from the stream and put it in place; False if it did not verify."""
     left = _header(response, plan, offset)
@@ -478,7 +487,7 @@ def _receive(response, plan: _Wanted, offset: int, deadline: float | None) -> bo
             if current != plan.local:
                 raise _Conflict("changed here while it was being fetched")
             # Never set-id: the content is the worker's.
-            mode = info.st_mode & 0o777 if info else manifest.permissions(plan.mode)
+            mode = info.st_mode & 0o777 if info else _new_mode(plan.mode)
             if os.name != "nt":  # there chmod only sets read-only, which blocks the rename
                 os.chmod(partial, mode)
             portable.replace(partial, plan.target)
