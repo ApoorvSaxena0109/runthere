@@ -19,6 +19,7 @@ Two words are used throughout: the **worker** is the machine that does the work,
 - [When the client cannot reach the worker](#when-the-client-cannot-reach-the-worker)
 - [Several machines](#several-machines)
 - [Keep the worker running](#keep-the-worker-running)
+- [Stay in charge of the worker](#stay-in-charge-of-the-worker)
 - [Take access back](#take-access-back)
 - [Uninstall](#uninstall)
 - [runthere or plain SSH](#runthere-or-plain-ssh)
@@ -268,6 +269,24 @@ nohup runthere serve > runthere.log 2>&1 &
 The log holds the pairing code, so keep it private. Stop that `serve` with `kill` and its process ID. Make sure the machine does not go to sleep while it works.
 
 The worker keeps its certificate and tokens in `~/.runthere`, so after a restart paired clients still work, unless the worker's address changed. For a new address, set `RUNTHERE_ADDRESS=new-ip:7722` on the client, or pair again.
+
+## Stay in charge of the worker
+
+The owner of the worker decides what happens on it. Run these there, in any terminal:
+
+```bash
+runthere worker status          # is it shared, is a pairing code open, who holds a token, what runs
+runthere worker pause           # accept and start nothing new; running jobs carry on
+runthere worker pause --now     # the same, and cancel the running jobs
+runthere worker resume
+runthere worker cancel <job-id> # or --all
+runthere worker stop            # shut down without finding the window it runs in
+runthere worker log             # pairings, jobs, cancellations, pauses
+```
+
+A pause lasts until you resume, also across restarts. Jobs that are waiting stay waiting while `serve` runs; like all unfinished jobs they are marked lost if it stops. A client that asks for new work meanwhile is told that the owner has paused the worker.
+
+These commands are for you, not a fence against the jobs. Without `--docker` a job runs as you and can undo a pause or edit the log.
 
 ## Take access back
 

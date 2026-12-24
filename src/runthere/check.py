@@ -99,6 +99,7 @@ def overview(workers: list, directory: Path) -> dict:
             for key in ("os", "cpus", "load", "memory_gb", "disk_free_gb", "gpus", "power",
                         "running", "queued", "slots"):
                 found[key] = status[key]
+            found["paused"] = status.get("paused") is True
         except RunthereError as exc:
             found.update(reachable=not isinstance(exc, Unreachable), error=str(exc))
         except (KeyError, TypeError, ValueError, AttributeError):
@@ -135,7 +136,8 @@ def _power(facts: dict) -> str:
 
 def _state(facts: dict) -> str:
     free = facts["running"] + facts["queued"] < facts["slots"]
-    return f"{'free' if free else 'busy'} ({facts['running']} running, {facts['queued']} queued)"
+    word = "paused" if facts.get("paused") is True else "free" if free else "busy"
+    return f"{word} ({facts['running']} running, {facts['queued']} queued)"
 
 
 def render(data: dict) -> list[str]:

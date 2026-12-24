@@ -13,6 +13,7 @@ First release.
 - **Long jobs.** A queue, `--detach`, `--timeout`, a `--max-wait` budget for the whole command, and `wait`, `jobs`, `logs`, `pull`, `cancel` and `rm`. Jobs keep running when the connection drops, and the same command on the same files attaches to its unfinished job.
 - **Results.** `-o`, `pull` and `--changed` bring files back without overwriting local changes. Conflicts are reported, deletions are listed but never applied, and protected files such as dotfiles are written only when named.
 - **Comparing machines.** `runthere check` (alias `status`) compares this machine with the worker: hardware, tools, link speed and upload size. With several saved workers it lists them all.
+- **The owner stays in charge.** On the worker, `runthere worker status`, `pause`, `resume`, `cancel`, `stop` and `log` show and control what runs there.
 - **Several workers**, managed with `hosts`, `use`, `forget` and `--host`.
 - **For programs and AI agents.** `--json` prints one object with the outcome and the next command to run; exit codes are fixed; `runthere agent install` and `agent show` provide instructions for coding agents.
 - `runthere tunnel` for a client that cannot reach the worker directly, over SSH.

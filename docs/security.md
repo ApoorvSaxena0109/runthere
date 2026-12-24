@@ -33,11 +33,13 @@ runthere exists to run commands sent from another machine. **Treat a token like 
 | A job that plants links or pipes to get at the worker's files | The worker opens a job's files one folder at a time without following links, and serves regular files only. |
 | A job or worker that tries to overwrite your files | The client checks every path and content the worker sends. It writes only inside the destination, leaves a file that differs locally unless it is what you uploaded for the job, what runthere last wrote there, or a file the job created that you named, in the folder you sent the job from, and have not touched since (on a machine with no record of the upload it has to take the worker's word for what the job started from), never writes into `.git`, `.hg` or `.svn`, and writes dotfiles, agent instruction files and key files only when you name them. Deletions are never applied. |
 | Leaking the owner's secrets to jobs | Jobs start with a short allowlist of environment variables, without names that look like keys, tokens or passwords. Without `--docker` this prevents accidents only: a job can still read your files and the environment of `runthere serve`. |
+| Work you did not expect | `runthere worker status` shows tokens and running jobs, `pause`, `cancel` and `stop` act on them, and `runthere worker log` records pairings and jobs. Text from clients is stripped of terminal control sequences before these show it. |
 | Secrets passed with `--env` | They are kept in memory, not in the job record. With `--docker` they reach the container through a file only you can read, deleted when the job ends, not through the command line. |
 
 ## What is not protected
 
 - **Without `--docker`, there is no sandbox.** A job can read, change and delete anything your user can, including runthere's own files, and it can create new tokens. Only give tokens to yourself or people you would let log in as you.
+- **The owner's controls and log are ordinary files.** Without `--docker` a job can lift a pause, cancel other jobs, stop the worker, or rewrite or delete the log. `pause`, `resume` and `stop` refuse to run inside a job, which only prevents accidents. The log blanks what looks like a secret in a command line, but cannot know every shape.
 - **There are no limits on what a job uses.** Processor time, memory, disk space and the size of its log are not capped. `--timeout` is set by the client, not by the worker.
 - **Downloaded results are untrusted code.** A job can change any file it was given, and `--changed` brings such changes back: a build script or source file you run next runs on your machine. Read the changes first if you do not trust the job.
 - **A dishonest worker can change your uploaded files.** It can claim a job modified a file that you have not touched, and `-o` or `--changed` would then replace it.
@@ -55,7 +57,7 @@ runthere keeps its files in `~/.runthere`, or in `RUNTHERE_HOME`. The folder is 
 
 | Machine | What is there |
 |---|---|
-| Worker | The certificate and its private key, hashes of tokens, uploaded project files, job folders and logs, and each token's cache folder |
+| Worker | The certificate and its private key, hashes of tokens, uploaded project files, job folders and logs, each token's cache folder, and an event log with client labels, addresses and command lines |
 | Client | Saved workers with their **tokens in plain text**, and for each job its worker, project folder and uploaded file hashes |
 
 Finished jobs are deleted after 7 days (`serve --keep-days`), and uploaded files that have not been used for that long are dropped. `serve` removes these when it starts and then hourly. At the same time it removes the cache of a revoked or expired token once no job of it is unfinished, and the uploaded files of a revoked token.

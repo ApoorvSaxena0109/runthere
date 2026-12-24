@@ -16,7 +16,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import RunthereError, processes, results, system
+from . import RunthereError, owner, processes, results, system
 from .store import private_dir, read_json, write_json
 
 FINISHED = frozenset({"succeeded", "failed", "cancelled", "timeout", "lost"})
@@ -105,6 +105,7 @@ class JobManager:
         self.closing = False
         self.tools_lock = threading.Lock()
         self.image_tools: tuple[str, dict] | None = None  # of the image with that ID
+        self.control = owner.Control(self.root.parent)  # the owner's pause and log
         self.jobs = self._load()
         self.threads = [threading.Thread(target=self._work, daemon=True) for _ in range(slots)]
         for thread in self.threads:
@@ -125,6 +126,7 @@ class JobManager:
             if job["state"] not in FINISHED:
                 self._stop_leftovers(job_id, job)
                 job.update(state="lost", finished=time.time())
+                owner.note_job_state(self.control, job, {"state": "lost"})
                 with contextlib.suppress(OSError):
                     self._save(job)
             jobs[job_id] = job
@@ -153,6 +155,7 @@ class JobManager:
     def _update(self, job: dict, **changes) -> None:
         with self.lock:
             job.update(changes)
+            owner.note_job_state(self.control, job, changes)
             self._save(job)
 
     def active_count(self) -> int:
@@ -318,6 +321,9 @@ class JobManager:
                 self._fail(job_id, exc)
 
     def _process(self, job_id: str) -> None:
+        # While the owner has paused the worker, this thread holds the job it took.
+        if not owner.wait_until_resumed(self.control, lambda: self.closing):
+            return  # still queued
         with self.lock:
             job = self.jobs.get(job_id)
             if self.closing or not job or job["state"] != "queued":
@@ -343,6 +349,7 @@ class JobManager:
             self._update(job, state="failed", exit_code=127, finished=time.time())
         except OSError:  # for example a full disk; keep the state right in memory
             job.update(state="failed", exit_code=127, finished=time.time())
+            owner.note_job_state(self.control, job, {"state": "failed"})
 
     def _command(self, job: dict) -> tuple[list[str], dict]:
         directory = self.directory(job["id"])

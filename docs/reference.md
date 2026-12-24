@@ -60,6 +60,21 @@ Withdraw access at once. New requests are refused, and the token's queued and ru
 
 Expiry is gentler: an expired token is refused and its queued jobs are cancelled, but a job already running finishes.
 
+### `runthere worker`
+
+The owner's view of the worker, and the controls. These act on the files of the worker on this machine: nothing is sent over the network and no token is needed, so whoever can write the files of `RUNTHERE_HOME` can use them.
+
+| Command | What it does |
+|---|---|
+| `runthere worker status` | Whether `serve` runs, whether it is paused, whether a pairing code is open (never the code), tokens, unfinished jobs with their commands, and disk use. `--json` prints it in the [usual envelope](#output-for-programs), under `data` |
+| `runthere worker pause` | Refuse new jobs and uploads, and start nothing that is waiting. `--now` also cancels the running jobs. The pause lasts until `resume`, also across restarts. Pairing stays possible, and finished results can still be downloaded |
+| `runthere worker resume` | Accept and start jobs again |
+| `runthere worker cancel ID` or `--all` | Cancel a job, or every running and queued one, whoever sent it |
+| `runthere worker stop` | Shut `serve` down, cancelling what runs. Waits up to 30 seconds |
+| `runthere worker log` | The last 40 events: pairings, jobs, cancellations, pauses, revocations. `--tail N` for more or fewer |
+
+`pause`, `resume` and `stop` refuse to run inside a runthere job. That prevents accidents only. Command lines in the log have what looks like a secret blanked; `--env` values and pairing codes are never written to it.
+
 ### `runthere tunnel user@server`
 
 Forward port `--port` (default 7722) on the server's loopback address back to this machine, using `ssh -R`. On the server, use the IP `127.0.0.1`. Runs until Ctrl+C. SSH options such as keys and jump hosts come from your `~/.ssh/config`.
@@ -96,7 +111,7 @@ Compare this machine with a worker, to decide where to run something. `runthere 
 With one saved worker, with `RUNTHERE_TOKEN` set, or with `--host NAME`, it reports:
 
 - **Both machines:** operating system, CPU count and load, memory, free disk, GPUs, power source and battery, and the versions of `python3`, `node`, `gcc`, `g++`, `clang`, `make`, `cmake`, `cargo`, `go`, `java`, `docker` and `nvcc`, whether `python3` can make a virtual environment, and the `torch`, `tensorflow`, `jax` and `numpy` installed for that `python3` (read from their metadata, not imported; packages installed with `pip --user` are not seen).
-- **The worker:** running and queued jobs, slots and, with `serve --docker`, the image. The tools listed are then those inside the image. `check` never fetches an image.
+- **The worker:** whether its owner has paused it, running and queued jobs, slots and, with `serve --docker`, the image. The tools listed are then those inside the image. `check` never fetches an image.
 - **The link:** latency, and the speed of sending 4 MB.
 - **The project in the current directory:** files, size, and how much of it the worker does not hold yet. Nothing is uploaded and no job is made. Skipped in a home or root directory.
 
@@ -200,7 +215,7 @@ It can be exceeded by a few seconds: a request already under way gets at least 3
 
 ## Output for programs
 
-`check`, `run`, `wait`, `jobs`, `logs`, `pull`, `cancel`, `rm`, `hosts`, `agent install` and `agent show` accept `--json`. stdout then carries exactly one JSON object, also when the command line is wrong; messages for people stay on stderr. `run --json` does not stream the job's output.
+`check`, `run`, `wait`, `jobs`, `logs`, `pull`, `cancel`, `rm`, `hosts`, `agent install`, `agent show` and `worker status` accept `--json`. stdout then carries exactly one JSON object, also when the command line is wrong; messages for people stay on stderr. `run --json` does not stream the job's output.
 
 | Field | Meaning |
 |---|---|
@@ -212,11 +227,11 @@ It can be exceeded by a few seconds: a request already under way gets at least 3
 | `output_tail` | The end of the output: at most 10 lines and 2 KB while running, and 100 lines and 16 KB when finished (64 KB if `--tail` asks for more than 100 lines). Of a line redrawn with a carriage return only the last drawing is kept; terminal colour codes are removed |
 | `downloaded`, `conflicts`, `skipped` | Paths written; paths left alone, as `{"path", "reason"}`. Each list holds at most 50 and has a `_total` |
 | `unchanged_total` | Files that needed no writing |
-| `data` | What the command looked up: `here`, `there`, `link` and `project`, or `workers` (`check`); `jobs`, the newest 20 (`jobs`); `files` and `deleted` (`jobs JOB_ID`); `hosts`; `removed` (`rm`); `installed` or `skill` (`agent`); `into`, `deleted`, `listed` and `unmatched` (downloads). Lists are capped at 50 and have a `_total` |
+| `data` | What the command looked up: `here`, `there`, `link` and `project`, or `workers` (`check`); `jobs`, the newest 20 (`jobs`); `files` and `deleted` (`jobs JOB_ID`); `hosts`; `removed` (`rm`); `installed` or `skill` (`agent`); `into`, `deleted`, `listed` and `unmatched` (downloads); `serving`, `paused`, `pairing`, `tokens`, `jobs`, `disk`, `server`, `service` and `notes` among others (`worker status`). Lists are capped at 50 and have a `_total` |
 | `error` | `{"type", "message"}` or null |
 | `next` | One command to run, or null |
 
-Error types: `usage`, `unreachable`, `auth` (no token, or it was refused), `certificate`, `busy`, `not_found`, `conflict`, `too_large`, `transfer` and `internal`.
+Error types: `usage`, `unreachable`, `auth` (no token, or it was refused), `certificate`, `busy` (also: the worker's owner has paused it), `not_found`, `conflict`, `too_large`, `transfer` and `internal`.
 
 **`next`.** Run it, and what it returns, until it is null; this comes to an end once the job does. It is `wait` while a job is unfinished (or the same `run` if the time ran out during the upload), `logs --tail 200` after a failed job whose output was cut, `jobs JOB_ID` after a conflict, a skipped file or too many changes, and `check` when the worker cannot be reached or refuses the token. A `check` never suggests anything. `next` never cancels or removes a job, and never adds `--new` or `--follow`.
 
@@ -263,4 +278,6 @@ Without Docker, jobs also inherit a short list from the environment of `runthere
 |---|---|
 | `hosts.json` | Saved workers and their tokens, readable only by you |
 | `server/` | The worker's certificate and key, token hashes, uploaded files, job files and caches |
+| `server/events.log` | The worker's event log, shown by `runthere worker log`; readable only by you. At 1 MB it becomes `events.log.1`, replacing the last one |
+| `server/control/`, `server/running.json` | The owner's requests to a running `serve`, and what it says about itself |
 | `cache/` | On the client, hashes of project files, so unchanged ones are not read again. Safe to delete |

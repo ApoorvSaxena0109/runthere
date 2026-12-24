@@ -72,6 +72,7 @@ Messages from runthere start with `runthere:`. Find yours below. `runthere check
 | `the project is ... MB, over the worker's ... MB limit` | Leave data out with `.runthereignore`, or raise `serve --max-upload-mb`. |
 | `the worker does not have enough free disk space` | Free disk space on the worker, for example with `runthere rm <job-id>`. |
 | `the worker is busy` | You used `--no-queue`. Without it, the job waits its turn. |
+| `the owner of this machine has paused it` | Nothing new is accepted until `runthere worker resume` is run on the worker. If it is not your machine, ask its owner. |
 | `you already have 20 unfinished jobs` | Wait for some, or cancel them with `runthere cancel <job-id>`. |
 | `job ... already has this command and these files` | You are watching the job you started before. Add `--new` to start another. |
 | `job ... not found on this worker` | List jobs with `runthere jobs`. With several workers, add `--host NAME`. Finished jobs are deleted after 7 days. |

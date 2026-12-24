@@ -19,7 +19,7 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import (DEFAULT_PORT, OutOfTime, RunthereError, __version__, agent, check, download,
+from . import (DEFAULT_PORT, OutOfTime, RunthereError, __version__, agent, check, download, owner,
                portable, records, report, security, system)
 from .auth import WorkerAuth
 from .client import Unreachable, Worker, pair
@@ -229,11 +229,12 @@ def cmd_serve(args) -> int:
 
     directory = server_dir()
     instance = open(directory / "serve.lock", "a")
-    try:
-        portable.lock(instance, blocking=False)
-    except BlockingIOError:
+    if not owner.acquire_serve_lock(instance):  # retried: `worker status` probes it
         raise RunthereError("`runthere serve` is already running on this machine. For a new "
-                            "pairing code:  runthere code") from None
+                            "pairing code:  runthere code")
+    control = owner.Control(directory)
+    control.clear_stop()  # a request meant for an earlier server
+    control.clear_running()
 
     if args.docker and not find_docker():
         raise RunthereError("--docker was given but the docker command is not installed")
@@ -278,13 +279,22 @@ def cmd_serve(args) -> int:
 
     for each in stops:
         signal.signal(each, stop)
+    control.mark_running(args.bind, server.server_port)
+    control.log("serve", bind=args.bind, port=server.server_port, pid=os.getpid())
     try:
         server.serve_forever()
+        # Only the owner's `worker stop` ends the loop. A signal must not cut the clean-up short.
+        for each in stops:
+            signal.signal(each, lambda *_: None)
+        with contextlib.suppress(OSError):
+            say("\nStopped by `runthere worker stop`; running jobs are being cancelled.")
     except KeyboardInterrupt:
         with contextlib.suppress(OSError):  # the terminal may be gone
             say("\nStopping; running jobs are being cancelled.")
     finally:
         server.server_close()
+        control.clear_running()
+        control.log("stopped", pid=os.getpid())
     return 0
 
 
@@ -304,6 +314,7 @@ def cmd_new_token(args) -> int:
     fingerprint = security.ensure_certificate(directory)[2]
     label = args.name or "created on this machine"
     token_id, secret, expires = WorkerAuth(directory).issue(label, args.token_days)
+    owner.Control(directory).log("new-token", token=token_id, label=label)
 
     say(f"Token {token_id} for {ip}:{port}, expires: {when(expires)}. It is shown only once.\n")
     print(security.encode_token(ip, port, fingerprint, secret), flush=True)
@@ -333,6 +344,7 @@ def cmd_revoke(args) -> int:
     for token_id in targets:
         if not auth.revoke(token_id):
             raise RunthereError(f"no token with ID {token_id}")
+        owner.Control(server_dir()).log("revoke", token=token_id)
         say(f"Revoked {token_id}.")
     return 0
 
@@ -1090,7 +1102,8 @@ def cmd_rm(args) -> int:
     return 0
 
 
-WORKER_COMMANDS = (cmd_serve, cmd_code, cmd_new_token, cmd_tokens, cmd_revoke, cmd_tunnel)
+WORKER_COMMANDS = (cmd_serve, cmd_code, cmd_new_token, cmd_tokens, cmd_revoke, cmd_tunnel,
+                   *owner.COMMANDS)
 
 
 def refuse_on_windows(args) -> None:
@@ -1196,6 +1209,7 @@ def build_parser() -> Parser:
     sub = command("revoke", cmd_revoke, "[worker] revoke a token")
     sub.add_argument("token_id", nargs="?")
     sub.add_argument("--all", action="store_true")
+    owner.add_parser(commands)
     sub = command("tunnel", cmd_tunnel, "[worker] let an SSH server reach this machine")
     sub.add_argument("target", help="user@server, as you would give it to ssh")
     sub.add_argument("--port", type=port_number, default=DEFAULT_PORT)

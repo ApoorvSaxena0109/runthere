@@ -485,7 +485,7 @@ class WorkerCommandTests(unittest.TestCase):
         home = temporary_directory(self) / "home"
         as_windows(self)
         for command in (["serve"], ["code"], ["new-token"], ["tokens"], ["revoke", "--all"],
-                        ["tunnel", "me@host"]):
+                        ["tunnel", "me@host"], ["worker", "status"], ["worker", "stop"]):
             errors = io.StringIO()
             with self.subTest(command=command), mock.patch.object(sys, "stderr", errors), \
                     mock.patch.dict(os.environ, {"RUNTHERE_HOME": str(home)}):

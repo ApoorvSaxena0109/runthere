@@ -156,7 +156,8 @@ The skill goes where Claude Code, Codex, Cursor and Gemini CLI look for skills; 
 - **Keep the worker on a network you trust,** a VPN or an SSH tunnel. Do not open its port to the internet.
 - **Results are code from another machine.** Look before you run what a job changed.
 - **Take access back** on the worker: `runthere tokens` lists the tokens, `runthere revoke <token-id>` withdraws one. Tokens also expire after 30 days.
-- **Stop sharing** with Ctrl+C in the terminal that runs `runthere serve`.
+- **See and control what runs** on the worker: `runthere worker status` shows who has access and what is running, `runthere worker pause` holds new work, `cancel` stops a job and `log` shows what happened.
+- **Stop sharing** with Ctrl+C in the terminal that runs `runthere serve`, or with `runthere worker stop`.
 
 [What is protected and what is not](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/security.md). Report vulnerabilities as described in [SECURITY.md](https://github.com/ApoorvSaxena0109/runthere/blob/main/SECURITY.md).
 

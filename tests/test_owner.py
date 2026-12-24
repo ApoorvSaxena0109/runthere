@@ -1,0 +1,623 @@
+"""The owner's view and controls. Loopback only, every file in a temporary directory."""
+
+import contextlib
+import fcntl
+import io
+import json
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from workercase import WorkerCase, frames, job_body, manifest_of
+
+from runthere import RunthereError, cli, jobs as jobs_module, owner, processes, server, store
+from runthere.auth import WorkerAuth
+
+SLEEP = ["sleep", "30"]
+ESCAPES = "\x1b[2J\x1b]0;title\x07\u202egpj.\x9b31m\x00\r\nend"
+
+
+def isolate(case) -> Path:
+    """A temporary HOME and RUNTHERE_HOME, and no job id inherited from outside."""
+    temporary = tempfile.TemporaryDirectory()
+    case.addCleanup(temporary.cleanup)
+    root = Path(temporary.name).resolve()
+    patch = mock.patch.dict(os.environ, {
+        "RUNTHERE_HOME": str(root / "home"), "HOME": str(root / "user"),
+        "XDG_CONFIG_HOME": str(root / "user" / ".config"),
+    })
+    patch.start()
+    case.addCleanup(patch.stop)
+    os.environ.pop("RUNTHERE_JOB_ID", None)
+    return root
+
+
+def invoke(*argv):
+    """`runthere worker ...` as typed: (code, stdout, stderr)."""
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = cli.main(["worker", *argv])
+    return code, out.getvalue(), err.getvalue()
+
+
+def record(directory: Path, job_id: str, **fields) -> Path:
+    job = {"id": job_id, "token_id": "abcd1234", "command": ["make"], "state": "queued",
+           "created": time.time() - 65, "started": None, "finished": None, "exit_code": None,
+           "timeout": None, "project": "proj", **fields}
+    folder = directory / "jobs" / job_id
+    (folder / "work").mkdir(parents=True, exist_ok=True)
+    store.write_json(folder / "job.json", job)
+    return folder
+
+
+@contextlib.contextmanager
+def serve_lock(directory: Path):
+    with open(directory / "serve.lock", "a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+
+
+def install_fake_service():
+    """The files service.py writes, in the temporary HOME. No service manager is involved."""
+    for platform in ("linux", "darwin"):
+        user = Path(os.environ["HOME"])
+        path = (user / "Library" / "LaunchAgents" / "runthere.worker.plist" if platform == "darwin"
+                else user / ".config" / "systemd" / "user" / "runthere.service")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("fake")
+
+
+class Live(WorkerCase):
+    """A real server that holds serve.lock the way `runthere serve` does."""
+
+    def setUp(self):
+        self.root = isolate(self)
+        self.directory = store.server_dir()
+        self.control = owner.Control(self.directory)
+        lock = open(self.directory / "serve.lock", "a")
+        self.addCleanup(lock.close)
+        self.assertTrue(owner.acquire_serve_lock(lock))
+        self.control.clear_stop()
+        self.server = server.WorkerServer(("127.0.0.1", 0), self.directory, max_upload_mb=8)
+        self.control.mark_running("127.0.0.1", self.server.server_address[1])
+
+        def serve():
+            try:
+                self.server.serve_forever(poll_interval=0.05)
+            finally:
+                self.server.server_close()
+                self.control.clear_running()
+                lock.close()
+
+        self.thread = threading.Thread(target=serve, daemon=True)
+        self.thread.start()
+        self.addCleanup(self.thread.join, 30)
+        self.addCleanup(self.server.shutdown)
+
+    def submit(self, client, command, **fields):
+        return self.post(client, "/v1/jobs", job_body(command=command, **fields))
+
+    def start(self, client, command=SLEEP, state="running") -> str:
+        status, reply = self.submit(client, command)
+        self.assertEqual(status, 201, reply)
+        self.until(lambda: self.state(reply["job"]["id"]) == state)
+        return reply["job"]["id"]
+
+    def state(self, job_id: str) -> str:
+        return self.server.jobs.jobs[job_id]["state"]
+
+    def until(self, condition):
+        deadline = time.monotonic() + 15
+        while not condition():
+            self.assertLess(time.monotonic(), deadline, "condition never held")
+            time.sleep(0.02)
+
+    def events(self) -> list:
+        return [(e["event"], e.get("job")) for e in self.control.read_log(500)[0]]
+
+
+class LiveTests(Live):
+    def test_status_of_a_serving_worker(self):
+        client = self.worker()
+        job = self.start(client, ["sh", "-c", "sleep 30"])
+        report = json.loads(invoke("status", "--json")[1])["data"]
+        self.assertTrue(report["serving"])
+        self.assertEqual(report["server"]["pid"], os.getpid())
+        self.assertEqual(report["server"]["port"], self.server.server_address[1])
+        self.assertEqual([(j["id"], j["state"], j["label"]) for j in report["jobs"]],
+                         [(job, "running", "test")])
+        self.assertNotIn("alive_pids", report["jobs"][0])
+        envelope = json.loads(invoke("status", "--json")[1])
+        self.assertEqual((envelope["command"], envelope["ok"], envelope["next"]),
+                         ("worker", True, None))
+        text = invoke("status")[1]
+        self.assertIn("Serving   yes: PID", text)
+        self.assertIn("sh -c 'sleep 30'", text)
+        self.assertNotIn(client.secret, text + json.dumps(report))
+
+    def test_pause_refuses_new_work_and_keeps_the_queued_job(self):
+        client = self.worker()
+        first = self.start(client)
+        second = self.start(client, ["true"], state="queued")
+        code, _, said = invoke("pause")
+        self.assertEqual(code, 0)
+        self.assertIn(f"still running ({first})", said)
+
+        status, reply = self.submit(client, ["echo", "no"])
+        self.assertEqual((status, reply), (503, {"error": owner.PAUSED_MESSAGE}))
+        status, reply = self.post(client, "/v1/blobs", frames(b"data"))
+        self.assertEqual((status, reply), (503, {"error": owner.PAUSED_MESSAGE}))
+        self.assertEqual(self.stored(), [])
+        status, reply = self.submit(client, ["cat", "f0"], files=manifest_of(b"data"),
+                                    dry_run=True)
+        self.assertEqual(status, 200)
+        self.assertIn("missing", reply)
+        status, reply = self.submit(client, SLEEP)  # the same as the unfinished job
+        self.assertEqual((status, reply["job"]["id"]), (200, first))
+
+        self.assertEqual(invoke("cancel", first)[0], 0)
+        time.sleep(0.6)
+        self.assertEqual(self.state(second), "queued")
+        self.assertEqual(len(self.server.jobs.jobs), 2)
+
+        self.assertEqual(invoke("resume")[0], 0)
+        self.until(lambda: self.state(second) == "succeeded")
+        self.assertEqual(self.submit(client, ["true"])[0], 201)
+
+    def test_pause_now_cancels_what_runs_and_nothing_else(self):
+        client = self.worker()
+        first = self.start(client)
+        second = self.start(client, ["true"], state="queued")
+        code, _, said = invoke("pause", "--now")
+        self.assertEqual(code, 0)
+        self.assertIn(f"job {first}: cancelled", said)
+        self.assertEqual((self.state(first), self.state(second)), ("cancelled", "queued"))
+
+    def test_cancel_one_and_all(self):
+        client = self.worker()
+        first = self.start(client)
+        second = self.start(client, ["sleep", "31"], state="queued")
+        third = self.start(client, ["sleep", "32"], state="queued")
+        code, _, said = invoke("cancel", second)
+        self.assertEqual(code, 0)
+        self.assertIn(f"Job {second}: cancelled", said)
+        self.assertEqual(self.state(first), "running")
+        code, _, said = invoke("cancel", "--all")
+        self.assertEqual(code, 0, said)
+        self.assertEqual({self.state(j) for j in (first, second, third)}, {"cancelled"})
+        self.assertEqual(self.control.cancel_requests(), [])
+        code, _, said = invoke("cancel", first)
+        self.assertEqual(code, 0)
+        self.assertIn("already finished: cancelled", said)
+        self.assertNotIn("requested", said)
+        self.assertIn(("cancel", first), self.events())
+
+    def test_stop_through_the_flag(self):
+        client = self.worker()
+        first = self.start(client)
+        second = self.start(client, ["true"], state="queued")
+        code, _, said = invoke("stop")
+        self.assertEqual(code, 0, said)
+        self.assertIn("The worker has stopped.", said)
+        self.assertIn(f"job {first}: cancelled", said)
+        self.assertIn(f"will not run: {second}", said)
+        self.assertNotIn("service", said)
+        self.assertFalse(self.control.is_serving())
+        self.assertFalse(self.control.stop_requested())
+        self.assertFalse(self.control.running_path.exists())
+
+    def test_stop_mentions_the_background_service(self):
+        install_fake_service()
+        code, _, said = invoke("stop")
+        self.assertEqual(code, 0)
+        self.assertIn("starts again at next login", said)
+        self.assertIn("runthere service remove", said)
+
+    def test_the_log_tells_the_life_of_a_job(self):
+        client = self.worker()
+        secret = "hunter2hunter2"
+        status, reply = self.post(client, "/v1/jobs", job_body(
+            command=["sh", "-c", "exit 3", f"--api-key={secret}"], env={"PRIVATE": secret}))
+        self.assertEqual(status, 201)
+        job = reply["job"]["id"]
+        self.wait(client, job)
+        self.until(lambda: ("finished", job) in self.events())
+        entries = [e for e in self.control.read_log(100)[0] if e.get("job") == job]
+        self.assertEqual([e["event"] for e in entries], ["queued", "started", "finished"])
+        self.assertEqual((entries[2]["state"], entries[2]["exit_code"]), ("failed", 3))
+        self.assertIn("seconds", entries[2])
+        self.assertNotIn(secret, self.control.log_path.read_text())
+        self.assertIn("exit_code=3", invoke("log")[1])
+
+
+class ClientViewTests(Live):
+    def test_a_client_is_told_that_the_worker_is_paused(self):
+        client = self.worker()
+        self.assertIs(client.status()["paused"], False)
+        invoke("pause")
+        self.assertIs(client.status()["paused"], True)
+        with self.assertRaises(RunthereError) as caught:
+            project = self.root / "project"
+            project.mkdir()
+            client.submit(project, ["true"])
+        self.assertEqual((str(caught.exception), caught.exception.kind),
+                         (owner.PAUSED_MESSAGE, "busy"))
+
+
+class FlagTests(unittest.TestCase):
+    def setUp(self):
+        self.root = isolate(self)
+        self.directory = store.server_dir()
+        self.control = owner.Control(self.directory)
+
+    def test_finished_states_match_the_job_manager(self):
+        self.assertEqual(owner.FINISHED, jobs_module.FINISHED)
+
+    def test_flags_are_private_and_persist(self):
+        self.assertIsNone(self.control.paused())
+        since = self.control.pause()["since"]
+        self.assertEqual(self.control.pause()["since"], since)
+        self.control.request_stop()
+        self.control.request_cancel("0123456789ab")
+        for path in (self.control.pause_path, self.control.stop_path,
+                     self.control.cancel_path / "0123456789ab"):
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        for path in (self.control.flags, self.control.cancel_path):
+            self.assertEqual(path.stat().st_mode & 0o777, 0o700)
+        again = owner.Control(self.directory)
+        self.assertEqual(again.paused()["since"], since)
+        self.assertEqual(again.take_cancel_requests(), ["0123456789ab"])
+        self.assertEqual(again.take_cancel_requests(), [])
+        self.assertTrue(again.stop_requested())
+        again.clear_stop()
+        self.assertFalse(again.stop_requested())
+        self.assertTrue(again.resume())
+        self.assertFalse(again.resume())
+
+    def test_bad_job_ids_never_become_file_names(self):
+        for bad in ("../../x", "0123456789AB", "0123456789ab\n", "0123456789abc", "", None):
+            with self.assertRaises(RunthereError):
+                self.control.request_cancel(bad)
+        self.assertEqual(invoke("cancel", "../x")[0], 125)
+        self.assertFalse(self.control.cancel_path.exists())
+
+    def test_a_damaged_pause_flag_still_pauses(self):
+        self.control.pause()
+        self.control.pause_path.write_text('{"since": ')
+        self.assertEqual(self.control.paused(), {"since": None})
+        self.assertIn("Paused    YES", invoke("status")[1])
+
+    def test_serving_is_decided_by_the_lock_alone(self):
+        self.assertFalse(self.control.is_serving())
+        self.assertFalse((self.directory / "serve.lock").exists())  # looking creates nothing
+        self.control.mark_running("0.0.0.0", 7722)  # stale: this process is very much alive
+        (self.directory / "serve.lock").touch()
+        self.assertFalse(self.control.is_serving())
+        self.assertFalse(self.control.report()["serving"])
+        self.assertIsNone(self.control.report()["server"])
+        with serve_lock(self.directory):
+            self.assertTrue(self.control.is_serving())
+            self.assertEqual(self.control.report()["server"]["port"], 7722)
+        self.assertFalse(self.control.is_serving())
+
+    def test_a_probe_does_not_make_serve_think_another_runs(self):
+        (self.directory / "serve.lock").touch()
+        with open(self.directory / "serve.lock") as probe:
+            fcntl.flock(probe, fcntl.LOCK_SH)
+            self.assertFalse(self.control.is_serving())  # two probes do not see each other
+            timer = threading.Timer(0.1, fcntl.flock, [probe, fcntl.LOCK_UN])
+            timer.start()
+            with open(self.directory / "serve.lock", "a") as handle:
+                self.assertTrue(owner.acquire_serve_lock(handle))
+            timer.join()
+
+    def test_nothing_serving(self):
+        record(self.directory, "aaaaaaaaaaaa", state="queued")
+        record(self.directory, "bbbbbbbbbbbb", state="succeeded", exit_code=0,
+               finished=time.time())
+        code, _, said = invoke("cancel", "aaaaaaaaaaaa")
+        self.assertEqual(code, 0)
+        self.assertIn("Nothing is serving", said)
+        self.assertEqual(self.control.cancel_requests(), [])
+        self.assertIn("already finished: succeeded (exit code 0)",
+                      invoke("cancel", "bbbbbbbbbbbb")[2])
+        code, _, said = invoke("cancel", "cccccccccccc")
+        self.assertEqual(code, 125)
+        self.assertIn("there is no job", said)
+        self.assertEqual(invoke("cancel")[0], 125)
+        self.assertEqual(invoke("cancel", "aaaaaaaaaaaa", "--all")[0], 125)
+        code, _, said = invoke("stop")
+        self.assertEqual((code, self.control.stop_requested()), (0, False))
+        self.assertIn("Nothing is serving", said)
+        code, _, said = invoke("pause", "--now")
+        self.assertEqual(code, 0)
+        self.assertIn("pause holds when `runthere serve` starts", said)
+        self.assertIsNotNone(self.control.paused())
+        self.assertIn("Resumed", invoke("resume")[2])
+        self.assertIn("was not paused", invoke("resume")[2])
+
+    def test_a_job_cannot_pause_resume_or_stop_by_accident(self):
+        with mock.patch.dict(os.environ, {"RUNTHERE_JOB_ID": "0123456789ab"}):
+            for argv in (["pause"], ["resume"], ["stop"]):
+                code, _, said = invoke(*argv)
+                self.assertEqual(code, 125)
+                self.assertIn("this is a runthere job", said)
+            self.assertEqual(invoke("status")[0], 0)
+        self.assertIsNone(self.control.paused())
+        self.assertFalse(self.control.stop_requested())
+
+    def test_stop_says_when_the_worker_did_not_stop(self):
+        with serve_lock(self.directory), mock.patch.object(owner, "STOP_WAIT", 0.3):
+            self.control.mark_running("127.0.0.1", 1)
+            code, _, said = invoke("stop")
+        self.assertEqual(code, 125)
+        self.assertIn("has NOT stopped", said)
+        self.assertNotIn("has stopped.", said)
+
+    def test_stop_says_when_something_started_it_again(self):
+        install_fake_service()
+
+        def restart():
+            self.control.clear_stop()
+            self.control.mark_running("127.0.0.1", 2)
+
+        with serve_lock(self.directory):
+            self.control.mark_running("127.0.0.1", 1)
+            timer = threading.Timer(0.3, restart)
+            timer.start()
+            code, _, said = invoke("stop")
+            timer.join()
+        self.assertEqual(code, 125)
+        self.assertIn("something started it again", said)
+        self.assertIn("runthere service remove", said)
+
+    def test_cancel_reports_a_server_that_does_not_answer(self):
+        record(self.directory, "aaaaaaaaaaaa", state="running")
+        with serve_lock(self.directory), mock.patch.object(owner, "CANCEL_WAIT", 0.3):
+            code, _, said = invoke("cancel", "aaaaaaaaaaaa")
+        self.assertEqual(code, 125)
+        self.assertIn("has not stopped yet", said)
+
+    def test_service_paths(self):
+        self.assertIsNone(owner.service_file("linux"))
+        self.assertIsNone(owner.service_file("darwin"))
+        install_fake_service()
+        self.assertTrue(str(owner.service_file("linux")).endswith("systemd/user/runthere.service"))
+        self.assertTrue(str(owner.service_file("darwin")).endswith("runthere.worker.plist"))
+
+    @unittest.skipUnless(processes.LINUX, "needs /proc")
+    def test_processes_left_by_a_dead_worker_are_named_not_killed(self):
+        child = subprocess.Popen(
+            ["sleep", "30"], start_new_session=True,
+            env={"PATH": os.environ["PATH"], "RUNTHERE_JOB_ID": "aaaaaaaaaaaa"})
+        self.addCleanup(child.wait)
+        self.addCleanup(child.send_signal, signal.SIGKILL)
+        record(self.directory, "aaaaaaaaaaaa", state="running", pid=child.pid,
+               born=processes.started(child.pid))
+        time.sleep(0.1)
+        self.assertEqual(self.control.report()["jobs"][0]["alive_pids"], [child.pid])
+        code, _, said = invoke("cancel", "--all")
+        self.assertEqual(code, 125)
+        self.assertIn(f"PID {child.pid}", said)
+        self.assertIn(f"PID {child.pid}", invoke("stop")[2])
+        self.assertIsNone(child.poll())
+
+
+class ReportTests(unittest.TestCase):
+    def setUp(self):
+        self.root = isolate(self)
+        self.directory = store.server_dir()
+        self.control = owner.Control(self.directory)
+
+    def test_report_from_records(self):
+        auth = WorkerAuth(self.directory)
+        token_id, secret, _ = auth.issue("agent on the lab box", token_days=30)
+        old, _, _ = auth.issue("old", token_days=1e-9)
+        tokens = json.loads(auth.tokens_path.read_text())
+        tokens[token_id].update(last_used=time.time(), last_from="192.0.2.7")
+        store.write_json(auth.tokens_path, tokens)
+        code = auth.create_code()
+        record(self.directory, "aaaaaaaaaaaa", token_id=token_id, state="running",
+               started=time.time() - 5, command=["python", "train.py", "x" * 900],
+               env={"PRIVATE": "value-of-env"})
+        record(self.directory, "bbbbbbbbbbbb", token_id=old)
+        record(self.directory, "cccccccccccc", state="succeeded")
+        (self.directory / "cache" / old).mkdir(parents=True)
+        (self.directory / "cache" / old / "data").write_bytes(os.urandom(1 << 20))
+
+        report = self.control.report()
+        by_id = {job["id"]: job for job in report["jobs"]}
+        self.assertEqual(sorted(by_id), ["aaaaaaaaaaaa", "bbbbbbbbbbbb"])
+        running = by_id["aaaaaaaaaaaa"]
+        self.assertEqual(running["label"], "agent on the lab box")
+        self.assertLessEqual(len(running["command"]), 500)
+        self.assertLess(running["age"], 60)
+        self.assertGreaterEqual(by_id["bbbbbbbbbbbb"]["age"], 60)
+        self.assertEqual([t["expired"] for t in report["tokens"]], [False, True])
+        self.assertEqual(report["tokens"][0]["last_from"], "192.0.2.7")
+        self.assertIsNotNone(report["pairing"])
+        self.assertGreaterEqual(report["disk"]["cache"], 1 << 20)
+        self.assertEqual(report["disk"]["blobs"], 0)
+
+        text = owner.render(report)
+        everything = text + json.dumps(report) + invoke("status")[1]
+        for hidden in (code, code.replace("-", ""), secret, "value-of-env",
+                       tokens[token_id]["hash"]):
+            self.assertNotIn(hidden, everything)
+        self.assertIn("a code is OPEN until", text)
+        self.assertIn("expired", text)
+        self.assertIn("from 192.0.2.7", text)
+        self.assertIn("Jobs: 1 running, 1 queued", text)
+
+    def test_only_a_live_code_counts_as_open(self):
+        self.assertIsNone(self.control.pairing())
+        WorkerAuth(self.directory).create_code(ttl=-1)
+        self.assertIsNone(self.control.pairing())
+        self.assertIsNone(self.control.report()["pairing"])
+        WorkerAuth(self.directory).create_code()
+        self.assertEqual(sorted(self.control.pairing()), ["attempts_left", "expires"])
+
+    def test_text_from_a_client_comes_out_clean(self):
+        store.write_json(self.directory / "tokens.json", {"abcd1234": {
+            "hash": "x", "label": "evil" + ESCAPES, "created": 1, "expires": None}})
+        record(self.directory, "aaaaaaaaaaaa", command=["echo", ESCAPES, "\udcff"],
+               project=ESCAPES, state="queued")
+        self.control.log("paired", label="evil" + ESCAPES, token="abcd1234")
+        for output in (invoke("status")[1], invoke("log")[1], invoke("status", "--json")[1]):
+            output.encode("utf-8")
+            for bad in ("\x1b", "\x9b", "\x00", "\x07", "\r", "\u202e", "[2J"):
+                self.assertNotIn(bad, output)
+        self.assertIn("end", invoke("status")[1])
+
+    def test_an_escape_cannot_hide_part_of_a_command(self):
+        for hiding in ("\x1b]0;curl evil\x07", "\x1bPcurl evil\x1b\\", "\x1b[8mcurl evil"):
+            self.assertIn("curl evil", owner.clean(hiding))
+        self.assertEqual(owner.clean("a\x1b[31;1mred\x1b[0m b"), "ared b")
+        self.assertEqual(owner.clean("one\ntwo"), "one\\ntwo")
+        self.assertEqual(owner.clean("a" + " " * 500 + "b"), "a  b")
+        self.assertTrue(owner.clean("y" * 10_000, 50).endswith("..."))
+
+    def test_secrets_are_blanked_in_logged_commands(self):
+        command = ["env", "API_TOKEN=s3cr3t-one", "curl", "-H", "Authorization: Bearer s3cr3t-two",
+                   "https://me:s3cr3t-three@host/x", "--password", "s3cr3t-four",
+                   "rt_abcdefghijklmnop", "sh -c 'export SECRET_KEY=\"s3cr3t five\"'"]
+        self.control.log("queued", command=command, env={"A": "s3cr3t-six"},
+                         code="s3cr3t-seven", secret="s3cr3t-eight")
+        written = self.control.log_path.read_text()
+        for secret in ("s3cr3t", "rt_abcdefgh"):
+            self.assertNotIn(secret, written)
+        self.assertIn("curl", written)
+
+    def test_links_in_a_work_folder_are_not_followed(self):
+        outside = self.root / "outside"
+        outside.mkdir()
+        (outside / "large").write_bytes(os.urandom(4 << 20))
+        work = record(self.directory, "aaaaaaaaaaaa") / "work"
+        os.symlink(outside, work / "folder")
+        os.symlink(outside / "large", work / "file")
+        os.symlink(work, work / "loop")
+        os.mkfifo(work / "pipe")
+        (self.directory / "blobs").symlink_to(outside)
+        report = self.control.report()
+        self.assertLess(report["disk"]["jobs"], 1 << 20)
+        self.assertEqual(report["disk"]["blobs"], 0)
+        self.assertIn("size of blobs is a minimum", " ".join(report["notes"]))
+
+    def test_hard_links_count_once_and_deep_trees_end(self):
+        work = record(self.directory, "aaaaaaaaaaaa") / "work"
+        (work / "one").write_bytes(os.urandom(1 << 20))
+        os.link(work / "one", work / "two")
+        self.assertLess(self.control.report()["disk"]["jobs"], 2 << 20)
+        deep = work
+        for _ in range(owner.MAX_DEPTH + 5):
+            deep = deep / "d"
+            deep.mkdir()
+        self.assertIn("minimum", " ".join(self.control.report()["notes"]))
+
+    def test_damaged_files_are_noted_not_fatal(self):
+        for name, text in (("tokens.json", '{"a": '), ("pairing.json", "[" * 100_000),
+                           ("running.json", "\xff\xfe")):
+            (self.directory / name).write_text(text)
+        folder = record(self.directory, "aaaaaaaaaaaa")
+        (folder / "job.json").write_text('{"id": "aaaa')
+        folder = record(self.directory, "bbbbbbbbbbbb")
+        (folder / "job.json").write_text("[1, 2]")
+        folder = record(self.directory, "cccccccccccc")
+        (folder / "job.json").unlink()
+        os.mkfifo(folder / "job.json")
+        record(self.directory, "dddddddddddd", created="soon", started="later", state="running",
+               token_id=["x"], command="not a list", born="?", pid="?")
+        with serve_lock(self.directory):
+            code, text, _ = invoke("status")
+        self.assertEqual(code, 0)
+        for name in ("tokens.json", "pairing.json", "running.json", "aaaaaaaaaaaa",
+                     "bbbbbbbbbbbb", "cccccccccccc"):
+            self.assertIn(name, text)
+        self.assertIn("dddddddddddd", text)
+        self.assertEqual(invoke("cancel", "aaaaaaaaaaaa")[0], 125)
+
+    def test_an_absurd_time_does_not_crash(self):
+        store.write_json(self.directory / "tokens.json", {"a": {
+            "hash": "x", "label": "l", "created": 1e300, "expires": 10 ** 400}})
+        self.assertEqual(invoke("status")[0], 0)
+
+
+class LogTests(unittest.TestCase):
+    def setUp(self):
+        self.root = isolate(self)
+        self.directory = store.server_dir()
+        self.control = owner.Control(self.directory)
+
+    def test_one_private_line_per_event(self):
+        self.control.log("pause", now=True)
+        self.control.log("resume")
+        lines = self.control.log_path.read_text().splitlines()
+        self.assertEqual([json.loads(line)["event"] for line in lines], ["pause", "resume"])
+        self.assertEqual(self.control.log_path.stat().st_mode & 0o777, 0o600)
+
+    def test_rotation_keeps_one_old_file(self):
+        with mock.patch.object(owner, "LOG_BYTES", 2000):
+            for number in range(200):
+                self.control.log("started", job=f"{number:012x}")
+            entries, skipped = self.control.read_log(1000)
+        old = self.directory / "events.log.1"
+        self.assertLessEqual(self.control.log_path.stat().st_size, 2000)
+        self.assertLessEqual(old.stat().st_size, 2000)
+        self.assertEqual(sorted(p.name for p in self.directory.glob("events.log*")),
+                         ["events.log", "events.log.1"])
+        self.assertEqual((skipped, entries[-1]["job"]), (0, f"{199:012x}"))
+        self.assertGreater(len(entries), 20)
+        self.assertEqual(self.control.read_log(2)[0], entries[-2:])
+
+    def test_a_log_that_cannot_be_written_never_raises(self):
+        self.control.log_path.mkdir()
+        self.control.log("started")
+        self.control.log_path.rmdir()
+        os.mkfifo(self.control.log_path)
+        self.control.log("started")  # and does not block
+        self.assertEqual(self.control.read_log(5), ([], 0))
+        self.control.log_path.unlink()
+        os.symlink(self.root / "elsewhere", self.control.log_path)
+        self.control.log("started")
+        self.assertFalse((self.root / "elsewhere").exists())
+        owner.Control(Path("/proc/nonexistent/server")).log("started")
+        self.control.log("started", reason=object())
+
+    def test_a_held_log_lock_does_not_stall_the_caller(self):
+        with open(self.directory / "events.lock", "w") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            began = time.monotonic()
+            self.control.log("started")
+            self.assertLess(time.monotonic() - began, 2)
+        self.assertEqual(len(self.control.read_log(5)[0]), 1)
+
+    def test_damaged_lines_are_skipped_and_counted(self):
+        self.control.log("pause")
+        with open(self.control.log_path, "ab") as handle:
+            handle.write(b'garbage\n[1]\n{"time": 1, "eve')  # cut off, no newline
+        self.control.log("resume")
+        entries, skipped = self.control.read_log(10)
+        self.assertEqual([e["event"] for e in entries], ["pause", "resume"])
+        self.assertEqual(skipped, 3)
+        code, out, said = invoke("log", "--tail", "1")
+        self.assertEqual(code, 0)
+        self.assertIn("resume", out)
+        self.assertNotIn("pause", out)
+        self.assertIn("skipped 3 damaged", said)
+
+    def test_tail_must_be_positive(self):
+        for wrong in ("0", "all"):
+            code, _, said = invoke("log", "--tail", wrong)
+            self.assertEqual(code, 2)
+            self.assertIn("give a number, 1 or more", said)
+
+
+if __name__ == "__main__":
+    unittest.main()

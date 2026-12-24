@@ -17,7 +17,8 @@ from . import OutOfTime, RunthereError, Unreachable, download, security, upload
 CONNECT_SECONDS = 15
 # What a refusal of the worker is called, by its HTTP status.
 KINDS = {400: "usage", 401: "auth", 403: "auth", 404: "not_found", 409: "busy",
-         413: "too_large", 429: "busy", 507: "too_large"}
+         413: "too_large", 429: "busy", 503: "busy",
+         507: "too_large"}
 
 
 class PinnedConnection(http.client.HTTPSConnection):

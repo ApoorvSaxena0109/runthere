@@ -103,6 +103,7 @@ A token is permission to run commands on the worker. An agent can make mistakes,
   ```
 
 - Jobs run one at a time unless you raise `--slots`.
+- On the worker, `runthere worker status` shows what the agent has running, `runthere worker pause` holds it off and `runthere worker log` shows what it ran.
 - Each token sees only its own jobs and its own cache folder. Without `--docker` this is bookkeeping, not isolation: a job can read anything your user can.
 
 See [the security model](security.md), and [Troubleshooting](troubleshooting.md) when something fails.

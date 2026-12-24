@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import RunthereError, __version__, blobs, manifest, results, security, system
+from . import RunthereError, __version__, blobs, manifest, owner, results, security, system
 from .auth import WorkerAuth
 from .jobs import FINISHED, Busy, JobManager, env_file_problem
 from .store import write_json
@@ -62,6 +62,7 @@ class WorkerServer(ThreadingHTTPServer):
         self.uploading: collections.Counter = collections.Counter()
         self.uploading_lock = threading.Lock()
         self.auth = WorkerAuth(directory)
+        self.control = owner.Control(directory)
         cert_path, key_path, self.fingerprint = security.ensure_certificate(directory)
         self.context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self.context.minimum_version = ssl.TLSVersion.TLSv1_2
@@ -82,6 +83,7 @@ class WorkerServer(ThreadingHTTPServer):
         self.server_name, self.server_port = self.server_address[:2]
 
     def service_actions(self) -> None:
+        owner.apply_flags(self.control, self)  # what the owner asked for from a terminal
         if time.monotonic() >= self.next_purge:
             self.next_purge = time.monotonic() + 3600
             # Deleting can take long, and this is the thread that accepts connections.
@@ -247,6 +249,7 @@ class Handler(BaseHTTPRequestHandler):
                 "active_jobs": queued + running,
                 "running": running,
                 "queued": queued,
+                "paused": self.server.control.paused() is not None,
                 "docker_image": jobs.docker_image,
                 "max_upload_bytes": self.server.max_upload,
             })
@@ -281,6 +284,7 @@ class Handler(BaseHTTPRequestHandler):
         if method == "POST" and action == "cancel":
             jobs.cancel(job)
             self._event(f"job {job['id']} cancel requested")
+            self.server.control.log("cancel", job=job["id"], token=token_id, by="client")
             return self._json(_public(job))
         if method == "DELETE" and action is None:
             if job["state"] not in FINISHED:
@@ -299,6 +303,11 @@ class Handler(BaseHTTPRequestHandler):
             raise ApiError(401, "token is invalid, expired or revoked; pair again")
         self.request.deadline.cancel()
         return token_id
+
+    def _refuse_if_paused(self, token_id: str) -> None:
+        if self.server.control.paused() is not None:
+            self.server.control.log("refused", token=token_id, reason="paused")
+            raise ApiError(503, owner.PAUSED_MESSAGE)
 
     def _echo(self) -> None:
         """Take what is sent and say how much it was."""
@@ -329,12 +338,19 @@ class Handler(BaseHTTPRequestHandler):
             raise ApiError(400, "malformed pairing request") from None
         if not (re.fullmatch(r"[0-9a-f]{32}", nonce) and re.fullmatch(r"[0-9a-f]{64}", proof)):
             raise ApiError(400, "malformed pairing request")
+        # Refusals are logged only while a code is open: otherwise anyone who reaches the
+        # port could fill the log and push the history out.
+        code_open = self.server.control.pairing() is not None
         try:
             result = self.server.auth.redeem(proof, nonce, self.server.fingerprint, label)
         except RunthereError as exc:
             self._event(f"pairing refused: {exc}")
+            if code_open:
+                self.server.control.log("refused", address=self.client_address[0], reason=str(exc))
             raise ApiError(403, str(exc)) from None
         self._event(f"paired new token {result['token_id']} ({label!r})")
+        self.server.control.log("paired", token=result["token_id"], label=label,
+                                address=self.client_address[0])
         self._json(result)
 
     def _submit(self, token_id: str) -> None:
@@ -387,6 +403,7 @@ class Handler(BaseHTTPRequestHandler):
         job = None if spec["new"] else jobs.twin(token_id, command, env, timeout, digest)
         if job:
             return None, {"job": _public(job), "existing": True}
+        self._refuse_if_paused(token_id)  # an existing job may still be found again
         if spec["no_queue"] and jobs.busy():
             raise ApiError(409, "the worker is busy")
         if len(jobs.unfinished(token_id)) >= MAX_UNFINISHED:
@@ -424,6 +441,7 @@ class Handler(BaseHTTPRequestHandler):
         return job, None
 
     def _blobs(self, token_id: str) -> None:
+        self._refuse_if_paused(token_id)
         length = self._length(self.server.max_body)
         body = blobs.Body(self.rfile, length, self.headers.get("Content-Encoding") == "gzip")
         try:

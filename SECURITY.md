@@ -16,6 +16,7 @@ runthere exists to run commands sent from another machine.
 - **Without `serve --docker` there is no sandbox:** a job can do anything the worker's user can.
 - Traffic is encrypted with TLS, and the client accepts only the worker certificate named in its token.
 - The worker is made for a trusted network, a VPN or an SSH tunnel, not for the open internet.
+- The owner of the worker can see and stop what runs there with `runthere worker status`, `pause`, `cancel`, `stop` and `log`. Without `--docker`, a job can get round them.
 - There has been no outside security audit.
 
 The full account of what is protected, what is not, and what is stored where is in [docs/security.md](docs/security.md).
