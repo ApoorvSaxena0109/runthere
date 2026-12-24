@@ -43,6 +43,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 - A `run` or `logs -f` that loses a worker to a power cut no longer prints the end of a line, such as `b finished; it had started`, when it connects again. It says that output was lost and shows how the output now ends.
 - `check` no longer calls a worker free while it refuses every job for lack of disk space, the refusal says how much is free and needed, and the limits `check` prints now include the disk kept free, niceness and whether jobs are taken on battery.
 - `serve` started while the worker is paused says so.
+- With lingering on, as after `service install --boot`, `worker stop`, `worker status` and `service install` say that a stopped worker comes back at the next boot, not at the next login.
 ## [0.1.0] - 2026-12-24
 
 First release.

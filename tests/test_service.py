@@ -576,6 +576,7 @@ class LinuxTests(ServiceCase):
         self.assertTrue(json.loads((self.server / "service.json").read_text())["linger_enabled_by_tool"])
         self.assertIn("starts again at boot", self.text())
         self.assertIn("keeps running", self.text())
+        self.assertIn("until your next boot", self.text())
         self.forget_calls()
         self.assertEqual(service.remove(self.host), 0)
         self.assertEqual(calls_to(self.calls(), "loginctl"),

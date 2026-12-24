@@ -988,7 +988,8 @@ def _report(host: Host, backend, plan: Plan, linger: bool) -> None:
             + ("" if linux else "; macOS has no earlier start for a user's agent"))
     say("  Sleep    closing the lid, running on battery or the system's power settings can "
         "still suspend this computer, and nothing can reach it then")
-    say("  Stop     runthere worker stop (the worker only, until your next login), or "
+    until = "boot" if linger else "login"
+    say(f"  Stop     runthere worker stop (the worker only, until your next {until}), or "
         + backend.stop_hint(bool(plan.tunnel)))
     say("  Remove   runthere service remove")
     say(f"  Logs     {backend.log_hint(plan.home)}")

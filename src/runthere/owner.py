@@ -21,6 +21,7 @@ import os
 import re
 import shlex
 import stat
+import subprocess
 import sys
 import threading
 import time
@@ -236,6 +237,20 @@ def service_file(platform: str | None = None) -> Path | None:
         paths = [base / "systemd" / "user" / "runthere.service"
                  for base in [*bases, user_home / ".config"]]
     return next((path for path in paths if path.is_file()), None)
+
+
+def lingering() -> bool:
+    """Whether this user's services run without a login (`loginctl enable-linger`, which
+    `service install --boot` turns on). A new login then starts nothing that was stopped."""
+    program = sys.platform != "darwin" and portable.find_program("loginctl")
+    if not program:
+        return False
+    try:
+        done = subprocess.run([program, "show-user", "-p", "Linger", str(os.geteuid())],
+                              capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return "Linger=yes" in done.stdout.split()
 
 
 # --- the worker's state -----------------------------------------------------
@@ -560,6 +575,7 @@ class Control:
             "stopping": serving and self.stop_requested(),
             "paused": self.paused(), "pairing": pairing, "tokens": tokens, "jobs": jobs,
             "disk": disk, "service": None if service is None else str(service),
+            "lingering": service is not None and lingering(),
             "notes": notes,
         }
 
@@ -633,7 +649,9 @@ def render(report: dict) -> str:
     lines.append("Pairing   " + ("no code is open" if pairing is None else
                                  f"a code is OPEN until {when(pairing['expires'])}"))
     if report["service"]:
-        lines.append(f"Service   installed; it starts again at login (remove: {SERVICE_REMOVE})")
+        when_back = "boot" if report.get("lingering") else "login"
+        lines.append(f"Service   installed; it starts again at {when_back} "
+                     f"(remove: {SERVICE_REMOVE})")
 
     tokens = report["tokens"]
     lines += ["", f"Tokens that were issued: {len(tokens)}"]
@@ -937,9 +955,15 @@ def cmd_cancel(args) -> int:
 
 
 def _say_service() -> None:
-    if service_file():
-        _say("A background service is installed: the worker starts again at next login. "
-             f"To remove it: {SERVICE_REMOVE}")
+    if not service_file():
+        return
+    if lingering():
+        back = ("A background service is installed and lingering is on, so logging in again does "
+                "not start the worker: it starts at the next boot, or now with "
+                "`systemctl --user start runthere.service`.")
+    else:
+        back = "A background service is installed: the worker starts again at next login."
+    _say(f"{back} To remove it: {SERVICE_REMOVE}")
 
 
 def cmd_stop(args) -> int:
