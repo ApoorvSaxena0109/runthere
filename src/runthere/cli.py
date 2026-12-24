@@ -439,6 +439,8 @@ def cmd_serve(args) -> int:
     say(f"  limits       {bounded.summary()}")
     if server.jobs.holding_for_power():
         say("  power        on battery: no new jobs until it is plugged in (--allow-battery)")
+    if control.paused() is not None:  # the pause outlasts `serve`, and may be forgotten
+        say("  paused       no new jobs until you run `runthere worker resume`")
     if not args.no_code:
         open_pairing(server.auth, args)
         wsl = "microsoft" in os.uname().release.lower()
