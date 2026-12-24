@@ -18,6 +18,7 @@ First release.
 - **A worker that is there tomorrow, if you ask.** `runthere service install`, `status` and `remove` set up an opt-in background service (systemd or launchd), with `--boot`, `--tunnel` and `--stay-awake` as separate choices. Nothing is installed without a yes.
 - **Awake while it works.** `serve` keeps the machine from sleeping while a job runs on mains power; `--stay-awake` and `--no-keep-awake` change that.
 - **Several workers**, managed with `hosts`, `use`, `forget` and `--host`.
+- **A worker whose address changed.** The client keeps several addresses for each worker, its `.local` name among them, and uses whichever shows the pinned certificate. `runthere address` shows or sets them, and `runthere find` searches the local network for the certificate.
 - **For programs and AI agents.** `--json` prints one object with the outcome and the next command to run; exit codes are fixed; `runthere agent install` and `agent show` provide instructions for coding agents.
 - `runthere tunnel` for a client that cannot reach the worker directly, over SSH.
 - Optional Docker isolation with `serve --docker`, and `--docker-gpus`.

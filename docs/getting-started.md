@@ -283,7 +283,7 @@ What it cannot do: a closed lid, a flat battery, the desktop's own power setting
 
 The service is new: it is tested with stand-ins for systemd, launchd and ssh, and has not yet been run through a logout, a restart or a sleep on a real machine. Check `runthere service status` after the first of each.
 
-Without the service, start `serve` under tmux to keep it going after the terminal closes. The worker keeps its certificate and tokens in `~/.runthere`, so after a restart paired clients still work, unless the worker's address changed. For a new address, set `RUNTHERE_ADDRESS=new-ip:7722` on the client, or pair again.
+Without the service, start `serve` under tmux to keep it going after the terminal closes. The worker keeps its certificate and tokens in `~/.runthere`, so after a restart paired clients still work, unless the worker's address changed. After a new address, run `runthere find` on the client, or `runthere address NAME new-ip`; there is no need to pair again.
 
 ## Stay in charge of the worker
 

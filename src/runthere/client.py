@@ -15,6 +15,7 @@ from urllib.parse import quote
 from . import OutOfTime, RunthereError, Unreachable, download, security, upload
 
 CONNECT_SECONDS = 15
+FALLBACK_SECONDS = 5  # for each address, when there are others to try
 # What a refusal of the worker is called, by its HTTP status.
 KINDS = {400: "usage", 401: "auth", 403: "auth", 404: "not_found", 409: "busy",
          413: "too_large", 429: "busy", 503: "busy",
@@ -124,14 +125,20 @@ class Worker:
     deadline: float | None = None  # when the caller stops waiting (monotonic)
     contacted = False  # whether it has answered at all
 
-    def __init__(self, token: str, address: str | None = None):
+    def __init__(self, token: str, address: str | None = None, addresses: list | None = None,
+                 on_move=None, hint: str = ""):
+        """`addresses` are `(host, port)` pairs where this worker may be, best first;
+        `address`, an explicit `host:port`, is used alone. `on_move` is told which one
+        answered if it was not the first, and `hint` is added when none does."""
         details = security.decode_token(token)
-        self.host, self.port = details["host"], details["port"]
+        self.addresses = list(addresses or [(details["host"], details["port"])])
         if address:
             host, separator, port = address.rpartition(":")
             if not separator or not port.isdigit():
                 raise RunthereError("the address override must look like host:port")
-            self.host, self.port = host, int(port)
+            self.addresses = [(host, int(port))]
+        self.host, self.port = self.addresses[0]
+        self.on_move, self.hint = on_move, "" if address else hint
         self.fingerprint = details["fingerprint"]
         self.secret = details["secret"]
 
@@ -152,14 +159,53 @@ class Worker:
         now has run us out of time; one that never did is unreachable."""
         if self.contacted and self.out_of_time():
             return OutOfTime()
-        return _unreachable(self.host, self.port, exc)
+        error = _unreachable(self.host, self.port, exc)
+        return Unreachable(f"{error} {self.hint}") if self.hint else error
+
+    def _connect(self) -> PinnedConnection:
+        """A connection, over which nothing has been sent yet, to the first address
+        that shows the worker's certificate. The one that answered last goes first."""
+        first = (self.host, self.port)
+        order = [first] + [other for other in self.addresses if other != first]
+        seconds = CONNECT_SECONDS if len(order) == 1 else FALLBACK_SECONDS
+        failures = []
+        for host, port in order:
+            if failures and self.out_of_time():
+                break
+            connection = None
+            try:
+                connection = PinnedConnection(host, port, self.fingerprint,
+                                              self.patience(seconds))
+                connection.connect()
+            except (OSError, ValueError, http.client.HTTPException, RunthereError) as exc:
+                if connection:
+                    connection.close()
+                failures.append(exc)
+                continue
+            if (host, port) != first:
+                self.host, self.port = host, port
+                if self.on_move:
+                    self.on_move(host, port)
+            return connection
+        # What the preferred address said counts: a stranger at a spare one is no alarm.
+        if isinstance(failures[0], RunthereError):
+            if self.hint:
+                raise RunthereError(f"{failures[0]} {self.hint}", failures[0].kind)
+            raise failures[0]
+        if len(order) == 1 or (self.contacted and self.out_of_time()):
+            raise self._lost(failures[0]) from failures[0]
+        tried = "; ".join(f"{host}:{port}: {download.printable(str(exc))}"
+                          for (host, port), exc in zip(order, failures))
+        raise Unreachable(
+            f"cannot reach the worker at any of its saved addresses ({tried}). Check that "
+            "`runthere serve` is running there and that the two machines can see each other. "
+            f"{self.hint}".rstrip()
+        )
 
     def _request(self, method: str, path: str, body=None, headers: dict | None = None,
                  timeout: float = 60) -> tuple[PinnedConnection, http.client.HTTPResponse]:
-        connection = PinnedConnection(self.host, self.port, self.fingerprint,
-                                      self.patience(CONNECT_SECONDS))
+        connection = self._connect()
         try:
-            connection.connect()
             # Longer for a submission: the worker may be copying the whole project.
             slack = 10 if (method, path) == ("POST", "/v1/jobs") else 3
             connection.sock.settimeout(self.patience(timeout, slack))

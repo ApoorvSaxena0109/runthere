@@ -114,6 +114,7 @@ Run these on the client, inside your project folder.
 - **What comes back:** only what you ask for. A file you have changed yourself in the meantime is not overwritten.
 - **Software:** jobs use what is installed on the worker. Activate a virtual environment *before* `runthere serve`, or [use Docker](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#run-jobs-in-docker).
 - **Ctrl+C** cancels the job. A lost connection does not.
+- **A new IP address** does not need a new pairing: `runthere find` looks for the worker on the local network by its certificate, and `runthere address NAME new-ip` sets it.
 
 ## Several machines
 

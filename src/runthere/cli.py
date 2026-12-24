@@ -20,12 +20,12 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import (DEFAULT_PORT, OutOfTime, RunthereError, __version__, access, agent, check,
-               download, owner, portable, records, report, security, service, system)
+               download, owner, portable, reach, records, report, security, service, system)
 from .auth import WorkerAuth
 from .awake import Keeper
 from .client import Unreachable, Worker, pair
 from .jobs import FINISHED, SECRET_NAME, find_docker
-from .store import home, private_dir, read_json, server_dir, write_json
+from .store import home, locked, private_dir, read_json, server_dir, write_json
 
 EXIT_USAGE = 2
 EXIT_RUNTHERE_ERROR = 125
@@ -79,29 +79,51 @@ def load_hosts() -> dict:
     path = home() / "hosts.json"
     try:
         config = read_json(path, {"default": None, "hosts": {}})
-        config["default"]  # and every entry has the token that the commands read
-        if all(isinstance(entry["token"], str) for entry in config["hosts"].values()):
+        config["default"]  # and every entry has what the commands read
+        if all(isinstance(entry["token"], str) and reach.valid(entry.get("addresses", []))
+               for entry in config["hosts"].values()):
             return config
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         pass
     raise RunthereError(f"{path} is damaged. Move it away and pair again")
 
 
-def save_host(name: str, token: str, replace: bool = False) -> str:
-    """Save a token and return the name used; never silently displace another machine."""
+@contextlib.contextmanager
+def changing_hosts():
+    """The saved workers, to be changed and written back with nobody else at it."""
     private_dir(home())
-    config = load_hosts()
+    with locked(home() / "hosts.lock"):
+        config = load_hosts()
+        yield config
+        write_json(home() / "hosts.json", config)
+
+
+def save_host(name: str, token: str, replace: bool = False, hostname: str | None = None) -> str:
+    """Save a token and return the name used; never silently displace another machine."""
     fingerprint = security.decode_token(token)["fingerprint"]
-    base, number = name, 1
-    while not replace and name in config["hosts"]:
-        if security.decode_token(config["hosts"][name]["token"])["fingerprint"] == fingerprint:
-            break
-        number += 1
-        name = f"{base}-{number}"
-    config["hosts"][name] = {"token": token}
-    config["default"] = config["default"] or name
-    write_json(home() / "hosts.json", config)
+    with changing_hosts() as config:
+        base, number = name, 1
+        while not replace and name in config["hosts"]:
+            if security.decode_token(config["hosts"][name]["token"])["fingerprint"] == fingerprint:
+                break
+            number += 1
+            name = f"{base}-{number}"
+        entry = {"token": token,
+                 "addresses": [list(found) for found in reach.defaults(token, hostname)]}
+        if hostname:
+            entry["hostname"] = hostname
+        config["hosts"][name] = entry
+        config["default"] = config["default"] or name
     return name
+
+
+def put_first(name: str, address: tuple) -> None:
+    """Try `address` first for this saved worker from now on."""
+    with changing_hosts() as config:
+        entry = config["hosts"].get(name)
+        if entry:
+            others = [found for found in reach.saved(entry) if found != address]
+            entry["addresses"] = [list(found) for found in [address, *others]]
 
 
 def announce(name: str) -> None:
@@ -111,10 +133,8 @@ def announce(name: str) -> None:
         say(f"The default is still '{default}'. Switch with: runthere use {name}")
 
 
-def resolve_token(name: str | None) -> str:
-    if not name and os.environ.get("RUNTHERE_TOKEN"):
-        return os.environ["RUNTHERE_TOKEN"]
-    config = load_hosts()
+def require_host(config: dict, name: str | None) -> str:
+    """The saved worker a command means: `name`, else the default."""
     name = name or config["default"]
     if not name:
         raise RunthereError(
@@ -124,19 +144,40 @@ def resolve_token(name: str | None) -> str:
             "its user", "auth")
     if name not in config["hosts"]:
         raise RunthereError(f"no saved worker called {name!r} (see `runthere hosts`)", "usage")
-    return config["hosts"][name]["token"]
+    return name
+
+
+def resolve_token(name: str | None) -> str:
+    if not name and os.environ.get("RUNTHERE_TOKEN"):
+        return os.environ["RUNTHERE_TOKEN"]
+    config = load_hosts()
+    return config["hosts"][require_host(config, name)]["token"]
+
+
+def saved_worker(config: dict, name: str, override: bool | None = None) -> Worker:
+    """The saved worker `name`, found at whichever of its addresses answers."""
+    entry = config["hosts"][name]
+    if override is None:  # the address override is for the default worker
+        override = name == config["default"]
+    address = os.environ.get("RUNTHERE_ADDRESS") if override else None
+
+    def moved(host: str, port: int) -> None:
+        say(f"runthere: {name} answers at {host}:{port} now; trying that first from here on")
+        with contextlib.suppress(OSError):  # only a convenience
+            put_first(name, (host, port))
+
+    return Worker(entry["token"], address, addresses=reach.saved(entry), on_move=moved,
+                  hint=f"If its address changed: `runthere find {shlex.quote(name)}`, or "
+                       f"`runthere address {shlex.quote(name)} <address>`.")
 
 
 def connect(args) -> Worker:
     # The address override is for the default worker or the token in the environment:
     # applied to a worker named with --host, it would reach the wrong certificate.
-    address = None if args.host else os.environ.get("RUNTHERE_ADDRESS")
-    return Worker(resolve_token(args.host), address)
-
-
-def saved_worker(config: dict, name: str) -> Worker:
-    address = os.environ.get("RUNTHERE_ADDRESS") if name == config["default"] else None
-    return Worker(config["hosts"][name]["token"], address)
+    if not args.host and os.environ.get("RUNTHERE_TOKEN"):
+        return Worker(os.environ["RUNTHERE_TOKEN"], os.environ.get("RUNTHERE_ADDRESS"))
+    config = load_hosts()
+    return saved_worker(config, require_host(config, args.host), override=not args.host)
 
 
 def several_workers(args, config: dict) -> bool:
@@ -162,10 +203,7 @@ def connect_for(args, job_id: str) -> tuple[Worker, dict | None]:
     config = load_hosts()
     if args.host or not record or record["host"] not in config["hosts"]:
         return connect(args), record
-    name = record["host"]
-    # The address override is for the default worker; elsewhere the certificate differs.
-    address = os.environ.get("RUNTHERE_ADDRESS") if name == config["default"] else None
-    return Worker(resolve_token(name), address), record
+    return saved_worker(config, record["host"]), record
 
 
 def hint_host(args, record: dict | None = None) -> str | None:
@@ -423,7 +461,12 @@ def cmd_pair(args) -> int:
     label = f"{getpass.getuser()}@{socket.gethostname()}"
     token, result = pair(ip, port, code, label)
 
-    name = save_host(args.name or Worker(token).status()["hostname"], token, replace=bool(args.name))
+    try:
+        hostname = Worker(token).status().get("hostname")
+    except RunthereError:  # the code is used up: the token must not be lost
+        hostname = None
+    name = save_host(args.name or hostname or ip, token, replace=bool(args.name),
+                     hostname=hostname)
     terms = access.terms(result.get("expires"), result.get("hard_expires"), result.get("window"))
     say(f"\nPaired. Token {result['token_id']}: access {terms}.")
     announce(name)
@@ -446,7 +489,8 @@ def cmd_login(args) -> int:
             token = sys.stdin.readline()
     token = token.strip()
     worker = Worker(token, os.environ.get("RUNTHERE_ADDRESS"))
-    name = save_host(args.name or worker.status()["hostname"], token, replace=bool(args.name))
+    hostname = worker.status()["hostname"]
+    name = save_host(args.name or hostname, token, replace=bool(args.name), hostname=hostname)
     announce(name)
     return 0
 
@@ -477,8 +521,9 @@ def cmd_hosts(args) -> int:
     config = load_hosts()
     found = []
     for name, entry in config["hosts"].items():
-        details = security.decode_token(entry["token"])
-        found.append({"name": name, "host": details["host"], "port": details["port"],
+        addresses = reach.saved(entry)
+        found.append({"name": name, "host": addresses[0][0], "port": addresses[0][1],
+                      "addresses": [reach.text(address) for address in addresses],
                       "default": name == config["default"]})
     args.out.data["hosts"] = found
     if args.json:
@@ -492,27 +537,96 @@ def cmd_hosts(args) -> int:
 
 
 def cmd_use(args) -> int:
-    config = load_hosts()
-    if args.name not in config["hosts"]:
-        raise RunthereError(f"no saved worker called {args.name!r}", "usage")
-    config["default"] = args.name
-    write_json(home() / "hosts.json", config)
+    with changing_hosts() as config:
+        if args.name not in config["hosts"]:
+            raise RunthereError(f"no saved worker called {args.name!r}", "usage")
+        config["default"] = args.name
     say(f"Default worker is now '{args.name}'.")
     return 0
 
 
 def cmd_forget(args) -> int:
-    config = load_hosts()
-    if config["hosts"].pop(args.name, None) is None:
-        raise RunthereError(f"no saved worker called {args.name!r}", "usage")
-    if config["default"] == args.name:
-        config["default"] = next(iter(config["hosts"]), None)
-    write_json(home() / "hosts.json", config)
+    with changing_hosts() as config:
+        if config["hosts"].pop(args.name, None) is None:
+            raise RunthereError(f"no saved worker called {args.name!r}", "usage")
+        if config["default"] == args.name:
+            config["default"] = next(iter(config["hosts"]), None)
     label = f"{getpass.getuser()}@{socket.gethostname()}"
     say(f"Forgot '{args.name}'. Its token stays valid until revoked. To end this machine's "
         "access too, run on that machine:\n"
         f"    runthere tokens         (if you paired by code, this one is {label})\n"
         "    runthere revoke <ID>")
+    return 0
+
+
+def cmd_address(args) -> int:
+    """Show or set where a saved worker is."""
+    config = load_hosts()
+    name = require_host(config, args.name)
+    entry = config["hosts"][name]
+    details = security.decode_token(entry["token"])
+    if args.reset and args.addresses:
+        raise RunthereError("give addresses or --reset, not both", "usage")
+    if not args.reset and not args.addresses:
+        for address in reach.saved(entry):
+            print(reach.text(address))
+        return 0
+    wanted = []
+    for given in args.addresses:
+        address = split_address(given, details["port"])
+        if not address[0] or not address[0].isprintable() or set(address[0]) & set(" /@"):
+            raise RunthereError(f"not an address: {given!r}", "usage")
+        wanted.append(address)
+    wanted = list(dict.fromkeys(wanted)) or reach.defaults(entry["token"], entry.get("hostname"))
+    # Asked before anything is written; only the certificate is looked at.
+    answers = [(address, reach.probe(address, details["fingerprint"], timeout=5))
+               for address in wanted]
+    for address, answer in answers:
+        if answer == "other" and args.addresses:
+            raise RunthereError(
+                f"a different machine answers at {reach.text(address)} (its certificate is not "
+                f"that of '{name}'). Nothing was saved.", "certificate")
+    with changing_hosts() as config:
+        if name in config["hosts"]:
+            config["hosts"][name]["addresses"] = [list(address) for address in wanted]
+    say(f"'{name}' is now looked for at, in this order:")
+    words = {"yes": "the worker answers there",
+             "no": "no answer now; saved all the same",
+             "other": "a different machine answers there now"}
+    for address, answer in answers:
+        say(f"  {reach.text(address):<32}{words[answer]}")
+    return 0
+
+
+def cmd_find(args) -> int:
+    """Look for a saved worker whose address changed, by its certificate."""
+    config = load_hosts()
+    name = require_host(config, args.name)
+    entry = config["hosts"][name]
+    fingerprint = security.decode_token(entry["token"])["fingerprint"]
+    addresses = reach.saved(entry)
+    given = [reach.network(text) for text in args.network]
+    found = None
+    if not given:  # a network that was asked for is searched, whatever else answers
+        found = next((address for address in addresses
+                      if reach.probe(address, fingerprint, timeout=5) == "yes"), None)
+    if not found:
+        ports = [args.port] if args.port else list(dict.fromkeys(p for _, p in addresses))[:2]
+        networks = given or reach.nearby(system.local_addresses() + [h for h, _ in addresses])
+        if not networks:
+            raise RunthereError("this computer has no private network address to search from; "
+                                "connect to the network, or give --network", "unreachable")
+        say(f"runthere: looking for '{name}' on {', '.join(map(str, networks))}, port "
+            f"{', '.join(map(str, ports))}. Each address gets a TLS greeting and nothing else.")
+        found = reach.search(fingerprint, ports, networks)
+    if not found:
+        raise RunthereError(
+            f"'{name}' was not found. Check that `runthere serve` is running there and listens "
+            "on the network (not only 127.0.0.1), and that its firewall lets this computer in. "
+            "On another network, give --network, or set the address: "
+            f"runthere address {shlex.quote(name)} <address>", "unreachable")
+    put_first(name, found)
+    say(f"'{name}' is at {reach.text(found)}; saved.")
     return 0
 
 
@@ -1279,6 +1393,18 @@ def build_parser() -> Parser:
     json_option(command("hosts", cmd_hosts, "list saved workers"))
     command("use", cmd_use, "choose the default worker").add_argument("name")
     command("forget", cmd_forget, "delete a saved worker").add_argument("name")
+    sub = command("address", cmd_address, "show or set where a saved worker is")
+    sub.add_argument("name", help="saved worker (see `runthere hosts`)")
+    sub.add_argument("addresses", nargs="*", metavar="address",
+                     help="host or host:port, the first tried first; replaces the saved ones")
+    sub.add_argument("--reset", action="store_true",
+                     help="go back to the address it was paired with, and its .local name")
+    sub = command("find", cmd_find, "look on the local network for a worker whose address changed")
+    sub.add_argument("name", nargs="?", help="saved worker (default: the default one)")
+    sub.add_argument("--network", action="append", default=[], metavar="CIDR",
+                     help="private network to search, such as 192.168.5.0/24; repeatable "
+                          "(default: the /24 around this computer and the saved addresses)")
+    sub.add_argument("--port", type=port_number, help="default: the saved one")
 
     help_text = "teach AI coding agents to use runthere"
     sub = commands.add_parser("agent", help=help_text, description=help_text)

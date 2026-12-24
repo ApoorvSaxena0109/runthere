@@ -25,7 +25,7 @@ runthere exists to run commands sent from another machine. **Treat a token like 
 | Risk | Protection |
 |---|---|
 | Eavesdropping | All traffic uses TLS 1.2 or newer. |
-| Impersonating the worker | The token carries the SHA-256 fingerprint of the worker's certificate. The client checks it before sending anything. |
+| Impersonating the worker | The token carries the SHA-256 fingerprint of the worker's certificate. The client checks it before sending anything, at every address it tries: the saved spares, a `.local` name anybody on the network can answer for, and each address `runthere find` searches. |
 | Interception during pairing | The code is never sent. Each side proves it knows the code with a slow hash bound to the worker's certificate, so a relayed proof fails. |
 | Guessing the code | 8 characters from a 32-character alphabet, single use, 10-minute lifetime, cancelled after 5 wrong attempts. |
 | Stolen worker files | Only hashes of tokens are stored on the worker. |

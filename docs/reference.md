@@ -8,6 +8,7 @@ New to runthere? Read [Getting started](getting-started.md) first.
 
 - [Worker commands](#worker-commands)
 - [Client commands](#client-commands)
+- [When a worker's address changes](#when-a-workers-address-changes)
 - [Time limits](#time-limits)
 - [Output for programs](#output-for-programs)
 - [Exit codes](#exit-codes)
@@ -131,7 +132,7 @@ Save an existing token. Without an argument it prompts without echo, or reads a 
 
 ### `runthere token`, `hosts`, `use NAME`, `forget NAME`
 
-Print the saved token; list saved workers (`*` marks the default); change the default; delete a saved worker. Forgetting does not revoke the token on the worker.
+Print the saved token; list saved workers (`*` marks the default, with the address tried first); change the default; delete a saved worker. Forgetting does not revoke the token on the worker. The token keeps the address it was made with, whatever is saved later.
 
 ### `runthere check`
 
@@ -237,6 +238,27 @@ Stop a job; delete a finished job and its files from the worker. If some files c
 
 If a link cannot be made, a copy is written instead; a folder already there is updated in place. Running it again updates the skill after an upgrade. No instruction file of yours, such as `CLAUDE.md` or `AGENTS.md`, is touched.
 
+## When a worker's address changes
+
+A worker is recognised by its certificate, not its address. For each saved worker the client keeps a list of addresses. When the first does not answer, or answers with another certificate, the next is tried, and the one that works goes to the front. Nothing but the TLS handshake happens at an address until the certificate there matches the one in the token. With more than one address, each gets up to 5 seconds (15 with only one).
+
+Pairing saves the address you gave, and `<hostname>.local` as a spare, unless you paired through a tunnel (`127.0.0.1`). Whether a `.local` name resolves depends on the network and on both systems.
+
+### `runthere address NAME [ADDRESS...]`
+
+Without addresses, print the saved ones, the first tried first. With addresses (`host` or `host:port`; the port is the token's if left out), replace the list with them. Each is checked at once: one that does not answer is saved all the same, and if a different machine answers at one of them, nothing is saved. `--reset` goes back to the address the token was made with and its `.local` name.
+
+### `runthere find [NAME]`
+
+Look for a worker whose address you do not know. The saved addresses are tried first. Then every address of the /24 network around this computer, and around the saved IPv4 addresses, gets a TLS handshake on the saved port; the one that shows the worker's certificate is saved. It searches private networks only (`10.*`, `172.16-31.*`, `192.168.*`, `169.254.*`), and only when you run it: no other command searches.
+
+| Option | Meaning |
+|---|---|
+| `--network CIDR` | Search this private network instead, /22 or smaller; repeatable. The saved addresses are then not tried first |
+| `--port N` | Port to search on; default is the saved one |
+
+Some networks do not allow such searches: on a network that is not yours, ask first. A worker that listens only on `127.0.0.1` (a tunnel) cannot be found this way.
+
 ## Time limits
 
 `--max-wait` on `run` and `wait` is a budget for the whole command, counted from its start: reading and uploading the project, waiting for the job and downloading results. When it runs out, the command exits 75 and can be run again to get further: `wait` for a job that exists, or the same `run` if it ran out during the upload. If nothing at all got further, for example because one file is too large to send in that time, it exits 125 with a `transfer` error instead, so that a loop cannot go on for ever.
@@ -289,7 +311,7 @@ On the client:
 | Variable | Meaning |
 |---|---|
 | `RUNTHERE_TOKEN` | Token to use instead of the saved default (`--host` takes precedence) |
-| `RUNTHERE_ADDRESS` | `host:port` override for the default worker or `RUNTHERE_TOKEN`, if its address changed. Ignored with `--host` |
+| `RUNTHERE_ADDRESS` | `host:port` override for the default worker or `RUNTHERE_TOKEN`; the only address tried. Ignored with `--host`. To change a saved address for good, use `runthere address` |
 | `RUNTHERE_HOME` | Where runthere keeps its files; default `~/.runthere` |
 
 Inside every job:
@@ -306,7 +328,7 @@ Without Docker, jobs also inherit a short list from the environment of `runthere
 
 | Path under `RUNTHERE_HOME` | Contents |
 |---|---|
-| `hosts.json` | Saved workers and their tokens, readable only by you |
+| `hosts.json` | Saved workers, their tokens and addresses, readable only by you |
 | `server/` | The worker's certificate and key, token hashes, uploaded files, job files and caches |
 | `server/events.log` | The worker's event log, shown by `runthere worker log`; readable only by you. At 1 MB it becomes `events.log.1`, replacing the last one |
 | `server/service.json` | What `service install` set up |
