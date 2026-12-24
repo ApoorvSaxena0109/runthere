@@ -42,6 +42,7 @@ The reply is one JSON object. **While `next` is not null, run it, as given.** Th
 - Linux or macOS, even when this machine runs Windows. Write the command for that machine, with `/` in paths.
 - The software installed on that machine. If something is missing, choose another machine or tell the user.
 - `$RUNTHERE_CACHE`, a folder that stays between your jobs: keep datasets and environments there.
+- For an incremental build, `run --workspace` keeps the project's folder from run to run; fetch results before the next such run. `--tail N` returns only the last N lines.
 - No keyboard input.
 
 ## Python dependencies

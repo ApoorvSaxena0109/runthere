@@ -545,10 +545,11 @@ class Control:
             notes.append("nothing is serving: these jobs are left over from a worker that stopped "
                          "or crashed, and are marked lost when `runthere serve` next starts")
         disk, deadline = {}, time.monotonic() + DISK_SECONDS
-        for name in ("jobs", "cache", "blobs"):
+        for name in ("jobs", "workspaces", "cache", "blobs"):
             disk[name], complete = disk_usage(self.directory / name, deadline)
             if not complete:
                 notes.append(f"the size of {name} is a minimum: not everything could be counted")
+        disk["jobs"] += disk.pop("workspaces")  # a running job's files may be there
         service = service_file()
         return {
             "state_dir": str(self.directory), "serving": serving,
@@ -1028,7 +1029,7 @@ def add_parser(subparsers) -> argparse.ArgumentParser:
         .add_argument("--tail", type=_positive, default=40, metavar="N",
                       help="the last N events (default 40)")
     sub = action("clean", cleanup.cmd_clean, "free disk space: shows the sizes, then asks")
-    sub.add_argument("--keep-cache", action="store_true", help="leave the job caches")
+    sub.add_argument("--keep-cache", action="store_true", help="leave the job caches and workspaces")
     sub.add_argument("--yes", action="store_true", help="do not ask for confirmation")
     action("reset", cleanup.cmd_reset,
            "revoke everyone, replace the certificate and delete all job data (asks first)") \

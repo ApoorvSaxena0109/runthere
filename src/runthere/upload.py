@@ -11,7 +11,7 @@ import shutil
 import tempfile
 import time
 import zlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import OutOfTime, RunthereError, Unreachable, blobs, manifest
@@ -33,6 +33,7 @@ class Submitted:
     sent_bytes: int
     manifest: dict  # path -> sha256 of what the job was given
     token: dict | None = None  # when our access ends, as the worker reported it
+    left_out: list = field(default_factory=list)  # excluded by the ignore rules
 
 
 class Project:
@@ -43,7 +44,9 @@ class Project:
         self.cache = manifest.StatCache(self.root)
         until = None if deadline is None else max(deadline, time.monotonic() + GRACE_SECONDS)
         try:
-            files, self.dirs, self.skipped = manifest.scan(self.root, self.cache, until)
+            self.left_out: list = []
+            files, self.dirs, self.skipped = manifest.scan(self.root, self.cache, until,
+                                                           self.left_out)
             saved = self.cache.save()
             manifest.validate(files, self.dirs)
         except OutOfTime:  # what was read so far is remembered for the next attempt
@@ -105,7 +108,8 @@ def _wait_turn(call, *args):
 
 
 def submit(worker, directory: Path, command: list[str], env: dict | None = None,
-           timeout: int | None = None, no_queue: bool = False, new: bool = False) -> Submitted:
+           timeout: int | None = None, no_queue: bool = False, new: bool = False,
+           keep_workspace: bool = False) -> Submitted:
     """Create a job from `directory`, uploading whatever the worker lacks."""
     status = worker.status()
     limit = status["max_upload_bytes"]
@@ -115,9 +119,12 @@ def submit(worker, directory: Path, command: list[str], env: dict | None = None,
         "dry_run": False, "new": new, "submit_id": secrets.token_hex(16),
         "project": project.root.name.encode("utf-8", "replace").decode()[:255],
     }
+    if keep_workspace:  # one workspace for each folder this computer sends
+        spec["workspace"] = hashlib.sha256(os.fsencode(project.root)).hexdigest()[:32]
     try:
         sent = _submit(worker, project, spec, limit)
         sent.token = status.get("token")
+        sent.left_out = project.left_out
         return sent
     except OutOfTime:
         raise

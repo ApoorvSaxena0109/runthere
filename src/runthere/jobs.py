@@ -16,7 +16,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import RunthereError, limits as bounds, owner, processes, results, system
+from . import RunthereError, limits as bounds, owner, processes, results, system, workspace
 from .store import private_dir, read_json, write_json
 
 FINISHED = frozenset({"succeeded", "failed", "cancelled", "timeout", "lost"})
@@ -99,6 +99,7 @@ class JobManager:
         self.power = power or bounds.Power()
         self.root = private_dir(root)
         self.cache_root = private_dir(cache_root)
+        self.workspace_root = self.root.parent / "workspaces"
         self.slots = slots
         self.docker_image = docker_image
         self.docker_gpus = docker_gpus
@@ -133,6 +134,8 @@ class JobManager:
                 continue
             if job["state"] not in FINISHED:
                 self._stop_leftovers(job_id, job)
+                with contextlib.suppress(OSError):
+                    self._park(job)
                 job.update(state="lost", finished=time.time())
                 owner.note_job_state(self.control, job, {"state": "lost"})
                 with contextlib.suppress(OSError):
@@ -158,6 +161,35 @@ class JobManager:
 
     def directory(self, job_id: str) -> Path:
         return self.root / job_id
+
+    def _workspace(self, job: dict) -> Path:
+        return self.workspace_root / self._store(job) / job["workspace"]
+
+    def _prepare_workspace(self, job: dict) -> Path:
+        """The workspace, up to date with what this job uploaded."""
+        folder, taken = workspace.prepare(self._workspace(job), self.root, job["id"], _delete)
+        with self.lock:
+            earlier = self.jobs.get(taken)
+            if earlier:  # its files are no longer its own
+                self._update(earlier, taken_by=job["id"])
+        self._update(job, holds=True)
+        return folder
+
+    def _park(self, job: dict) -> None:
+        if job.get("workspace") and workspace.supported():
+            workspace.park(self._workspace(job), self.directory(job["id"]))
+
+    def keeps_workspace(self, job: dict) -> bool:
+        """Its folder holds a workspace that a later run may still want."""
+        return bool(job.get("holds") and not job.get("taken_by")
+                    and self.keeps_cache(self._store(job)))
+
+    def workspace_user(self, store: str, key: str) -> dict | None:
+        """The unfinished job that has this workspace, if any."""
+        with self.lock:
+            return next((job for job in self.jobs.values()
+                         if job["state"] not in FINISHED and job.get("workspace") == key
+                         and self._store(job) == store), None)
 
     def _save(self, job: dict) -> None:
         # --env values are often secrets, and only the queued job in memory needs them.
@@ -240,13 +272,13 @@ class JobManager:
         return [job for job in self.list(token_id) if job["state"] not in FINISHED]
 
     def twin(self, token_id: str, command: list[str], env: dict, timeout: int | None,
-             digest: str) -> dict | None:
+             digest: str, workspace_key: str | None = None) -> dict | None:
         """An unfinished job that would do exactly the same."""
-        wanted = (command, env, timeout, digest)
+        wanted = (command, env, timeout, digest, workspace_key)
         for job in self.unfinished(token_id):
             if (job["id"] not in self.cancel_requested
                     and (job["command"], job.get("env"), job["timeout"],
-                         job.get("digest")) == wanted):
+                         job.get("digest"), job.get("workspace")) == wanted):
                 return job
         return None
 
@@ -321,11 +353,13 @@ class JobManager:
         with self.lock:
             jobs = list(self.jobs.values())
         for job in jobs:
-            if job["state"] in FINISHED and (job["finished"] or job["created"]) < cutoff:
+            if (job["state"] in FINISHED and (job["finished"] or job["created"]) < cutoff
+                    and not self.keeps_workspace(job)):
                 self.remove(job["id"])
         # Revoked and expired tokens cannot come back, so their cache goes, unless a
         # client that pairs again could still take it over.
-        for cache in list(self.cache_root.iterdir()):
+        kept = [self.cache_root, self.workspace_root]
+        for cache in [found for root in kept if root.is_dir() for found in root.iterdir()]:
             with self.lock:
                 busy = any(job["state"] not in FINISHED and self._store(job) == cache.name
                            for job in self.jobs.values())
@@ -387,7 +421,7 @@ class JobManager:
             job.update(state="failed", exit_code=127, finished=time.time())
             owner.note_job_state(self.control, job, {"state": "failed"})
 
-    def _command(self, job: dict) -> tuple[list[str], dict]:
+    def _command(self, job: dict, work: Path) -> tuple[list[str], dict]:
         directory = self.directory(job["id"])
         cache = private_dir(self.cache_root / self._store(job))
         environment = job_environment()
@@ -401,7 +435,7 @@ class JobManager:
             program = bounds.find_systemd_run()
             if not program:  # never run a job without the limit that was asked for
                 raise RunthereError("systemd-run is gone, so the owner's limits cannot be applied")
-            bounds.check_program(job["command"][0], str(directory / "work"), environment)
+            bounds.check_program(job["command"][0], str(work), environment)
             return bounds.scope(self.limits, program) + job["command"], environment
 
         if not self.docker:
@@ -413,7 +447,7 @@ class JobManager:
             self.docker, "run", "--rm", "--init", "--name", f"runthere-{job['id']}",
             "--user", f"{os.getuid()}:{os.getgid()}",
             "--security-opt", "no-new-privileges", "--cap-drop", "ALL",
-            "-v", f"{directory / 'work'}:/work", "-w", "/work", "-v", f"{cache}:/cache",
+            "-v", f"{work}:/work", "-w", "/work", "-v", f"{cache}:/cache",
             "--env-file", str(directory / ENV_FILE),
         ]
         argv += bounds.docker_flags(self.limits)
@@ -431,14 +465,17 @@ class JobManager:
         stopped: list = []  # why a limit ended it, for the log
         keeper = None
         try:
-            argv, environment = self._command(job)
+            work = directory / "work"
+            if job.get("workspace") and workspace.supported():
+                work = self._prepare_workspace(job)
+            argv, environment = self._command(job, work)
             log_path = directory / "output.log"
             with open(log_path, "ab") as log:
                 reading, writing = os.pipe() if self.limits.log_mb else (None, None)
                 try:
                     process = subprocess.Popen(
                         # The docker command must not start in the folder of uploaded files.
-                        argv, cwd=directory if self.docker_image else directory / "work",
+                        argv, cwd=directory if self.docker_image else work,
                         env=environment, stdin=subprocess.DEVNULL,
                         stdout=log if writing is None else writing,
                         stderr=subprocess.STDOUT, start_new_session=True,
@@ -456,7 +493,7 @@ class JobManager:
                 bounds.lower_priority(process.pid, self.limits.nice)
                 with contextlib.suppress(OSError):  # for finding it again after a crash
                     self._update(job, pid=process.pid, born=processes.started(process.pid))
-                outcome = self._supervise(job, process, stopped)
+                outcome = self._supervise(job, process, stopped, work)
             finally:
                 try:
                     self._clean_up(job, process)
@@ -466,6 +503,7 @@ class JobManager:
         finally:
             with contextlib.suppress(FileNotFoundError):
                 (directory / ENV_FILE).unlink()
+            self._park(job)  # before what the job changed is listed
         code = process.wait()
         state = outcome or ("succeeded" if code == 0 else "failed")
         if not outcome and self.limits.memory_mb and code in (-signal.SIGKILL, 128 + signal.SIGKILL):
@@ -496,7 +534,8 @@ class JobManager:
         except Exception:  # whatever the job left behind, its outcome stands
             return None
 
-    def _supervise(self, job: dict, process: subprocess.Popen, stopped: list) -> str | None:
+    def _supervise(self, job: dict, process: subprocess.Popen, stopped: list,
+                   work: Path) -> str | None:
         """Wait for the job, stopping it if asked to or past a limit. Returns why it
         was stopped, and adds what to tell about a limit to `stopped`."""
         allowed, most = job["timeout"], self.limits.max_timeout
@@ -527,7 +566,7 @@ class JobManager:
                                    f"{self.limits.min_free_mb} MB free, which its owner keeps free")
             if not outcome and self.limits.job_disk_mb and time.monotonic() > check_size:
                 began = time.monotonic()
-                used = bounds.folder_bytes(self.directory(job["id"]) / "work")
+                used = bounds.folder_bytes(work)
                 # A large tree takes long to measure: then look less often.
                 check_size = time.monotonic() + max(DISK_SECONDS, 20 * (time.monotonic() - began))
                 if used > self.limits.job_disk_mb << 20:

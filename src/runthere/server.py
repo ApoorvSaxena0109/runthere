@@ -22,7 +22,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from . import (RunthereError, __version__, access, blobs, limits as bounds, manifest, owner,
-               results, security, system)
+               results, security, system, workspace)
 from .auth import WorkerAuth
 from .jobs import FINISHED, Busy, JobManager, env_file_problem
 from .store import write_json
@@ -207,6 +207,9 @@ def _submission(data: bytes, fold: bool) -> dict:
             and isinstance(spec["submit_id"], str)
             and re.fullmatch(r"[0-9a-f]{32}", spec["submit_id"])
             and isinstance(spec["project"], str) and len(spec["project"]) <= 255
+            and (spec.get("workspace") is None
+                 or (isinstance(spec["workspace"], str)
+                     and workspace.KEY.fullmatch(spec["workspace"]) is not None))
         )
     except (zlib.error, ValueError, KeyError, TypeError, AttributeError, RecursionError):
         valid = False
@@ -435,7 +438,8 @@ class Handler(BaseHTTPRequestHandler):
         job = jobs.submitted(token_id, spec["submit_id"])
         if job:  # the reply to this very request was lost: the job is still its own
             return None, {"job": _public(job), "existing": False}
-        job = None if spec["new"] else jobs.twin(token_id, command, env, timeout, digest)
+        kept = spec.get("workspace") if workspace.supported() else None
+        job = None if spec["new"] else jobs.twin(token_id, command, env, timeout, digest, kept)
         if job:
             return None, {"job": _public(job), "existing": True}
         self._refuse_if_paused(token_id)  # an existing job may still be found again
@@ -444,6 +448,10 @@ class Handler(BaseHTTPRequestHandler):
             raise ApiError(503, bounds.BATTERY_MESSAGE)
         if spec["no_queue"] and jobs.busy():
             raise ApiError(409, "the worker is busy")
+        holder = jobs.workspace_user(key, kept) if kept else None
+        if holder:  # two builds in one folder would spoil each other
+            raise ApiError(409, f"job {holder['id']} is using this project's workspace; wait "
+                                "for it or cancel it, or run without --workspace")
         if len(jobs.unfinished(token_id)) >= MAX_UNFINISHED:
             raise ApiError(409, f"you already have {MAX_UNFINISHED} unfinished jobs; "
                                 "wait for them or cancel some")
@@ -456,7 +464,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             job = jobs.create(token_id, command, env, timeout, spec["no_queue"],
                               submit_id=spec["submit_id"], digest=digest,
-                              project=spec["project"], store=key)
+                              project=spec["project"], store=key,
+                              **({"workspace": kept} if kept else {}))
         except Busy as exc:
             raise ApiError(409, str(exc)) from None
         except OSError as exc:
@@ -536,7 +545,15 @@ class Handler(BaseHTTPRequestHandler):
             raise ApiError(400, "malformed request")
         return request
 
+    def _refuse_if_taken(self, job: dict) -> None:
+        later = job.get("taken_by")
+        if later:
+            raise ApiError(409, f"a later run, job {later}, took over this workspace, so the "
+                                f"files of this job are no longer kept; job {later} has them "
+                                "as it left them")
+
     def _files(self, job: dict) -> None:
+        self._refuse_if_taken(job)
         request = self._result_request()
         paths = request.get("paths")
         if request.get("changed") is not True:
@@ -552,6 +569,7 @@ class Handler(BaseHTTPRequestHandler):
         self._json(reply)
 
     def _fetch(self, token_id: str, job: dict) -> None:
+        self._refuse_if_taken(job)
         entries = self._result_request().get("files")
         if not (isinstance(entries, list) and 0 < len(entries) <= MAX_FETCH
                 and all(isinstance(entry, list) and len(entry) == 2 and type(entry[1]) is int
@@ -595,4 +613,5 @@ class Handler(BaseHTTPRequestHandler):
 
 def _public(job: dict) -> dict:
     keys = ("id", "command", "state", "created", "started", "finished", "exit_code")
-    return {**{key: job[key] for key in keys}, "changes": job.get("changes")}
+    return {**{key: job[key] for key in keys}, "changes": job.get("changes"),
+            "workspace": bool(job.get("workspace"))}

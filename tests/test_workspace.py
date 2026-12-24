@@ -1,0 +1,162 @@
+"""`run --workspace`, `run --tail` and the line about what was not uploaded."""
+
+import contextlib
+import io
+import os
+import time
+import unittest
+from unittest import mock
+
+from workercase import WorkerCase
+
+from runthere import RunthereError, cli, workspace
+
+
+class Case(WorkerCase):
+    def run_(self, script, **options):
+        options.setdefault("keep_workspace", True)
+        sent = self.client.submit(self.project, ["sh", "-c", script], **options)
+        job = self.wait(self.client, sent.job["id"])
+        return job, self.output(job["id"])
+
+    def output(self, job_id):
+        return (self.server.jobs.directory(job_id) / "output.log").read_text()
+
+    def setUp(self):
+        super().setUp()
+        self.client = self.worker()
+
+    def put(self, name, text):
+        path = self.project / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+
+@unittest.skipUnless(workspace.supported(), "the worker needs Linux or macOS")
+class WorkspaceTests(Case):
+    def test_what_a_job_made_is_there_for_the_next_at_the_same_path(self):
+        self.put("src/a.txt", "one")
+        self.put("old.txt", "old")
+        first, said = self.run_("pwd; mkdir -p built; echo 1 >> built/count")
+        self.assertEqual(first["state"], "succeeded", said)
+        (self.project / "old.txt").unlink()
+        self.put("src/a.txt", "two")
+        second, again = self.run_("pwd; echo 2 >> built/count; cat built/count src/a.txt; ls")
+        path = said.splitlines()[0]
+        self.assertEqual(again.splitlines(), [path, "1", "2", "twobuilt", "src"])
+        self.assertEqual(second["changes"]["added"], 1)  # built/count, and nothing uploaded
+        self.assertEqual(second["changes"]["modified"], 0)
+        # Its files moved on, and the earlier job says so instead of showing the later ones.
+        with self.assertRaisesRegex(RunthereError, "took over this workspace"):
+            self.client.files(first["id"], ["built/count"])
+
+    def test_only_changed_files_look_new(self):
+        self.put("same", "s")
+        self.put("edited", "e")
+        os.utime(self.project / "same", (1_000_000, 1_000_000))
+        self.run_("touch -d '2001-01-01' built")
+        self.put("edited", "f")
+        os.utime(self.project / "edited", (900_000, 900_000))  # a client clock that is behind
+        _, said = self.run_("find . -newer built -type f | sort; stat -c %Y same")
+        self.assertEqual(said.split(), ["./edited", "1000000"])
+
+    def test_links_left_by_a_job_are_not_written_through(self):
+        outside = self.root / "outside"
+        outside.mkdir()
+        (outside / "f").write_text("untouched")
+        self.put("sub/f", "uploaded")
+        self.put("g", "uploaded")
+        self.run_(f"rm -r sub g; ln -s '{outside}' sub; ln -s '{outside}/f' g")
+        job, said = self.run_("cat sub/f g; test -h sub || test -h g || echo plain")
+        self.assertEqual(job["state"], "succeeded", said)
+        self.assertEqual(said, "uploadeduploadedplain\n")
+        self.assertEqual((outside / "f").read_text(), "untouched")
+
+    def test_a_removed_file_is_not_deleted_through_a_link(self):
+        outside = self.root / "outside"
+        outside.mkdir()
+        (outside / "f").write_text("untouched")
+        self.put("sub/f", "uploaded")
+        self.put("keep", "k")
+        self.run_(f"rm -r sub; ln -s '{outside}' sub")
+        (self.project / "sub" / "f").unlink()
+        (self.project / "sub").rmdir()
+        job, said = self.run_("true")
+        self.assertEqual(job["state"], "succeeded", said)
+        self.assertEqual((outside / "f").read_text(), "untouched")
+
+    def test_a_folder_replaced_by_a_link_starts_afresh(self):
+        outside = self.root / "outside"
+        outside.mkdir()
+        self.put("f", "1")
+        self.run_(f'here=$PWD; cd ..; mv "$here" "$here.gone"; ln -s \'{outside}\' "$here"')
+        self.put("f", "2")
+        job, said = self.run_("cat f")
+        self.assertEqual((job["state"], said), ("succeeded", "2"))
+        self.assertEqual(list(outside.iterdir()), [])
+
+    def test_a_job_without_the_flag_has_a_fresh_folder(self):
+        self.put("f", "1")
+        self.run_("touch made")
+        _, said = self.run_("ls", keep_workspace=False, new=True)
+        self.assertEqual(said, "f\n")
+        _, said = self.run_("ls", new=True)
+        self.assertEqual(said, "f\nmade\n")
+
+    def test_one_job_at_a_time(self):
+        self.put("f", "1")
+        sent = self.client.submit(self.project, ["sleep", "20"], keep_workspace=True)
+        with self.assertRaisesRegex(RunthereError, "using this project's workspace"):
+            self.client.submit(self.project, ["true"], keep_workspace=True)
+        same = self.client.submit(self.project, ["sleep", "20"], keep_workspace=True)
+        self.assertEqual((same.job["id"], same.existing), (sent.job["id"], True))
+        self.client.submit(self.project, ["true"])  # without it, the job waits its turn
+        self.client.cancel(sent.job["id"])
+
+    def test_it_outlives_the_retention_of_jobs_but_not_the_token(self):
+        self.put("f", "1")
+        job, _ = self.run_("touch made")
+        plain, _ = self.run_("true", keep_workspace=False, new=True)
+        jobs = self.server.jobs
+        jobs.purge(0)
+        self.assertEqual(list(jobs.jobs), [job["id"]])
+        for token_id in list(self.server.auth.list_tokens()):
+            self.server.auth.revoke(token_id)
+        jobs.purge(0)
+        self.assertEqual(jobs.jobs, {})
+        self.assertEqual(list(jobs.workspace_root.iterdir()), [])
+
+
+class RunTests(Case):
+    def invoke(self, *argv):
+        out, err = io.BytesIO(), io.StringIO()
+        text = io.TextIOWrapper(out, write_through=True)
+        with mock.patch.dict(os.environ, {"RUNTHERE_TOKEN": self.token}), \
+                contextlib.redirect_stdout(text), contextlib.redirect_stderr(err):
+            code = cli.main(["run", "--dir", str(self.project), *argv])
+        return code, out.getvalue().decode(), err.getvalue()
+
+    def setUp(self):
+        super().setUp()
+        from runthere.client import pair
+
+        self.token = pair("127.0.0.1", self.server.server_address[1],
+                          self.server.auth.create_code(), "t")[0]
+
+    def test_tail_shows_only_the_end(self):
+        code, out, err = self.invoke("--tail", "2", "--", "sh", "-c", "seq 1 50; exit 3")
+        said = [line for line in out.splitlines() if not line.startswith("[")]  # the worker's
+        self.assertEqual((code, said), (3, ["49", "50"]), err)
+
+    def test_one_line_names_what_was_not_uploaded(self):
+        for name in (".env", "node_modules/x/y", "src/__pycache__/m.pyc", "kept"):
+            self.put(name, "v")
+        _, _, err = self.invoke("--", "true")
+        lines = [line for line in err.splitlines() if "ignore rules" in line]
+        self.assertEqual(lines, ["runthere: not uploaded (ignore rules): .env, node_modules/, "
+                                 "src/__pycache__/"])
+        self.assertIn("and 2 more", cli.left_out_text([str(n) for n in range(8)]))
+
+
+if __name__ == "__main__":
+    unittest.main()

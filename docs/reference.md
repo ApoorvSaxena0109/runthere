@@ -94,7 +94,7 @@ The owner's view of the worker, and the controls. These act on the files of the 
 | `runthere worker cancel ID` or `--all` | Cancel a job, or every running and queued one, whoever sent it |
 | `runthere worker stop` | Shut `serve` down, cancelling what runs. Waits up to 30 seconds |
 | `runthere worker log` | The last 40 events: pairings, jobs, cancellations, pauses, revocations. `--tail N` for more or fewer |
-| `runthere worker clean` | Free disk space. Shows the sizes, then deletes on a typed `yes`: finished jobs with their results and output, job caches, and uploaded files. `--keep-cache` leaves the caches |
+| `runthere worker clean` | Free disk space. Shows the sizes, then deletes on a typed `yes`: finished jobs with their results and output, job caches, [workspaces](#keeping-a-workspace) and uploaded files. `--keep-cache` leaves the caches and workspaces |
 | `runthere worker reset` | Forget everyone: on a typed `yes`, stop `serve` (cancelling what runs), revoke every token, close pairing, make a new certificate, and delete all jobs, caches and uploads. Every computer has to pair again |
 
 `clean` leaves running and queued jobs alone, with the cache they use. While `serve` runs, it pauses the worker while it deletes and lifts that pause afterwards; a pause you set yourself stays. Results that were not downloaded are lost. `reset` keeps the event log, a pause and an installed background service; if that service restarts the worker at once, `reset` stops without deleting or revoking anything, and you remove the service first. Without a terminal, both need `--yes`.
@@ -209,9 +209,9 @@ The worker finds its tool versions with its own copy of a short shell script, in
 
 ### `runthere run [options] -- command [args...]`
 
-Send a project to the worker, run a command there and stream its output. Only file contents the worker does not already hold are uploaded, and an interrupted upload continues where it can on the next run. Each job starts in a new folder holding exactly the project's files.
+Send a project to the worker, run a command there and stream its output. Only file contents the worker does not already hold are uploaded, and an interrupted upload continues where it can on the next run. Each job starts in a new folder holding exactly the project's files, unless you ask for a [workspace](#keeping-a-workspace).
 
-Symbolic links and special files are not uploaded. Neither are `.git`, `node_modules`, virtual environments, tool caches, common secret files or anything matching a line of `.runthereignore`. Each line is a shell-style pattern matched against a name or a path in the project; a leading `/` limits it to the top folder. Lines starting with `!` do not bring files back.
+Symbolic links and special files are not uploaded. Neither are `.git`, `node_modules`, virtual environments, tool caches, common secret files or anything matching a line of `.runthereignore`. Each line is a shell-style pattern matched against a name or a path in the project; a leading `/` limits it to the top folder. Lines starting with `!` do not bring files back. One line after the upload names what these rules left out, up to six paths and a count of the rest.
 
 If an unfinished job of yours has the same command, `--env` values, timeout and files, `run` attaches to it instead of starting a second one. Ctrl+C then only stops watching.
 
@@ -225,6 +225,8 @@ If an unfinished job of yours has the same command, `--env` values, timeout and 
 | `-d`, `--detach` | Submit, print the job ID and return. Fetch results later with `wait` or `pull` |
 | `--no-queue` | Fail if the worker is busy instead of queueing. Checked before anything is uploaded |
 | `--new` | Start another job even if the same one is unfinished |
+| `--workspace` | Keep this project's folder on the worker from run to run. See [Keeping a workspace](#keeping-a-workspace) |
+| `--tail N` | Do not stream the output; print its last N lines when the job ends. With `--json` they go into the object. No effect with `--detach` |
 | `--max-wait SECONDS` | Return after this long with exit 75; the job continues. See [Time limits](#time-limits) |
 | `--json` | See [Output for programs](#output-for-programs) |
 
@@ -235,6 +237,22 @@ The job ID and the command that resumes it are printed on stderr as soon as the 
 The command is run directly, not through a shell. For shell syntax use `-- sh -c '...'`. Standard error of the job is merged into standard output. Jobs receive no standard input.
 
 `-o` paths are also downloaded when a job fails, if they exist. `--changed` then only lists what the job changed.
+
+### Keeping a workspace
+
+For builds that reuse what they made last time:
+
+```bash
+runthere run --workspace --tail 30 -- make
+```
+
+Runs of the same folder from the same client then use one folder on the worker, at the same path each time. Before a job, the files you changed are written into it, the ones you removed from the project are deleted from it, and everything else that earlier jobs made stays. A changed file gets the worker's time, so a build tool sees it as newer than what it built even if the two clocks differ; an unchanged one is left as it was. An uploaded file that a job changed is put back to your version.
+
+- One such job at a time: a second one is refused while the first is unfinished (the same command on the same files attaches to it).
+- The job's results are what is in the folder when it ends, so `--changed` and the count of changed files include what earlier runs left there.
+- The files are held with the latest job. The next `--workspace` run takes them over, and the earlier job's results can then no longer be downloaded: fetch them first.
+- The workspace stays past `serve --keep-days` for as long as your access or cache does. `runthere rm` of the latest job, `runthere worker clean` (without `--keep-cache`) and `worker reset` delete it, and the next run starts from your files alone.
+- Ignored files such as `node_modules` or `.venv` are never uploaded, but a job can make them in the workspace and they stay.
 
 ### `runthere wait JOB_ID`
 
@@ -387,7 +405,7 @@ Without Docker, jobs also inherit a short list from the environment of `runthere
 |---|---|
 | `hosts.json` | Saved workers, their tokens and addresses, readable only by you |
 | `identity.json` | On the client, the secret that lets a worker know this computer again |
-| `server/` | The worker's certificate and key, token hashes, uploaded files, job files and caches |
+| `server/` | The worker's certificate and key, token hashes, uploaded files, job files, workspaces and caches |
 | `server/events.log` | The worker's event log, shown by `runthere worker log`; readable only by you. At 1 MB it becomes `events.log.1`, replacing the last one |
 | `server/service.json` | What `service install` set up |
 | `server/control/`, `server/running.json` | The owner's requests to a running `serve`, and what it says about itself |

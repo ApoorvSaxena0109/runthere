@@ -56,7 +56,7 @@ class Survey:
     """What `clean` would delete, and what it has to leave."""
 
     jobs: dict = field(default_factory=dict)  # job ID -> bytes
-    caches: dict = field(default_factory=dict)  # cache name -> bytes
+    caches: dict = field(default_factory=dict)  # path under the worker's folder -> bytes
     uploads: dict = field(default_factory=dict)  # path -> bytes
     kept: list = field(default_factory=list)  # IDs of jobs that are left alone
     complete: bool = True
@@ -79,7 +79,8 @@ def _measure(found: Survey, path: Path, deadline: float) -> int:
 
 
 def survey(control: owner.Control, serving: bool, keep_cache: bool = False) -> Survey:
-    """Finished jobs, caches no unfinished job uses, and uploaded contents."""
+    """Finished jobs, caches no unfinished job uses, and uploaded contents.
+    `keep_cache` leaves the caches and the workspaces."""
     directory, found = control.directory, Survey()
     auth = WorkerAuth(directory)
     records = control.job_records()
@@ -97,7 +98,9 @@ def survey(control: owner.Control, serving: bool, keep_cache: bool = False) -> S
         else:
             keep = False
         if not keep:
-            found.jobs[job_id] = _measure(found, folder, deadline)
+            holds = record and record.get("holds") and not record.get("taken_by")
+            if not (keep_cache and holds):
+                found.jobs[job_id] = _measure(found, folder, deadline)
             continue
         found.kept.append(job_id)
         if record:
@@ -106,7 +109,12 @@ def survey(control: owner.Control, serving: bool, keep_cache: bool = False) -> S
     if not keep_cache:
         for cache in _entries(directory / "cache"):
             if cache.name not in in_use:
-                found.caches[cache.name] = _measure(found, cache, deadline)
+                found.caches[f"cache/{cache.name}"] = _measure(found, cache, deadline)
+        for kept in _entries(directory / "workspaces"):  # what a crash left out of a job
+            for folder in _entries(kept):
+                if kept.name not in in_use and os.path.lexists(folder / "work"):
+                    name = f"workspaces/{kept.name}/{folder.name}"
+                    found.caches[name] = _measure(found, folder, deadline)
     recent = time.time() - RECENT_SECONDS
     for store in _entries(directory / "blobs"):
         for path in [*store.glob("??/*"), *store.glob("tmp-*")]:
@@ -130,7 +138,7 @@ def _many(number: int, one: str) -> str:
 
 
 def _lines(found: Survey) -> list:
-    rows = [(_many(len(found.jobs), "finished job") + " (files, results and output)", found.jobs),
+    rows = [(_many(len(found.jobs), "finished job") + " (files, results, output and workspaces)", found.jobs),
             (_many(len(found.caches), "job cache") + " ($RUNTHERE_CACHE)", found.caches),
             (_many(len(found.uploads), "uploaded file") + " kept for later runs", found.uploads)]
     return [f"  {owner.size(sum(part.values())):>10}  {text}" for text, part in rows if part]
@@ -185,10 +193,10 @@ def cmd_clean(args) -> int:
             else:
                 failed.append(f"job {job_id}")
         for name in sorted(shown.caches.keys() & now.caches.keys()):
-            if _delete(control.directory / "cache" / name):
+            if _delete(control.directory / name):
                 freed += shown.caches[name]
             else:
-                failed.append(f"cache {name}")
+                failed.append(name)
         for path in sorted(shown.uploads.keys() & now.uploads.keys()):
             if _delete(path):
                 freed += shown.uploads[path]
@@ -232,7 +240,7 @@ def cmd_reset(args) -> int:
     tokens = auth.list_tokens()
     unfinished = control.unfinished()
     total, deadline, complete = 0, time.monotonic() + owner.DISK_SECONDS, True
-    for name in ("jobs", "cache", "blobs"):
+    for name in ("jobs", "workspaces", "cache", "blobs"):
         size, counted = owner.disk_usage(directory / name, deadline)
         total, complete = total + size, complete and counted
     jobs = sum(1 for folder in _entries(directory / "jobs") if owner.JOB_ID.fullmatch(folder.name))
@@ -263,7 +271,7 @@ def cmd_reset(args) -> int:
             with contextlib.suppress(FileNotFoundError):
                 (directory / name).unlink()
         fingerprint = security.ensure_certificate(directory)[2]
-        for name in ("jobs", "cache", "blobs"):
+        for name in ("jobs", "workspaces", "cache", "blobs"):
             for entry in _entries(directory / name):
                 if not _delete(entry):
                     failed.append(f"{name}/{entry.name}")

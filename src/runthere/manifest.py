@@ -303,10 +303,11 @@ def _unlistable(error: OSError) -> None:
         raise error
 
 
-def scan(root: Path, cache: StatCache | None = None,
-         until: float | None = None) -> tuple[list, list, list[str]]:
-    """The files and otherwise empty folders of a project, and what was left out.
-    Raises OutOfTime at `until` (monotonic)."""
+def scan(root: Path, cache: StatCache | None = None, until: float | None = None,
+         left_out: list | None = None) -> tuple[list, list, list[str]]:
+    """The files and otherwise empty folders of a project, and the links and special
+    files in it. `left_out` receives what the ignore rules excluded, a folder with a
+    final slash. Raises OutOfTime at `until` (monotonic)."""
     root = root.resolve()
     patterns = load_ignores(root)
     top = portable.extended(str(root))  # or deep files are silently missed on Windows
@@ -319,6 +320,8 @@ def scan(root: Path, cache: StatCache | None = None,
         for name in sorted(directories):
             relative = prefix + name
             if ignored(relative, patterns):
+                if left_out is not None:
+                    left_out.append(relative + "/")
                 continue
             if portable.is_link(os.path.join(current, name)):
                 skipped.append(relative)
@@ -329,6 +332,8 @@ def scan(root: Path, cache: StatCache | None = None,
         for name in sorted(names):
             relative = prefix + name
             if ignored(relative, patterns):
+                if left_out is not None:
+                    left_out.append(relative)
                 continue
             path = os.path.join(current, name)
             try:

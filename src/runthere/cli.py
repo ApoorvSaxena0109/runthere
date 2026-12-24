@@ -966,6 +966,13 @@ def note_windows_habits(directory: Path, command: list[str]) -> None:
                 "cannot run; save it with LF line endings")
 
 
+def left_out_text(paths: list, most: int = 6) -> str:
+    """A few of them, the ones nearest the top of the project first."""
+    ordered = sorted(paths, key=lambda path: (path.rstrip("/").count("/"), path))
+    shown = ", ".join(download.printable(path) for path in ordered[:most])
+    return shown + (f", and {len(paths) - most} more" if len(paths) > most else "")
+
+
 def cmd_run(args) -> int:
     out = args.out
     out.state = "not_submitted"
@@ -994,7 +1001,8 @@ def cmd_run(args) -> int:
     out.host = hint_host(args, {"host": name})
     set_budget(args, worker)
     started = time.time()
-    sent = worker.submit(directory, command, env, args.timeout, args.no_queue, args.new)
+    sent = worker.submit(directory, command, env, args.timeout, args.no_queue, args.new,
+                         args.workspace)
     job = sent.job
     job_id = download.check_job_id(job["id"])
     set_job(args, job)
@@ -1009,6 +1017,10 @@ def cmd_run(args) -> int:
         f"({report.size_text(sent.sent_bytes)} sent)")
     if sent.skipped:
         say(f"runthere: not uploaded (links or special files): {', '.join(sent.skipped[:5])}")
+    if sent.left_out:
+        say(f"runthere: not uploaded (ignore rules): {left_out_text(sent.left_out)}")
+    if args.workspace and not job.get("workspace"):
+        say("runthere: this worker cannot keep a workspace; the job runs in a fresh folder")
     if sent.existing:
         say(f"runthere: job {job_id} already has this command and these files "
             f"({job['state']}); attaching to it. Use --new to run another.")
@@ -1030,7 +1042,7 @@ def cmd_run(args) -> int:
     say(f"runthere: if this is interrupted, pick the job up with: {again}")
 
     try:
-        if args.json:  # one object at the end, so nothing is streamed
+        if args.json or args.tail is not None:  # nothing is streamed
             job = await_job(worker, job_id, job)
             state = job["state"]
             exit_code = exit_status(state, job["exit_code"]) if state in FINISHED else None
@@ -1051,7 +1063,10 @@ def cmd_run(args) -> int:
     if args.json:
         set_job(args, job)
         with contextlib.suppress(RunthereError):  # the job's outcome matters more
-            add_tail(args, worker, job_id, state)
+            add_tail(args, worker, job_id, state, args.tail)
+    elif args.tail is not None:
+        with contextlib.suppress(RunthereError):
+            print_tail(worker, job_id, args.tail)
     if exit_code is None:
         return still_running(job_id, state, again)
     if outputs or args.changed:
@@ -1498,6 +1513,10 @@ def build_parser() -> Parser:
     sub.add_argument("--no-queue", action="store_true", help="fail instead of queueing if busy")
     sub.add_argument("--new", action="store_true",
                      help="start another job even if the same one is unfinished")
+    sub.add_argument("--workspace", action="store_true",
+                     help="keep this project's folder on the worker from run to run")
+    sub.add_argument("--tail", type=line_count, metavar="N",
+                     help="do not stream the output; show its last N lines at the end")
     sub.add_argument("--max-wait", type=seconds, metavar="SECONDS",
                      help="return after this long in all (upload, watching and download) with "
                           "exit 75; the job keeps running")

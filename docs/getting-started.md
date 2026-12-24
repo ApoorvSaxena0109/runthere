@@ -205,6 +205,8 @@ Other things to know:
 - Running the same command on the same files while a job is unfinished attaches to it. `--new` starts another.
 - One job runs at a time and others wait in a queue. `runthere serve --slots 2` runs two; `--no-queue` fails instead of waiting.
 - `--timeout SECONDS` stops a job that runs too long.
+- `--tail N` shows only the last N lines of output, at the end.
+- `--workspace` keeps the project's folder on the worker, so that a build continues from the last one. See [Keeping a workspace](reference.md#keeping-a-workspace).
 - The worker deletes finished jobs after 7 days (`serve --keep-days`). Fetch what you need before then.
 
 ## Dependencies and large data
