@@ -7,7 +7,7 @@ body:
       value: |
         Report security problems [privately](https://github.com/ApoorvSaxena0109/runthere/security/advisories/new), not here.
 
-        **Issues are public. Do not paste tokens (`rt_...`) or pairing codes (like `ABCD-2345`).** Commands such as `runthere pair`, `token` and `new-token` can print tokens, and `serve` and `code` print pairing codes. Check `--env` values too.
+        **Issues are public. Do not paste tokens (`rt_...`) or pairing codes (like `ABCD-2345`).** Commands such as `runthere token` and `new-token` print tokens, and `serve` and `code` print pairing codes. Check `--env` values too.
   - type: input
     id: version
     attributes:
