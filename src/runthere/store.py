@@ -33,15 +33,16 @@ def tree(top: Path, since_ns: int = 0):
                     yield path
 
 
-def flush(paths) -> None:
+def flush(paths, give_up=lambda: False) -> None:
     """Put these files and folders on the disk. A job's record is flushed, so its files
     must be too: after a power cut an uploaded file that was left empty would pass for one
     the job changed, and be downloaded over the client's own. Only these: `os.sync` waits
-    for all that any program has written, also to drives that runthere does not use."""
+    for all that any program has written, also to drives that runthere does not use.
+    Returns early, with the rest left to the system, once `give_up()` is true."""
     todo, lock = iter(paths), threading.Lock()
 
     def work() -> None:
-        while True:
+        while not give_up():
             with lock:
                 path = next(todo, None)
             if path is None:
@@ -57,8 +58,9 @@ def flush(paths) -> None:
     threads = [threading.Thread(target=work, daemon=True) for _ in range(FLUSH_AT_ONCE)]
     for thread in threads:
         thread.start()
-    for thread in threads:
-        thread.join()
+    for thread in threads:  # daemons: a disk that hangs does not hold the process
+        while thread.is_alive() and not give_up():
+            thread.join(0.1)
 
 
 def private_dir(path: Path) -> Path:

@@ -256,8 +256,14 @@ class JobManager:
         """What the job wrote, on the disk."""
         directory = self.directory(job["id"])
         since = int((job["started"] - 2) * 1e9)  # file times come from a coarser clock
-        flush(itertools.chain(tree(directory / "work", since),
-                              [directory / "output.log", directory / results.CHANGES, directory]))
+        self._flush(itertools.chain(
+            tree(directory / "work", since),
+            [directory / "output.log", directory / results.CHANGES, directory]))
+
+    def _flush(self, paths) -> None:
+        """A worker that is being stopped does not wait: all is written out when a machine
+        shuts down, and a record that is not made in time would call the job lost."""
+        flush(paths, lambda: self.closing)
 
     def _workspace(self, job: dict) -> Path:
         return self.workspace_root / self._store(job) / job["workspace"]
@@ -653,7 +659,7 @@ class JobManager:
         changes = self._changes_made(job)
         self._flush_results(job)  # before the record says the job ended
         self._update(job, state=state, exit_code=code, finished=time.time(), changes=changes)
-        flush([self.directory(job["id"])])  # or a power cut now would call the job lost
+        self._flush([self.directory(job["id"])])  # or a power cut now would call the job lost
 
     def _say(self, job: dict, text: str) -> None:
         """A line of runthere's own in a job's output, and in the owner's log."""

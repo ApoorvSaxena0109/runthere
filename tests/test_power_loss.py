@@ -2,6 +2,7 @@
 
 import json
 import os
+import threading
 import time
 import unittest
 from unittest import mock
@@ -47,6 +48,30 @@ class FlushTests(WorkerCase):
         for path in (work / "out.txt", work / "node_modules" / "x", work / "node_modules",
                      directory / "output.log", directory / "changes.json"):
             self.assertTrue(flushed(path, "running"), path)
+
+
+class StopTests(WorkerCase):
+    def test_stopping_the_worker_does_not_wait_for_a_disk_that_is_slow(self):
+        real, held, release = os.fsync, threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+        jobs = self.server.jobs
+
+        def fsync(opened):
+            for path in jobs.root.glob("*/output.log"):  # the disk hangs on the results
+                if os.fstat(opened).st_ino == path.stat().st_ino:
+                    held.set()
+                    release.wait(30)
+            real(opened)
+
+        with mock.patch("os.fsync", fsync):
+            worker = self.worker()
+            job_id = worker.submit(self.project, ["true"]).job["id"]
+            self.assertTrue(held.wait(20))
+            began = time.monotonic()
+            jobs.shutdown()
+            self.assertLess(time.monotonic() - began, 10)
+        record = json.loads((jobs.root / job_id / "job.json").read_text())
+        self.assertEqual(record["state"], "succeeded")
 
 
 if __name__ == "__main__":
