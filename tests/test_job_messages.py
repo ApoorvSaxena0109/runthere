@@ -92,7 +92,7 @@ class StopTests(Case):
         waiting = threading.Thread(
             target=lambda: replies.append(self.client.read_log(job_id, 3, 20)))
         waiting.start()
-        time.sleep(0.5)  # let the request reach the worker and wait there
+        time.sleep(1)  # let the request reach the worker and wait there
         self.server.shutdown()
         self.server.server_close()
         # The reply is out by the time the worker would exit.
