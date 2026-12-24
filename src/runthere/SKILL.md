@@ -42,7 +42,7 @@ The reply is one JSON object. **While `next` is not null, run it, as given.** Th
 
 ## What the job sees
 
-- A copy of the project folder. `.git`, `node_modules`, virtual environments, tool caches, `.env` files and private keys are not uploaded; put large data in `.runthereignore`.
+- A copy of the project folder. `.git`, `node_modules`, virtual environments, tool caches, `.env` files and private keys are not uploaded; put large data in `.runthereignore` (`.gitignore` is not read).
 - Linux or macOS, even when this machine runs Windows. Write the command for that machine, with `/` in paths.
 - The software installed on that machine. If something is missing, choose another machine or tell the user.
 - `$RUNTHERE_CACHE`, a folder that stays between your jobs: keep datasets and environments there.
