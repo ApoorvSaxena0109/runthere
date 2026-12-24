@@ -77,6 +77,24 @@ class EncodingTests(Project):
                 self.assertNotIn("data/big.bin", left)
         self.assertEqual(left, ["main.py"])  # of the last
 
+    def test_added_names_that_hold_the_byte_of_a_line_break_or_of_zero_are_read(self):
+        # Upload, up in the middle, Gujarati, one, a name in Chinese and one in Korean.
+        names = ("\u4e0a\u4f20.txt", "\u4e2d\u4e0a.txt", "\u0a85\u0a85.txt", "\u4e00.txt",
+                 "\u6700\u7ec8.xlsx", "\uac00.txt")
+        for name in (*names, "secret.txt", "data/big.bin", "main.py"):
+            self.write(name)
+        added = "".join(f"{name}\r\n" for name in (*names, "secret.txt")).encode("utf-16-le")
+        for before in (b"data/\r\n", b"data/\n", b"\xef\xbb\xbfdata/\r\n",
+                       b"data/\r\n" + "other\r\n".encode("utf-16-le")):
+            with self.subTest(before=before):
+                self.write(manifest.IGNORE_FILE, before + added)
+                self.assertEqual(self.sent(), ["main.py"])
+        for name in names:  # each as the first one added, and alone
+            with self.subTest(name=name):
+                self.write(manifest.IGNORE_FILE,
+                           b"data/\r\nsecret.txt\r\n" + f"{name}\r\n".encode("utf-16-le"))
+                self.assertEqual(self.sent(), sorted(set(names) - {name} | {"main.py"}))
+
     def test_a_cut_off_utf_16_file_is_still_read(self):
         for name in ("customers.csv", "main.py"):
             self.write(name)

@@ -58,7 +58,7 @@ def _ignore_lines(data: bytes) -> list[str]:
         whole = data.decode("utf-16", errors="replace")
     else:
         whole = data.decode("utf-8-sig", errors="surrogateescape")
-    return whole.splitlines() + _mixed_lines(data)
+    return whole.splitlines() + _mixed_lines(data) + _added_lines(data)
 
 
 def _mixed_lines(data: bytes) -> list[str]:
@@ -88,6 +88,32 @@ def _mixed_lines(data: bytes) -> list[str]:
             at += glued
             continue
         at = len(data) if stop < 0 else stop + 2
+    return lines
+
+
+def _added_lines(data: bytes) -> list[str]:
+    """The UTF-16 lines that `>>` added to a file of single bytes, found by their ends, CR
+    LF in UTF-16: a character may hold the byte of a line break or a zero byte."""
+    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return []
+    lines, after, end = [], 0, data.find(b"\r\0\n\0")
+    while end >= 0:
+        piece = data[after:end]
+        try:
+            piece.decode("utf-8")
+            readable = len(piece)
+        except UnicodeDecodeError as exc:
+            readable = exc.start
+        # A line begins where the last one ended, or after a line of single bytes: the
+        # last line break in what reads as text, an even number of bytes before the end.
+        at = piece.rfind(b"\n", 0, readable)
+        while at >= 0 and (len(piece) - at - 1) % 2:
+            at = piece.rfind(b"\n", 0, at)
+        for start in {0, at + 1}:
+            if (len(piece) - start) % 2 == 0:
+                lines += piece[start:].decode("utf-16-le", errors="replace").splitlines()
+        after = end + 4
+        end = data.find(b"\r\0\n\0", after)
     return lines
 
 
