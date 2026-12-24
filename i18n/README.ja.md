@@ -1,4 +1,4 @@
-<!-- i18n-source: README.md sha256:1fd78cffd7c922cd -->
+<!-- i18n-source: README.md sha256:06c0423612b43d89 -->
 <!-- i18n-languages:start -->
 [English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-TW.md) · [简体中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-CN.md) · 日本語 · [Español](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.es.md)
 <!-- i18n-languages:end -->
@@ -17,7 +17,17 @@
 [![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://github.com/ApoorvSaxena0109/runthere/blob/main/pyproject.toml)
 [![対応環境: Linux、macOS、Windows クライアント](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows%20client-blue.svg)](https://github.com/ApoorvSaxena0109/runthere#readme)
 
-runthere は、自分が所有する別のマシンでコマンドを実行するためのコマンドラインツールです。プロジェクトのフォルダーをそのマシンに送り、コマンドを実行し、出力をストリーミングで表示して、結果を持ち帰ります。コマンドは自分で入力することも、AI コーディングエージェントに任せることもできます。2 台のマシンは TLS で直接通信し、アカウントもホスト型サービスも必要ありません。
+### コーディングエージェントに 2 台目のコンピューターを
+
+**エージェントのテストでノートパソコンが重くなるなら、もう 1 台のコンピューターで実行しましょう。**
+
+Claude Code は、動かしているマシンの上で作業します。runthere を使うと、あなたのもう 1 台のマシンも使えるようになります。GPU を積んだデスクトップ、空いている Linux マシン、Mac などです。一度ペアリングしたら、あとは頼むだけです。
+
+> これをデスクトップで学習させて、モデルを持ち帰って。
+
+エージェントは相手のマシンの構成を確認し、プロジェクトを送り、ジョブの終了を待って、結果を持ち帰ります。相手のマシンでは、いつでもジョブを確認したり、止めたり、アクセスを取り消したりできます。Docker を使わない場合、サンドボックスはありません。ジョブは、そのマシンであなたのユーザーができることをすべて実行できます。
+
+runthere はコマンドラインツールなので、コマンドを自分で入力することもできます。2 台のマシンは TLS で直接通信し、アカウントもホスト型サービスも必要ありません。
 
 ```bash
 runthere run -o model/ -- python3 train.py
@@ -209,7 +219,7 @@ If this computer is not paired yet, stop and tell me. I will pair it myself.
 | [セキュリティモデル](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/security.md) | 保護の仕組み、限界、何がどこに保存されるか |
 | [サンプル](https://github.com/ApoorvSaxena0109/runthere/tree/main/examples) | 実行できるスクリプト: ノートパソコンからのテスト、長時間のジョブ、ネットワークのないコンテナでのエージェントのコード実行 |
 
-SSH と rsync で十分に間に合っているなら、そのまま使い続けてください。[どちらを使うべきか](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#runthere-or-plain-ssh)。
+SSH だけではだめなのか気になる方へ: [runthere が追加するもの](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#why-not-just-ssh)。
 
 ## コントリビューションとライセンス
 

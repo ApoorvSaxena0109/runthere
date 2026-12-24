@@ -1,4 +1,4 @@
-<!-- i18n-source: README.md sha256:1fd78cffd7c922cd -->
+<!-- i18n-source: README.md sha256:06c0423612b43d89 -->
 <!-- i18n-languages:start -->
 [English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · 繁體中文 · [简体中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-CN.md) · [日本語](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ja.md) · [Español](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.es.md)
 <!-- i18n-languages:end -->
@@ -17,7 +17,17 @@
 
 > 本文是翻譯版本，內容以英文版 README 為準（請點最上方語言列的 English）。
 
-runthere 是一個命令列工具，可以在你擁有的另一台機器上執行你的指令：它把專案資料夾傳過去、執行指令、即時串流輸出，再把結果帶回來。指令可以自己輸入，也可以交給 AI 程式開發代理（coding agent）處理；兩台機器透過 TLS 直接通訊，不需要帳號，也沒有代管服務。
+### 給你的程式開發代理第二台電腦
+
+**代理跑測試拖慢了你的筆電？拿到你的另一台電腦上跑。**
+
+Claude Code 在它執行所在的機器上工作。有了 runthere，它也能使用你的另一台機器：有 GPU 的桌機、閒置的 Linux 主機或一台 Mac。配對一次之後，直接開口就行：
+
+> 在我的桌機上訓練這個，然後把模型拿回來。
+
+代理會查看那台機器的配備、把專案傳過去、等工作完成，再把結果帶回來。在另一台機器上，你隨時可以查看、停止它的工作，或撤銷它的存取權。不使用 Docker 時沒有沙箱：工作能做你的使用者在那台機器上能做的任何事。
+
+runthere 是一個命令列工具，所以你也可以自己輸入指令。兩台機器透過 TLS 直接通訊，不需要帳號，也沒有代管服務。
 
 ```bash
 runthere run -o model/ -- python3 train.py
@@ -209,7 +219,7 @@ If this computer is not paired yet, stop and tell me. I will pair it myself.
 | [安全模型](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/security.md) | 保護措施、限制，以及哪些資料存放在哪裡 |
 | [範例](https://github.com/ApoorvSaxena0109/runthere/tree/main/examples) | 可直接執行的指令稿：從筆電跑測試、長時間工作、在沒有網路的容器中執行代理寫的程式碼 |
 
-如果 SSH 和 rsync 已經很合用，就繼續用它們：[什麼情況該用哪一個](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#runthere-or-plain-ssh)。
+想知道為什麼不直接用 SSH？看看 [runthere 多做了什麼](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#why-not-just-ssh)。
 
 ## 貢獻與授權
 

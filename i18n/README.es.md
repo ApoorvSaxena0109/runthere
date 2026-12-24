@@ -1,4 +1,4 @@
-<!-- i18n-source: README.md sha256:1fd78cffd7c922cd -->
+<!-- i18n-source: README.md sha256:06c0423612b43d89 -->
 <!-- i18n-languages:start -->
 [English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-TW.md) · [简体中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-CN.md) · [日本語](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ja.md) · Español
 <!-- i18n-languages:end -->
@@ -17,7 +17,17 @@
 
 > Esta es una traducción. El README en inglés es la versión de referencia.
 
-runthere es una herramienta de línea de comandos que ejecuta tus comandos en otra máquina tuya: envía allí la carpeta de tu proyecto, ejecuta el comando, muestra la salida en tiempo real y te trae los resultados. Puedes escribir los comandos tú o dejar que lo haga un agente de programación con IA, y las dos máquinas se comunican directamente por TLS, sin cuenta y sin ningún servicio alojado.
+### Dale a tu agente de programación un segundo ordenador
+
+**Los tests de tu agente ralentizan tu portátil: ejecútalos en tu otro ordenador.**
+
+Claude Code trabaja en la máquina en la que se ejecuta. Con runthere puede usar también tu otra máquina: un equipo de sobremesa con GPU, un Linux que tengas libre o un Mac. Emparéjalas una vez y después solo pídelo:
+
+> Entrena esto en mi ordenador de sobremesa y tráeme el modelo.
+
+El agente comprueba qué tiene esa máquina, envía el proyecto, espera a que termine el trabajo y trae los resultados. En la otra máquina puedes ver sus trabajos, detenerlos o cortarle el acceso en cualquier momento. Sin Docker no hay aislamiento: un trabajo puede hacer allí todo lo que puede hacer tu usuario.
+
+runthere es una herramienta de línea de comandos, así que también puedes escribir los comandos tú. Las dos máquinas se comunican directamente por TLS, sin cuenta y sin ningún servicio alojado.
 
 ```bash
 runthere run -o model/ -- python3 train.py
@@ -209,7 +219,7 @@ La skill se instala donde Claude Code, Codex, Cursor y Gemini CLI buscan las ski
 | [Modelo de seguridad](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/security.md) | Protecciones, límites y qué se guarda dónde |
 | [Ejemplos](https://github.com/ApoorvSaxena0109/runthere/tree/main/examples) | Scripts para ejecutar: tests desde un portátil, un trabajo largo, código de un agente en un contenedor sin red |
 
-Si SSH y rsync ya te sirven bien, sigue usándolos: [cuándo usar cada uno](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#runthere-or-plain-ssh).
+¿Te preguntas por qué no usar solo SSH? [Qué añade runthere](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#why-not-just-ssh).
 
 ## Contribuir y licencia
 

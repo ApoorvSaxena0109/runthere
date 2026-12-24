@@ -22,7 +22,7 @@ Two words are used throughout: the **worker** is the machine that does the work,
 - [Stay in charge of the worker](#stay-in-charge-of-the-worker)
 - [Take access back](#take-access-back)
 - [Uninstall](#uninstall)
-- [runthere or plain SSH](#runthere-or-plain-ssh)
+- [Why not just SSH?](#why-not-just-ssh)
 
 ## Before you start
 
@@ -394,16 +394,15 @@ Revoking refuses new requests and cancels that token's jobs. `runthere revoke --
 3. Delete `~/.runthere` (or your `RUNTHERE_HOME` folder). It holds the keys, tokens, job files and caches.
 4. If you installed the agent skill, delete `~/.agents/skills/runthere` and `~/.claude/skills/runthere` (under `CLAUDE_CONFIG_DIR` if you set it), and the same two folders in any project where you used `--project`.
 
-## runthere or plain SSH
+## Why not just SSH?
 
-`ssh` and `rsync` can move a project, run it and copy results back. If that works well for you, keep using it: it is mature, probably installed already, and gives you an interactive shell.
-
-runthere is for when you want that as one command:
+A coding agent can use SSH too, once you have set up an SSH server and keys. It then has to work out what to copy, how long to wait and what to bring back. runthere does that in one command:
 
 - the worker needs no SSH server;
-- common secret files are left behind, and your local changes are not overwritten by results;
+- only changed files are sent, common secret files are left behind, and results do not overwrite what you edited meanwhile;
 - jobs queue, and keep running if the connection drops;
 - access is a token that expires and can be revoked, without editing `authorized_keys`;
-- exit codes and JSON output that a script or an agent can act on.
+- exit codes and JSON output that an agent can act on, and a return before the agent's own command timeout;
+- on the worker you can watch, pause and cancel what it runs.
 
-It adds no sandbox: without Docker, a token has the same power as an SSH login. It is not a cluster scheduler and does not split one computation across machines.
+SSH remains the tool for an interactive shell. runthere adds no sandbox: without Docker, a token has the same power as an SSH login. It is not a cluster scheduler and does not split one computation across machines.

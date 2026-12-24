@@ -14,7 +14,17 @@ English · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main
 [![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://github.com/ApoorvSaxena0109/runthere/blob/main/pyproject.toml)
 [![Platforms: Linux, macOS, Windows client](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows%20client-blue.svg)](https://github.com/ApoorvSaxena0109/runthere#readme)
 
-runthere is a command-line tool that runs your commands on another machine you own: it sends your project folder there, runs the command, streams the output and brings the results back. You can type the commands yourself or let an AI coding agent do it, and the two machines talk directly over TLS, with no account and no hosted service.
+### Give your coding agent a second computer
+
+**Your agent's tests slow your laptop: run them on your other computer.**
+
+runthere is a command-line tool that lets your coding agent use another machine you own. Claude Code works on the machine it runs on; with runthere it can also use your other one: a GPU desktop, a spare Linux box or a Mac. Pair them once, then just ask:
+
+> Train this on my desktop and bring the model back.
+
+The agent checks what that machine has, sends the project, waits for the job and brings the results back. On the other machine you can watch, stop or cut off its jobs at any time. Without Docker it is not a sandbox: a job can do whatever your user can do there.
+
+You can also type the commands yourself. The two machines talk directly over TLS, with no account and no hosted service.
 
 ```bash
 runthere run -o model/ -- python3 train.py
@@ -206,7 +216,7 @@ The skill goes where Claude Code, Codex, Cursor and Gemini CLI look for skills; 
 | [Security model](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/security.md) | Protections, limits and what is stored where |
 | [Examples](https://github.com/ApoorvSaxena0109/runthere/tree/main/examples) | Scripts to run: tests from a laptop, a long job, agent code in a container without network |
 
-If SSH and rsync already serve you well, keep using them: [when to use which](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#runthere-or-plain-ssh).
+Wondering why not just SSH? [What runthere adds](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#why-not-just-ssh).
 
 ## Contributing and license
 
