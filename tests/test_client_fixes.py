@@ -1,12 +1,16 @@
 """What the client says and suggests when something is in the way."""
 
 import os
-import re
+import subprocess
+import sys
+import tempfile
 import unittest
+from pathlib import Path
 
+from test_cli import environment
 from test_next import JsonCase
 
-from runthere import security
+from runthere import owner, security
 
 HINT = "This token is from RUNTHERE_TOKEN: unset it to use a saved worker, or set a new one."
 
@@ -64,6 +68,28 @@ class EnvironmentTokenTests(JsonCase):
 
         quiet = self.cli("login", "--name", "work", stdin=self.token())
         self.assertNotIn("RUNTHERE_TOKEN", quiet.stderr)
+
+
+@unittest.skipIf(os.name == "nt", "the worker needs Linux or macOS")
+class CodeTests(unittest.TestCase):
+    def code(self, home: Path) -> str:
+        result = subprocess.run([sys.executable, "-m", "runthere", "code"],
+                                env=environment(home), capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Pairing code:", result.stderr)
+        return result.stderr
+
+    def test_a_code_with_nothing_serving_says_so(self):
+        with tempfile.TemporaryDirectory() as home:
+            self.assertIn("`runthere serve` is not running here", self.code(Path(home)))
+
+    def test_nothing_is_added_while_serving(self):
+        with tempfile.TemporaryDirectory() as home:
+            server = Path(home) / "server"
+            server.mkdir()
+            with open(server / "serve.lock", "a") as instance:
+                self.assertTrue(owner.acquire_serve_lock(instance))
+                self.assertNotIn("not running", self.code(Path(home)))
 
 
 if __name__ == "__main__":
