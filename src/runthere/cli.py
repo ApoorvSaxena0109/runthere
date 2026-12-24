@@ -857,6 +857,7 @@ def follow(worker: Worker, job_id: str, again: str,
     if the time ran out first. `again` is how to resume. `seen` is the end of the
     output that was read before `start`."""
     offset, failures, state, said = start, 0, None, False
+    cut = False  # it has been said that some of the output is gone
     while True:
         remaining = worker.remaining()
         pause = None if remaining is None else min(remaining, 20)
@@ -869,6 +870,14 @@ def follow(worker: Worker, job_id: str, again: str,
         again_from = len(seen) if failures else 0
         try:
             data, end, state, code = worker.read_log(job_id, offset - again_from, pause)
+            if data[:again_from] != seen[len(seen) - again_from:]:
+                if not cut:
+                    say("\nrunthere: the worker lost some of this job's output when it stopped; "
+                        "what it has now ends:")
+                    cut = True
+                offset, seen = print_tail(worker, job_id, TAIL)
+                failures, cut = 0, False
+                continue
             failures = 0
         except OutOfTime:
             worker.dropped = True  # it did not answer in the time there was
@@ -879,11 +888,6 @@ def follow(worker: Worker, job_id: str, again: str,
                 raise may_still_run(exc, again) from exc
             worker.retrying()
             time.sleep(3 if remaining is None else min(3, remaining))
-            continue
-        if data[:again_from] != seen[len(seen) - again_from:]:
-            say("\nrunthere: the worker lost some of this job's output when it stopped; "
-                "what it has now ends:")
-            offset, seen = print_tail(worker, job_id, TAIL)
             continue
         offset, data = end, data[again_from:]
         seen = (seen + data)[-SEEN_BYTES:]

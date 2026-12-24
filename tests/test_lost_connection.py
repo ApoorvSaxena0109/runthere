@@ -137,9 +137,10 @@ class InterruptTests(WorkerCase):
 class FollowAcrossARestartTests(unittest.TestCase):
     NOTE = b"runthere: the worker stopped or restarted before this job finished; it had started\n"
 
-    def followed(self, after: bytes, tail: bool = False) -> str:
+    def followed(self, after: bytes, tail: bool = False, lost: tuple = (2,)) -> str:
         """What `follow` prints: ticks, a lost connection, then `after` as the log. With
-        `tail`, the ticks are shown as `logs -f --tail` does, before following."""
+        `tail`, the ticks are shown as `logs -f --tail` does, before following. `lost`
+        says which requests get no answer."""
         ticks = b"".join(b"tick %d\n" % n for n in range(1, 9))
 
         class Worker:
@@ -156,7 +157,7 @@ class FollowAcrossARestartTests(unittest.TestCase):
 
             def read_log(self, job_id, offset, wait=None):
                 self.calls += 1
-                if self.calls == 2:
+                if self.calls in lost:
                     raise client.Unreachable("cannot reach it")
                 log, state = (ticks, "running") if self.calls == 1 else (after, "lost")
                 offset = max(0, len(log) + offset) if offset < 0 else offset
@@ -188,6 +189,11 @@ class FollowAcrossARestartTests(unittest.TestCase):
                 self.assertTrue(text.endswith(after.decode()), text)
                 self.assertIn("lost some of this job's output", self.said)
 
+
+    def test_a_connection_lost_again_while_reading_the_new_end_is_retried(self):
+        text = self.followed(self.NOTE, lost=(2, 4))  # the fourth reads the new end
+        self.assertTrue(text.endswith(self.NOTE.decode()), text)
+        self.assertEqual(self.said.count("lost some of this job's output"), 1, self.said)
 
     def test_nor_after_logs_has_shown_the_end_of_it(self):
         for after in (self.NOTE, b"tick 1\n" + self.NOTE):
