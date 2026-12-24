@@ -223,5 +223,60 @@ class UnlistedTests(JsonCase):
         self.assertNotIn("could not be listed", result.stderr + self.cli("jobs", job).stderr)
 
 
+@unittest.skipIf(os.name == "nt", "the worker needs Linux or macOS")
+class LinkResultTests(JsonCase):
+    """Links and special files that a job made are not followed, and are named."""
+
+    SCRIPT = ("mkdir dist; echo lib > dist/lib.1; ln -s lib.1 dist/lib; mkfifo dist/pipe; "
+              "ln -s dist latest; ln -s dist/lib.1 one; ln -s nowhere node_modules")
+
+    def test_a_folder_names_the_links_in_it(self):
+        result, job = self.run_job(self.SCRIPT, "-o", "dist")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("not downloaded (links or special files): dist/lib, dist/pipe\n",
+                      result.stderr)
+        self.assertFalse(os.path.lexists(self.project / "dist" / "lib"))
+
+    def test_changed_names_every_link_but_the_ignored_ones(self):
+        result, job = self.run_job(self.SCRIPT, "--changed")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("not downloaded (links or special files): latest, one, dist/lib, "
+                      "dist/pipe\n", result.stderr)
+        listed = self.cli("jobs", job)
+        self.assertIn("links or special files", listed.stderr)
+        self.assertEqual(self.json("jobs", job, "--json")["data"]["links"],
+                         ["dist/lib", "dist/pipe", "latest", "one"])
+
+    def test_asking_for_a_link_says_that_it_is_one(self):
+        _, job = self.run_job(self.SCRIPT)
+        for path in ("latest", "one", "latest/lib.1", "dist/pipe"):
+            result = self.cli("pull", job, path)
+            self.assertEqual(result.returncode, 125, result.stderr)
+            self.assertIn("these are or lie behind links or special files", result.stderr)
+            self.assertIn(f"\n  {path}\n", result.stderr)
+            self.assertNotIn("nothing in the job matches", result.stderr)
+            reply = self.json("pull", job, path, "--json")
+            self.assertEqual(reply["error"]["type"], "not_found")
+            self.assertIn("not downloaded", reply["error"]["message"])
+        absent = self.cli("pull", job, "dist/absent")
+        self.assertIn("nothing in the job matches", absent.stderr)
+        self.assertNotIn("links or special", absent.stderr)
+        with self.assertRaisesRegex(RunthereError, "link or special file"):
+            with mock.patch.dict(os.environ, {"RUNTHERE_HOME": str(self.root / "home")}):
+                cli.connect(types.SimpleNamespace(host=None)).pull(job, "one", self.project)
+
+    def test_a_file_replaced_by_a_link_is_not_called_deleted(self):
+        (self.project / "cfg").write_text("mine\n")
+        script = "echo new > other; rm cfg; ln -s other cfg"
+        result, job = self.run_job(script, "--changed")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("not downloaded (links or special files): cfg\n", result.stderr)
+        self.assertNotIn("deleted by the job", result.stderr)
+        named = self.cli("pull", job, "cfg")
+        self.assertEqual(named.returncode, 125, named.stderr)
+        self.assertNotIn("deleted by the job", named.stderr)
+        self.assertEqual((self.project / "cfg").read_text(), "mine\n")
+
+
 if __name__ == "__main__":
     unittest.main()

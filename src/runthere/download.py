@@ -55,6 +55,7 @@ class Report:
     unmatched: list = field(default_factory=list)  # asked for, and not there
     too_large: str | None = None
     unreadable: list = field(default_factory=list)  # the worker may not read them
+    links: list = field(default_factory=list)  # links and special files, never downloaded
 
     @property
     def complete(self) -> bool:
@@ -154,8 +155,9 @@ def check_destination(destination: Path) -> None:
 
 # --- what the worker says --------------------------------------------------
 
-def _checked(reply, roots: list | None) -> tuple[list, list, list, list]:
-    """The files, deletions, unmatched and unreadable paths of a /files reply, or an error."""
+def _checked(reply, roots: list | None) -> tuple[list, list, list, list, list]:
+    """The files, deletions, unmatched and unreadable paths and the links of a /files
+    reply, or an error."""
     try:
         return _read_reply(reply, roots)
     except RunthereError as exc:  # whatever is wrong with it, the download failed
@@ -163,7 +165,7 @@ def _checked(reply, roots: list | None) -> tuple[list, list, list, list]:
         raise
 
 
-def _read_reply(reply, roots: list | None) -> tuple[list, list, list, list]:
+def _read_reply(reply, roots: list | None) -> tuple[list, list, list, list, list]:
     def inside(path: str) -> str:
         manifest.check_path(path)
         if roots is not None and not any(path == r or path.startswith(r + "/") for r in roots):
@@ -189,17 +191,19 @@ def _read_reply(reply, roots: list | None) -> tuple[list, list, list, list]:
         deleted = [inside(path) for path in reply["deleted"]]
         unmatched = [inside(path) for path in reply["unmatched"]]
         unreadable = [inside(path) for path in reply.get("unreadable", [])]
+        links = [inside(path) for path in reply.get("links", [])]  # none from 0.1.0
     except (KeyError, TypeError, ValueError, AttributeError):
         raise RunthereError("the worker sent a list of files that makes no sense") from None
-    return files, deleted, unmatched, unreadable
+    return files, deleted, unmatched, unreadable, links
 
 
-def changes(worker, job_id: str) -> tuple[list, list]:
-    """The files a finished job added or modified, and the ones it deleted."""
+def changes(worker, job_id: str) -> tuple[list, list, list]:
+    """The files a finished job added or modified, the ones it deleted, and the
+    links and special files it left."""
     reply = upload._wait_turn(worker.files, check_job_id(job_id), {"changed": True})
-    files, deleted, _, _ = _checked(reply, None)
+    files, deleted, _, _, links = _checked(reply, None)
     keys = ("path", "size", "mode", "sha256", "status", "before")
-    return [dict(zip(keys, entry)) for entry in files], deleted
+    return [dict(zip(keys, entry)) for entry in files], deleted, links
 
 
 # --- deciding --------------------------------------------------------------
@@ -271,10 +275,12 @@ def _gather(worker, job_id: str, roots: list, changed: bool, succeeded: bool,
     wanted: dict[str, _Wanted] = {}
     deleted: set[str] = set()
     unreadable: set[str] = set()
+    links: set[str] = set()
     if roots:
         reply = upload._wait_turn(worker.files, job_id, {"paths": roots})
-        files, gone, unmatched, closed = _checked(reply, roots)
+        files, gone, unmatched, closed, linked = _checked(reply, roots)
         unreadable.update(closed)
+        links.update(linked)
         split = [(root, tuple(root.split("/"))) for root in roots]
         for path, *rest in files:
             covering = [parts for root, parts in split
@@ -283,9 +289,10 @@ def _gather(worker, job_id: str, roots: list, changed: bool, succeeded: bool,
         deleted.update(gone)
         report.unmatched += map(printable, unmatched)
     if changed:
-        files, gone, vanished, closed = _checked(
+        files, gone, vanished, closed, linked = _checked(
             upload._wait_turn(worker.files, job_id, {"changed": True}), None)
         unreadable.update(closed)
+        links.update(linked)
         for path, *rest in files:
             if path in wanted:
                 continue
@@ -297,6 +304,7 @@ def _gather(worker, job_id: str, roots: list, changed: bool, succeeded: bool,
         report.unmatched += map(printable, vanished)
     report.deleted = sorted(map(printable, deleted))
     report.unreadable = sorted(map(printable, unreadable))
+    report.links = sorted(map(printable, links))
     return [wanted[path] for path in sorted(wanted)]
 
 

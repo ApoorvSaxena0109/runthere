@@ -962,7 +962,7 @@ def note(out: report.Outcome, found: download.Report | None) -> None:
                    for path, why in [*found.skipped, *found.refused]]
     out.unchanged = found.unchanged
     out.data["into"] = str(found.into)
-    for key in ("deleted", "listed", "unmatched", "unreadable"):
+    for key in ("deleted", "listed", "unmatched", "unreadable", "links"):
         if getattr(found, key):
             out.data[key] = getattr(found, key)
 
@@ -975,13 +975,28 @@ def note_problems(out: report.Outcome, found: download.Report) -> None:
     if found.refused:
         out.fail("conflict", f"{len(found.refused)} file(s) have names this computer cannot hold "
                              "and were not written")
-    if found.unmatched:
-        out.fail("not_found", f"nothing in the job matches {', '.join(found.unmatched[:5])}")
+    linked, missing = asked_links(found)
+    if missing:
+        out.fail("not_found", f"nothing in the job matches {', '.join(missing[:5])}")
+    if linked:
+        out.fail("not_found", "not downloaded, being or lying behind links or special files: "
+                              + ", ".join(linked[:5]))
     if found.unreadable:
         out.fail("not_found", "the worker cannot read (permissions): "
                               + ", ".join(found.unreadable[:5]))
     if found.too_large:
         out.fail("too_large", found.too_large)
+
+
+def asked_links(found: download.Report) -> tuple[list, list]:
+    """What was asked for and not found: the links among it, and the rest."""
+    linked = [path for path in found.unmatched if path in found.links]
+    return linked, [path for path in found.unmatched if path not in found.links]
+
+
+def say_links(paths: list) -> None:
+    if paths:
+        say(f"runthere: not downloaded (links or special files): {left_out_text(paths)}")
 
 
 def tell(report_: download.Report, job_id: str, host: str | None, outputs: list[str],
@@ -1020,8 +1035,13 @@ def tell(report_: download.Report, job_id: str, host: str | None, outputs: list[
     if report_.unreadable:
         say_list("could not download, the worker cannot read these (permissions):",
                  report_.unreadable)
+    linked, missing = asked_links(report_)
+    say_links([path for path in report_.links if path not in linked])
+    if linked:
+        say_list("could not download, these are or lie behind links or special files:", linked)
+    if missing:
+        say_list("could not download, nothing in the job matches:", missing)
     if report_.unmatched:
-        say_list("could not download, nothing in the job matches:", report_.unmatched)
         jobs = ["runthere", "jobs", job_id, *(["--host", host] if host else [])]
         say(f"  See what the job changed: {portable.join_command(jobs)}")
 
@@ -1461,11 +1481,14 @@ def show_job(args) -> int:
         if not args.json:
             say("Changed files are listed once the job has ended.")
         return 0
-    files, deleted = download.changes(worker, args.job_id)
+    files, deleted, links = download.changes(worker, args.job_id)
     args.out.data.update(files=files, deleted=deleted)
+    if links:
+        args.out.data["links"] = links
     if args.json:
         return 0
     say_unlisted(job)
+    say_links(links)
     if not files and not deleted:
         if not (job.get("changes") or {}).get("unlisted"):
             print("The job changed no files.")

@@ -454,6 +454,9 @@ class Worker:
     def pull(self, job_id: str, path: str, destination: Path) -> list[str]:
         """Download one file or folder; the paths written."""
         report = download.download(self, job_id, destination, paths=[path])
+        if report.unmatched and report.unmatched[0] in report.links:
+            raise RunthereError(f"{report.unmatched[0]} is, or lies behind, a link or special "
+                                "file, which is not downloaded", "not_found")
         if report.unmatched:
             raise RunthereError(f"nothing in the job matches {report.unmatched[0]}", "not_found")
         if report.conflicts:
