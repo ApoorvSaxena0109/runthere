@@ -1,4 +1,4 @@
-<!-- i18n-source: README.md sha256:9081fa27f3a2035d -->
+<!-- i18n-source: README.md sha256:28b1feef36800fd8 -->
 <!-- i18n-languages:start -->
 [English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-TW.md) · [简体中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-CN.md) · 日本語 · [Español](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.es.md)
 <!-- i18n-languages:end -->
@@ -42,19 +42,25 @@ runthere run -o model/ -- python3 train.py
 
 ## インストール
 
-**両方**のマシンにインストールしてください。Python 3.9 以降と git が必要です。ワーカーには Linux か macOS が必要ですが、クライアントは [Windows](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#windows) でもかまいません。[uv](https://docs.astral.sh/uv/) を使う場合:
+**両方**のマシンにインストールしてください。Python 3.9 以降が必要です。ワーカーには Linux か macOS が必要ですが、クライアントは [Windows](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#windows) でもかまいません。[uv](https://docs.astral.sh/uv/) を使う場合:
 
 ```bash
-uv tool install git+https://github.com/ApoorvSaxena0109/runthere
+uv tool install runthere
 ```
 
 または [pipx](https://pipx.pypa.io/) を使う場合:
 
 ```bash
-pipx install git+https://github.com/ApoorvSaxena0109/runthere
+pipx install runthere
 ```
 
-`runthere --version` で確認します。コマンドが見つからない場合は、`uv tool update-shell` か `pipx ensurepath` を実行して、新しいターミナルを開いてください。これらの方法では GitHub 上の最新のコードがインストールされます。各バージョンの wheel とそのチェックサムは[リリースページ](https://github.com/ApoorvSaxena0109/runthere/releases)にもあります。[その他のインストール方法](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#install)。
+または [Homebrew](https://brew.sh/):
+
+```bash
+brew install ApoorvSaxena0109/tap/runthere
+```
+
+`runthere --version` で確認します。コマンドが見つからない場合は、`uv tool update-shell` か `pipx ensurepath` を実行して、新しいターミナルを開いてください。これらの方法では、[PyPI](https://pypi.org/project/runthere/) または Homebrew tap から最新のリリースがインストールされます。各バージョンの wheel とそのチェックサムは[リリースページ](https://github.com/ApoorvSaxena0109/runthere/releases)にもあります。[その他のインストール方法](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#install)。
 
 ## クイックスタート
 

@@ -1,4 +1,4 @@
-<!-- i18n-source: README.md sha256:9081fa27f3a2035d -->
+<!-- i18n-source: README.md sha256:28b1feef36800fd8 -->
 <!-- i18n-languages:start -->
 [English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-TW.md) · [简体中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-CN.md) · [日本語](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ja.md) · Español
 <!-- i18n-languages:end -->
@@ -42,19 +42,25 @@ runthere run -o model/ -- python3 train.py
 
 ## Instalación
 
-Instálalo en **ambas** máquinas. Necesitas Python 3.9 o posterior y git. El worker necesita Linux o macOS; el cliente también puede ser [Windows](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#windows). Usa [uv](https://docs.astral.sh/uv/):
+Instálalo en **ambas** máquinas. Necesitas Python 3.9 o posterior. El worker necesita Linux o macOS; el cliente también puede ser [Windows](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#windows). Usa [uv](https://docs.astral.sh/uv/):
 
 ```bash
-uv tool install git+https://github.com/ApoorvSaxena0109/runthere
+uv tool install runthere
 ```
 
 o [pipx](https://pipx.pypa.io/):
 
 ```bash
-pipx install git+https://github.com/ApoorvSaxena0109/runthere
+pipx install runthere
 ```
 
-Compruébalo con `runthere --version`. Si no se encuentra el comando, ejecuta `uv tool update-shell` o `pipx ensurepath` y abre una terminal nueva. Estos comandos instalan el código más reciente de GitHub. Cada versión tiene además un wheel y sus sumas de verificación en la [página de releases](https://github.com/ApoorvSaxena0109/runthere/releases). [Otras formas de instalarlo](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#install).
+o [Homebrew](https://brew.sh/):
+
+```bash
+brew install ApoorvSaxena0109/tap/runthere
+```
+
+Compruébalo con `runthere --version`. Si no se encuentra el comando, ejecuta `uv tool update-shell` o `pipx ensurepath` y abre una terminal nueva. Estos comandos instalan la última versión publicada, desde [PyPI](https://pypi.org/project/runthere/) o mediante el tap de Homebrew. Cada versión tiene además un wheel y sus sumas de verificación en la [página de releases](https://github.com/ApoorvSaxena0109/runthere/releases). [Otras formas de instalarlo](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#install).
 
 ## Inicio rápido
 

@@ -39,19 +39,25 @@ runthere run -o model/ -- python3 train.py
 
 ## Install
 
-Install it on **both** machines. You need Python 3.9 or newer and git. The worker needs Linux or macOS; the client can also be [Windows](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#windows). Use either [uv](https://docs.astral.sh/uv/):
+Install it on **both** machines. You need Python 3.9 or newer. The worker needs Linux or macOS; the client can also be [Windows](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#windows). Use either [uv](https://docs.astral.sh/uv/):
 
 ```bash
-uv tool install git+https://github.com/ApoorvSaxena0109/runthere
+uv tool install runthere
 ```
 
 or [pipx](https://pipx.pypa.io/):
 
 ```bash
-pipx install git+https://github.com/ApoorvSaxena0109/runthere
+pipx install runthere
 ```
 
-Check it with `runthere --version`. If the command is not found, run `uv tool update-shell` or `pipx ensurepath` and open a new terminal. These install the newest code from GitHub. Each version also has a wheel and its checksums on the [releases page](https://github.com/ApoorvSaxena0109/runthere/releases). [Other ways to install](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#install).
+or [Homebrew](https://brew.sh/):
+
+```bash
+brew install ApoorvSaxena0109/tap/runthere
+```
+
+Check it with `runthere --version`. If the command is not found, run `uv tool update-shell` or `pipx ensurepath` and open a new terminal. These install the latest release, from [PyPI](https://pypi.org/project/runthere/) or through the Homebrew tap. Each version also has a wheel and its checksums on the [releases page](https://github.com/ApoorvSaxena0109/runthere/releases). [Other ways to install](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#install).
 
 ## Quick start
 
