@@ -134,6 +134,16 @@ class BuildTests(unittest.TestCase):
             with self.subTest(page=name):
                 self.assertNotIn("through WSL2", page.text())
 
+    def test_llms_txt_lists_the_markdown_of_every_document(self):
+        text = (self.out / "llms.txt").read_text(encoding="utf-8")
+        self.assertRegex(text, r"\A# runthere\n\n> runthere is [^\n]+\n")
+        self.assertEqual(re.findall(r"(?m)^## (.+)$", text), ["Start here", "Reference", "Optional"])
+        raw = "https://raw.githubusercontent.com/ApoorvSaxena0109/runthere/main/"
+        listed = re.findall(r"(?m)^- \[[^\]]+\]\((\S+)\): \S", text)
+        documents = {"README.md", "SECURITY.md", "CONTRIBUTING.md", "CHANGELOG.md",
+                     "CODE_OF_CONDUCT.md"} | {"docs/" + p.name for p in (ROOT / "docs").glob("*.md")}
+        self.assertEqual(sorted(listed), sorted(raw + name for name in documents))
+
     def test_transcripts_show_no_real_machine(self):
         for path in (HERE / "demo").glob("*.txt"):
             text = path.read_text(encoding="utf-8")

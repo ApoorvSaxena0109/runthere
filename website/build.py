@@ -6,7 +6,8 @@
 Documentation pages are generated from the repository's own markdown, so they cannot drift from it.
 The front page is templates/home.html. Its install commands, status note, table of everyday commands
 and safety rules are read from the README, and its terminal transcripts are the files in demo/,
-which demo/capture.py records from the real program.
+which demo/capture.py records from the real program. llms.txt is an index of the same markdown for
+language models (https://llmstxt.org/).
 
 A missing source file or README heading is a warning, and an error with --strict. A broken link or
 anchor is always an error.
@@ -28,6 +29,7 @@ HERE = Path(__file__).resolve().parent
 REPO = "https://github.com/ApoorvSaxena0109/runthere"
 SITE_URL = "https://apoorvsaxena0109.github.io/runthere/"
 BRANCH = "main"
+RAW = "https://raw.githubusercontent.com/ApoorvSaxena0109/runthere/%s/" % BRANCH
 MARKER = ".nojekyll"  # tells Pages to serve files as they are; also marks a folder we may replace
 SHELL = ("bash", "sh", "shell")
 IMAGES = (".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp")
@@ -506,6 +508,31 @@ def heading_link(pages, pattern, fallback):
     return fallback
 
 
+def llms_text(root, pages, problems):
+    """llms.txt: what runthere is, in the README's words, and where the markdown of each page is."""
+    readme = root / "README.md"
+    text = read(readme) if readme.is_file() else ""
+    opening = re.sub(r"<!--.*?-->.*?<!--.*?-->|<picture>.*?</picture>", "", text.split("\n## ")[0],
+                     flags=re.S)
+    summary = next((" ".join(block.split()) for block in re.split(r"\n\s*\n", opening)
+                    if block.strip()[:1].isalpha()), "")
+    if not summary:
+        problems.warn("README.md: no opening paragraph for llms.txt")
+    out = ["# runthere", "", "> " + summary]
+    status = re.search(r"(?m)^> \*\*Status:\*\* (.+)$", text)
+    if status:
+        out += ["", "Status: " + status[1]]
+    for group, names in groups(pages):
+        out += ["", "## " + ("Optional" if group == "Project" else group), ""]
+        for name in names:
+            page = pages[name]
+            title, description = page["title"], page["description"]
+            if page["source"] == "README.md":
+                title, description = "README", "What runthere is, install, quick start and safety."
+            out.append("- [%s](%s%s): %s" % (title, RAW, page["source"], description))
+    return "\n".join(out) + "\n"
+
+
 def write_site(root, out, site_url, pages, parts, problems):
     templates = {path.stem: read(path) for path in (HERE / "templates").glob("*.html")}
     base_path = urlsplit(site_url).path or "/"
@@ -585,6 +612,7 @@ def write_site(root, out, site_url, pages, parts, problems):
     (out / "sitemap.xml").write_text('<?xml version="1.0" encoding="UTF-8"?>\n'
                                      '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
                                      "%s</urlset>\n" % urls, encoding="utf-8")
+    (out / "llms.txt").write_text(llms_text(root, pages, problems), encoding="utf-8")
 
 
 def copy_assets(root, out, problems):
@@ -641,7 +669,7 @@ def check_site(out, problems):
                 problems.error("%s: broken anchor: %s" % (name, url))
 
     for path in sorted(out.rglob("*")):
-        if path.suffix not in (".html", ".css", ".js", ".svg"):
+        if path.suffix not in (".html", ".css", ".js", ".svg", ".txt"):
             continue
         text, name = read(path), path.relative_to(out)
         if path.suffix == ".css" and re.search(r"@import|url\(\s*['\"]?(https?:)?//", text):
