@@ -14,7 +14,7 @@ runthere check --json
 ```
 
 - With one machine, `data.here` and `data.there` compare this machine with it (CPU, memory, disk, GPU, power, tool versions), `data.link` is the connection and `data.project.upload_bytes` what a run would send.
-- With several, `data.workers` lists them all. Pick one that is reachable, free and has what the task needs (GPU, cores, memory, a tool), and pass `--host NAME` to `run`. `runthere check --host NAME --json` shows one in detail.
+- With several, `data.workers` lists them all. Pick one that is reachable, free and has what the task needs (GPU, cores, memory, a tool), and pass `--host NAME` to `run`, which otherwise uses the default even when it is busy or paused. `runthere check --host NAME --json` shows one in detail.
 
 Quick commands are faster here. If `runthere` is missing, or no machine is reachable or suitable, tell the user.
 
@@ -30,13 +30,15 @@ Keep `--max-wait` below your own command timeout. Options go before `--`; for pi
 
 The reply is one JSON object. **While `next` is not null, run it, as given.** Then read `state`, `job.exit_code`, `output_tail` and `error`. Exit code 75 means not finished, not failed: do not submit the command again.
 
+`data.project` names the folder `run` sent. If the job misses a file, check that it is the right one (`--dir` sets it) and that the file is not one of those left out, below.
+
 ## 3. Results
 
 - `-o PATH` (repeatable) downloads a file or folder when the job ends. `--changed` downloads everything the job added or modified, if it succeeded. Otherwise files stay on that machine.
 - If `state` is `succeeded` but `exit_code` is 125, the job did its work and only the download is incomplete (`error` says why). Do not run it again: fetch what is missing with `runthere pull JOB_ID PATH --json`.
 - A job sent with `--detach` is picked up with `runthere wait JOB_ID --json`; give it the same `-o`.
 - A local file that differs from what the job started with is not overwritten; `error.type` is `conflict`. To compare, fetch the job's version into a new folder: `runthere pull JOB_ID PATH --into DIR --json`.
-- `runthere jobs JOB_ID --json` lists what a job changed, `runthere logs JOB_ID --tail 200 --json` shows more of its output and `runthere cancel JOB_ID --json` stops it.
+- `runthere jobs JOB_ID --json` lists what a job changed, `runthere logs JOB_ID --tail 200 --json` shows more of its output and `runthere cancel JOB_ID --json` stops it. `runthere jobs --json` lists the newest 20 jobs, the latest last.
 
 ## What the job sees
 
@@ -62,7 +64,9 @@ Windows PowerShell 5.1 (not PowerShell 7 or Git Bash) loses the double quotes in
 - The machine is the user's own, and a job may be able to do anything they can there. Run only what the task needs.
 - If `check` or `run` warns that access to the worker is ending (in `--json` output: `token.warning`), tell the user, with the date. Only they can pair again: never pair yourself.
 - If a saved machine cannot be reached because its address changed, `runthere find NAME` looks for it by its certificate. It contacts every address of the local network, so ask the user before running it.
-- If it is busy, say so. `--no-queue` fails at once instead of queueing.
+- A job on a busy machine waits in line (`state` is `queued`): keep following `next`, or tell the user. `--no-queue` fails at once instead.
+- If the worker stops answering (`error.type` is `unreachable`), a job already sent may still be running there. Once it answers, run `runthere wait JOB_ID --json`; do not submit the command again.
+- If a job's output says its owner cancelled it or the worker was stopped, tell the user rather than sending it again.
 - The owner may limit jobs (time, memory, CPUs, output); `check` lists what applies. A job stopped by a limit says so in its output: do not retry it unchanged. If the worker is on battery, tell the user.
 - If it says its owner has paused it, tell the user and do not keep retrying. Pausing, resuming and stopping the worker (`runthere worker resume`) are for its owner: do not run them unless the user asks.
 - Never run `runthere serve`, `tunnel`, `setup user@host`, `worker clean` or `worker reset`: sharing a machine, setting it up and deleting are for the owner.
