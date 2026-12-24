@@ -105,7 +105,15 @@ class JobCase(unittest.TestCase):
         return pid
 
     def finished(self, job: dict) -> str:
-        self.assertTrue(until(lambda: job["state"] in FINISHED), job["state"])
+        record = self.root / "jobs" / job["id"] / "job.json"
+
+        # The state in memory changes just before the record is written, through a
+        # temporary file that is then renamed: wait for both.
+        def saved():
+            with contextlib.suppress(OSError, ValueError):
+                return json.loads(record.read_text())["state"] == job["state"]
+
+        self.assertTrue(until(lambda: job["state"] in FINISHED and saved()), job["state"])
         return job["state"]
 
     def assert_gone(self, pid: int):
