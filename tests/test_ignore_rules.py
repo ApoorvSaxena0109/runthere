@@ -36,6 +36,31 @@ class EncodingTests(Project):
             self.write(manifest.IGNORE_FILE, data)
             self.assertEqual(self.sent(), ["main.py"], data[:2])
 
+    def test_lines_added_in_another_encoding_are_read(self):
+        """PowerShell's `>>` adds UTF-16 without a mark; `echo >>` of cmd adds bytes."""
+        names = ("data/big.bin", "secret.txt", "caf\u00e9.csv", "keys.txt", "main.py")
+        for name in names:
+            self.write(name)
+        added = "secret.txt\r\ncaf\u00e9.csv\r\n".encode("utf-16-le")
+        for data in (b"data/\r\n" + added,
+                     b"\xef\xbb\xbfdata/\n" + added,
+                     b"data/" + added,  # no line break before it
+                     b"data/\r\n" + added + "keys.txt\r\n".encode("utf-16-le"),
+                     "data/\r\n".encode("utf-16") + added,
+                     "secret.txt\r\ncaf\u00e9.csv\r\n".encode("utf-16") + b"data/\r\n"):
+            with self.subTest(data=data):
+                self.write(manifest.IGNORE_FILE, data)
+                left = [name for name in self.sent() if name != "keys.txt"]
+                self.assertEqual(left, ["main.py"])
+
+    def test_utf_16_names_outside_latin_are_read(self):
+        names = ("\u4e2d\u6587.txt", "\u0a85.txt", "main.py")
+        for name in names:
+            self.write(name)
+        text = "\u4e2d\u6587.txt\r\n\u0a85.txt\r\n"  # the last one holds the byte of a line break
+        self.write(manifest.IGNORE_FILE, text.encode("utf-16"))
+        self.assertEqual(self.sent(), ["main.py"])
+
     def test_a_cut_off_utf_16_file_is_still_read(self):
         for name in ("customers.csv", "main.py"):
             self.write(name)

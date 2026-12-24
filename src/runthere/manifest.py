@@ -46,18 +46,47 @@ def permissions(mode: int) -> int:
     return (mode & 0o755) | 0o600
 
 
+def _ignore_lines(data: bytes) -> list[str]:
+    """The lines of `.runthereignore`, whatever wrote them. Windows PowerShell 5.1 writes
+    UTF-16 with `>`, and with `>>` adds UTF-16 to a file of any encoding; `echo >>` of the
+    Command Prompt adds single bytes to a UTF-16 one."""
+    if data.startswith(codecs.BOM_UTF16_BE):
+        return data.decode("utf-16", errors="replace").splitlines()
+    wide_file = data.startswith(codecs.BOM_UTF16_LE)
+    if not wide_file and b"\0" not in data:
+        return data.decode("utf-8-sig", errors="surrogateescape").splitlines()
+    lines, at = [], 2 if wide_file else 0
+    while at < len(data):  # a line at a time: each may be in either encoding
+        end = data.find(b"\n", at)
+        chunk = data[at:] if end < 0 else data[at:end]
+        single = b"\0" not in chunk and (end < 0 or data[end + 1:end + 2] != b"\0")
+        # In a UTF-16 file only what cmd's `echo` could have written is taken as single bytes.
+        if single and (not wide_file or (end >= 0 and chunk.endswith(b"\r") and chunk.isascii())):
+            lines += chunk.decode("utf-8-sig", errors="surrogateescape").splitlines()
+            at = len(data) if end < 0 else end + 1
+            continue
+        stop = data.find(b"\n\0", at)
+        while stop >= 0 and (stop - at) % 2:  # not across two characters
+            stop = data.find(b"\n\0", stop + 1)
+        wide = data[at:] if stop < 0 else data[at:stop]
+        lines += wide.decode("utf-16-le", errors="replace").splitlines()
+        glued = chunk.find(b"\0") - 1  # added after a line that had no line break
+        if not wide_file and glued > 0 and chunk[:glued].isascii():
+            # Both readings stand: it may also be one name that does not begin in Latin.
+            lines.append(chunk[:glued].decode("ascii"))
+            at += glued
+            continue
+        at = len(data) if stop < 0 else stop + 2
+    return lines
+
+
 def load_ignores(root: Path) -> list[str]:
     """The patterns in force. One with a final slash is for folders only."""
     patterns = list(DEFAULT_IGNORES)
     ignore_file = root / IGNORE_FILE
     if ignore_file.is_file():
         # Whatever its bytes are, read it; an editor's byte order mark is not part of a pattern.
-        data = ignore_file.read_bytes()
-        if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):  # PowerShell's `>`
-            text = data.decode("utf-16", errors="replace")
-        else:
-            text = data.decode("utf-8-sig", errors="surrogateescape")
-        for line in text.splitlines():
+        for line in _ignore_lines(ignore_file.read_bytes()):
             line = line.strip()
             if line and not line.startswith("#"):
                 line = portable.typed_path(line)  # `data\\` is `data/` on Windows
