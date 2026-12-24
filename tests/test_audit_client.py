@@ -186,5 +186,42 @@ class NotWrittenTests(JsonCase):
         self.assertNotIn("differ", said)
 
 
+@unittest.skipIf(os.name == "nt", "the worker needs Linux or macOS")
+@unittest.skipIf(getattr(os, "getuid", lambda: 1)() == 0, "root can read anything")
+class UnlistedTests(JsonCase):
+    """What the worker cannot list is mentioned, though the job's outcome is its own."""
+
+    SCRIPT = "mkdir out closed; echo ok > out/good; echo r > closed/result; chmod 000 closed"
+    NOTE = "1 item(s) could not be listed"
+
+    def tearDown(self):
+        for folder in (self.root / "server").rglob("closed"):
+            os.chmod(folder, 0o755)
+
+    def test_after_run_wait_pull_and_in_jobs(self):
+        result, job = self.run_job(self.SCRIPT, "--changed")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(self.NOTE, result.stderr)
+        for command in (("wait", job), ("wait", job, "--changed"), ("pull", job, "--changed"),
+                        ("jobs", job)):
+            said = self.cli(*command)
+            self.assertEqual(said.returncode, 0, said.stderr)
+            self.assertIn(self.NOTE, said.stderr, command)
+
+    def test_after_a_run_that_downloads_nothing(self):
+        result, _ = self.run_job(self.SCRIPT)
+        self.assertIn(self.NOTE, result.stderr)
+
+    def test_jobs_does_not_say_that_nothing_changed(self):
+        _, job = self.run_job("mkdir closed; echo r > closed/result; chmod 000 closed")
+        said = self.cli("jobs", job)
+        self.assertNotIn("changed no files", said.stdout)
+        self.assertIn(self.NOTE, said.stderr)
+
+    def test_nothing_is_said_when_all_was_listed(self):
+        result, job = self.run_job("echo r > out", "--changed")
+        self.assertNotIn("could not be listed", result.stderr + self.cli("jobs", job).stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

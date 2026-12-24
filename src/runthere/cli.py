@@ -1057,15 +1057,26 @@ def fetch_results(args, worker: Worker, job_id: str, into: Path, outputs: list[s
         out.fail(getattr(exc, "kind", "transfer"), str(exc))
         return exit_code or EXIT_RUNTHERE_ERROR
     tell(found, job_id, out.host, outputs, args.changed)
+    with contextlib.suppress(RunthereError):
+        say_unlisted(worker.job(job_id))  # `run` has only the job as it was submitted
     note_problems(out, found)
     # A job that failed keeps its own exit code.
     return exit_code if found.complete else exit_code or EXIT_RUNTHERE_ERROR
+
+
+def say_unlisted(job: dict) -> None:
+    """What the worker could not list is in no list and in no download."""
+    count = (job.get("changes") or {}).get("unlisted")
+    if count:
+        say(f"runthere: {count} item(s) could not be listed (permissions, or a name that cannot "
+            "be sent) and were not downloaded")
 
 
 def mention_changes(worker: Worker, job_id: str, host: str | None) -> None:
     """Results that nobody asked for must not pass unnoticed."""
     try:
         job = worker.job(job_id)
+        say_unlisted(job)
         found = job.get("changes")
         added, modified, deleted = (int(found[key]) for key in ("added", "modified", "deleted"))
     except (RunthereError, TypeError, KeyError, ValueError):
@@ -1454,8 +1465,10 @@ def show_job(args) -> int:
     args.out.data.update(files=files, deleted=deleted)
     if args.json:
         return 0
+    say_unlisted(job)
     if not files and not deleted:
-        print("The job changed no files.")
+        if not (job.get("changes") or {}).get("unlisted"):
+            print("The job changed no files.")
     else:
         print("changed files:")
         for entry in files:
@@ -1517,6 +1530,7 @@ def cmd_pull(args) -> int:
                               submitted=submitted_to(into, record),
                               uploaded=records.uploaded(args.job_id))
     tell(found, args.job_id, out.host, outputs, args.changed)
+    say_unlisted(job)
     note_problems(out, found)
     if found.listed:
         out.fail("conflict", "the job did not succeed, so --changed wrote nothing")
