@@ -28,6 +28,7 @@ PARTIAL_MIN = blobs.PARTIAL_MIN  # smaller files are fetched again rather than r
 BATCH_FILES = 1000  # per /fetch request
 BATCH_BYTES = 3 << 20  # of its body
 STALLS = 3  # broken connections in a row that may bring nothing new
+AWAY = 10  # or attempts in a row to reach a worker that does not answer, as on a restart
 MAX_HEADER = blobs.MAX_HEADER
 PART_SUFFIX = ".runthere-part"
 
@@ -543,12 +544,16 @@ def _fetch(worker, job_id: str, plans: list, report: Report, cache: manifest.Sta
             if isinstance(exc, OutOfTime) or (deadline is not None and time.monotonic() >= deadline):
                 raise OutOfTime(progress=bool(report.written) or progress) from None
             stalls = 0 if progress else stalls + 1
-            if stalls >= STALLS:
+            away = isinstance(exc, Unreachable)
+            if stalls >= (AWAY if away else STALLS):
+                why = ("What arrived is kept" if away
+                       else "The file may have changed on the worker")
                 raise RunthereError(
-                    f"the download of {printable(pending[0].path)} was cut off ({exc}). The "
-                    "file may have changed on the worker; run `runthere pull` again", "transfer"
+                    f"the download of {printable(pending[0].path)} was cut off ({exc}). "
+                    f"{why}; run `runthere pull` again", "transfer"
                 ) from None
-            time.sleep(1)
+            worker.retrying()
+            time.sleep(min(3, max(1, stalls)))
 
 
 def download(worker, job_id: str, destination: Path, paths=(), changed: bool = False,

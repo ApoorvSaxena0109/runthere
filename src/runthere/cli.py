@@ -197,16 +197,20 @@ def saved_worker(config: dict, name: str, override: bool | None = None) -> Worke
         with contextlib.suppress(OSError):  # only a convenience
             put_first(name, (host, port))
 
-    return Worker(entry["token"], address, addresses=reach.saved(entry), on_move=moved,
-                  hint=f"If its address changed: `runthere find {shlex.quote(name)}`, or "
-                       f"`runthere address {shlex.quote(name)} <address>`.")
+    worker = Worker(entry["token"], address, addresses=reach.saved(entry), on_move=moved,
+                    hint=f"If its address changed: `runthere find {shlex.quote(name)}`, or "
+                         f"`runthere address {shlex.quote(name)} <address>`.")
+    worker.notice = lambda text: say(f"runthere: {text}")
+    return worker
 
 
 def connect(args) -> Worker:
     # The address override is for the default worker or the token in the environment:
     # applied to a worker named with --host, it would reach the wrong certificate.
     if not args.host and os.environ.get("RUNTHERE_TOKEN"):
-        return Worker(os.environ["RUNTHERE_TOKEN"], os.environ.get("RUNTHERE_ADDRESS"))
+        worker = Worker(os.environ["RUNTHERE_TOKEN"], os.environ.get("RUNTHERE_ADDRESS"))
+        worker.notice = lambda text: say(f"runthere: {text}")
+        return worker
     config = load_hosts()
     return saved_worker(config, require_host(config, args.host), override=not args.host)
 
@@ -754,6 +758,7 @@ def follow(worker: Worker, job_id: str, again: str) -> tuple[str | None, int | N
             if failures > 10:
                 raise Unreachable(f"{exc}\nThe job may still be running. "
                                   f"Resume with: {again}") from exc
+            worker.retrying()
             time.sleep(3 if remaining is None else min(3, remaining))
             continue
         if data:
@@ -786,6 +791,7 @@ def await_job(worker: Worker, job_id: str, job: dict | None = None) -> dict:
                 return job
             if failures > 10 or worker.out_of_time():
                 raise
+            worker.retrying()
             time.sleep(min(3, worker.patience(3, 0)))
             continue
         if job["state"] in FINISHED or worker.out_of_time():

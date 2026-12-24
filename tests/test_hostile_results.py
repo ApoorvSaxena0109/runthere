@@ -43,6 +43,9 @@ class LyingWorker:
                 + self.content[path][offset:] for path, offset in entries)
         return mock.Mock(), io.BytesIO(body)
 
+    def retrying(self):
+        pass
+
 
 def added(data: bytes = b"theirs\n"):
     return data, "added", None

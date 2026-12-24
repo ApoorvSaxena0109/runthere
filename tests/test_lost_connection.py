@@ -1,0 +1,88 @@
+"""A connection that goes quiet or comes back: noticed, and said. Loopback only."""
+
+import contextlib
+import io
+import socket
+import time
+import unittest
+from unittest import mock
+
+from workercase import WorkerCase
+
+from runthere import client, download
+
+
+class KeepAliveTests(WorkerCase):
+    def test_a_vanished_worker_is_noticed_without_waiting_for_a_read_to_time_out(self):
+        connection = self.worker()._connect()
+        self.addCleanup(connection.close)
+        sock = connection.sock
+        self.assertTrue(sock.getsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE))
+        if hasattr(socket, "TCP_KEEPIDLE"):
+            self.assertEqual(sock.getsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE), 30)
+
+
+class NoticeTests(WorkerCase):
+    def finished_job(self, worker):
+        (self.project / "run.sh").write_text("head -c 2000 /dev/urandom > out")
+        job = worker.submit(self.project, ["sh", "run.sh"]).job
+        self.wait(worker, job["id"])
+        return job["id"]
+
+    def away(self, worker, times: int):
+        """The worker does not answer the next `times` requests for file contents."""
+        real, left = worker.fetch, [times]
+
+        def fetch(*args):
+            if left[0]:
+                left[0] -= 1
+                raise client.Unreachable("cannot reach it")
+            return real(*args)
+
+        return mock.patch.object(worker, "fetch", fetch)
+
+    def test_a_download_waits_out_a_restart_and_says_so_once(self):
+        worker, said = self.worker(), []
+        worker.notice = said.append
+        job_id = self.finished_job(worker)
+        with self.away(worker, 5), mock.patch.object(download.time, "sleep"):
+            report = download.download(worker, job_id, self.project, paths=["out"])
+        self.assertEqual(report.written, ["out"])
+        self.assertEqual(said, ["lost the connection to the worker; retrying",
+                                "connected to the worker again"])
+
+    def test_a_worker_that_stays_away_is_given_up_on(self):
+        worker = self.worker()
+        job_id = self.finished_job(worker)
+        with self.away(worker, 100), mock.patch.object(download.time, "sleep"), \
+                self.assertRaisesRegex(client.RunthereError, "cut off.*runthere pull"):
+            download.download(worker, job_id, self.project, paths=["out"])
+
+
+class StalledUploadTests(unittest.TestCase):
+    def test_a_body_that_stops_moving_is_mentioned_and_so_is_its_return(self):
+        said = []
+        with mock.patch.object(client, "QUIET_SECONDS", 0.2), \
+                client._Watched(io.BytesIO(b"abcdef"), said.append) as body:
+            body.read(3)
+            deadline = time.monotonic() + 10
+            while not said and time.monotonic() < deadline:
+                time.sleep(0.05)
+            body.read(3)
+            body.read(3)
+        self.assertEqual(len(said), 2, said)
+        self.assertIn("has not moved", said[0])
+        self.assertIn("moving again", said[1])
+
+    def test_nothing_is_said_while_the_worker_takes_its_time(self):
+        said = []
+        with mock.patch.object(client, "QUIET_SECONDS", 0.2), \
+                client._Watched(io.BytesIO(b"abc"), said.append) as body:
+            while body.read(3):
+                pass
+            time.sleep(0.6)
+        self.assertEqual(said, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

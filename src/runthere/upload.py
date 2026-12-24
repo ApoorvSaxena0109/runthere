@@ -167,6 +167,7 @@ def _submit(worker, project: Project, spec: dict, limit: int) -> Submitted:
             drops += 1
             if drops > RETRIES:
                 raise
+            worker.retrying()
             time.sleep(1)
             continue
         except OutOfTime:
@@ -197,6 +198,7 @@ def _submit(worker, project: Project, spec: dict, limit: int) -> Submitted:
             drops += 1
             if drops > RETRIES:
                 raise
+            worker.retrying()
             time.sleep(1)
         except OutOfTime:
             raise OutOfTime(progress=bool(project.sent) or project.hashed > 0

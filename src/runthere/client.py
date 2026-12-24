@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import contextlib
 import gzip
 import hmac
 import http.client
 import json
 import re
 import secrets
+import socket
 import ssl
+import sys
+import threading
 import time
 from pathlib import Path
 from urllib.parse import quote
@@ -17,6 +21,10 @@ from . import OutOfTime, RunthereError, Unreachable, download, security, upload
 
 CONNECT_SECONDS = 15
 FALLBACK_SECONDS = 5  # for each address, when there are others to try
+# TCP keepalive: after this long without traffic the peer is asked whether it is still
+# there, this often, this many times.
+KEEPALIVE = (30, 15, 20)
+QUIET_SECONDS = 30  # an upload that has not moved for this long is mentioned
 # What a refusal of the worker is called, by its HTTP status.
 KINDS = {400: "usage", 401: "auth", 403: "auth", 404: "not_found", 409: "busy",
          413: "too_large", 429: "busy", 503: "busy",
@@ -41,6 +49,7 @@ class PinnedConnection(http.client.HTTPSConnection):
 
     def connect(self) -> None:
         super().connect()
+        _keep_alive(self.sock)
         seen = security.fingerprint_of(self.sock.getpeercert(binary_form=True))
         if self.fingerprint is None:
             self.fingerprint = seen
@@ -51,6 +60,51 @@ class PinnedConnection(http.client.HTTPSConnection):
                 "different machine or someone is intercepting the connection. Nothing was sent.",
                 "certificate",
             )
+
+
+def _keep_alive(sock: socket.socket) -> None:
+    """Notice a worker that is gone without a word, as after a restart in the middle of
+    a download. A worker that is only busy still answers, however long it takes."""
+    idle = getattr(socket, "TCP_KEEPIDLE", 0x10 if sys.platform == "darwin" else None)
+    options = (idle, getattr(socket, "TCP_KEEPINTVL", None), getattr(socket, "TCP_KEEPCNT", None))
+    with contextlib.suppress(OSError):  # only an improvement
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+    for option, value in zip(options, KEEPALIVE):
+        if option is not None:
+            with contextlib.suppress(OSError):
+                sock.setsockopt(socket.IPPROTO_TCP, option, value)
+
+
+class _Watched:
+    """A request body that says so when the network stops taking it."""
+
+    def __init__(self, source, notice):
+        self.source, self.notice = source, notice
+        self.moved, self.quiet, self.ended = time.monotonic(), False, threading.Event()
+
+    def read(self, size: int = -1) -> bytes:
+        self.moved = time.monotonic()
+        if self.quiet:
+            self.quiet = False
+            self.notice("the upload is moving again")
+        data = self.source.read(size)
+        if not data:  # all handed over: now the worker may take its time
+            self.ended.set()
+        return data
+
+    def watch(self) -> None:
+        while not self.ended.wait(QUIET_SECONDS / 4):
+            if not self.quiet and time.monotonic() - self.moved >= QUIET_SECONDS:
+                self.quiet = True
+                self.notice(f"the upload has not moved for {QUIET_SECONDS:g} s; "
+                            "still waiting for the network")
+
+    def __enter__(self):
+        threading.Thread(target=self.watch, daemon=True).start()
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.ended.set()
 
 
 def _reason(exc: Exception) -> str:
@@ -138,6 +192,8 @@ class Worker:
     deadline: float | None = None  # when the caller stops waiting (monotonic)
     contacted = False  # whether it has answered at all
     hint = ""  # what to add when none of its addresses answers
+    notice = None  # told in words when the connection is lost and when it is back
+    dropped = False
 
     def __init__(self, token: str, address: str | None = None, addresses: list | None = None,
                  on_move=None, hint: str = ""):
@@ -168,6 +224,12 @@ class Worker:
         """`seconds`, or `slack` more than what is left until the deadline."""
         left = self.remaining()
         return seconds if left is None else min(seconds, left + slack)
+
+    def retrying(self) -> None:
+        """A request failed and is about to be tried again: say so, once."""
+        if not self.dropped and self.notice:
+            self.notice("lost the connection to the worker; retrying")
+        self.dropped = True
 
     def _lost(self, exc: Exception) -> RunthereError:
         """What a failed request means: a worker that answered before and is slow
@@ -237,6 +299,10 @@ class Worker:
             connection.close()
             raise
         self.contacted = True
+        if self.dropped:
+            self.dropped = False
+            if self.notice:
+                self.notice("connected to the worker again")
         if response.status >= 300:
             error = _error_from(response)
             connection.close()
@@ -303,7 +369,8 @@ class Worker:
         headers = {"Content-Type": "application/octet-stream", "Content-Length": str(length)}
         if compressed:
             headers["Content-Encoding"] = "gzip"
-        return self._reply("POST", "/v1/blobs", body, headers, upload.POST_SECONDS)
+        with _Watched(body, self.notice or (lambda text: None)) as watched:
+            return self._reply("POST", "/v1/blobs", watched, headers, upload.POST_SECONDS)
 
     def read_log(self, job_id: str, offset: int,
                  wait: float | None = None) -> tuple[bytes, int, str, int | None]:

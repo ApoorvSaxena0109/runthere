@@ -73,6 +73,9 @@ class FakeWorker:
             stream, self.cut_after = stream[:self.cut_after], None
         return mock.Mock(), io.BytesIO(stream)
 
+    def retrying(self):
+        pass
+
 
 JOB = "0123456789ab"
 

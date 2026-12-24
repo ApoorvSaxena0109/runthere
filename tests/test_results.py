@@ -400,6 +400,9 @@ class FakeWorker:
             )
         return mock.Mock(), io.BytesIO(data)
 
+    def retrying(self):
+        pass
+
 
 class ClientCase(unittest.TestCase):
     def setUp(self):
