@@ -435,6 +435,10 @@ class HostileWorkerTests(ClientCase):
         self.assertEqual(self.written(), [])
         self.assertEqual(sorted(p.name for p in self.root.iterdir() if p.name != "home"), ["into"])
 
+    def test_just_over_the_size_limit_does_not_read_as_at_it(self):
+        plan = mock.Mock(path="big", size=download.MAX_CHANGED_BYTES + 1)
+        self.assertIn("(201 MB), more than", download._too_large([plan]))
+
     def test_a_rename_in_capitals_only_is_said_on_a_disk_that_ignores_them(self):
         (self.into / "Notes.txt").write_bytes(b"same")
         if not (self.into / "NOTES.TXT").exists():  # a disk that keeps the two apart

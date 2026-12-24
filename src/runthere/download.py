@@ -267,7 +267,8 @@ def _too_large(plans: list) -> str | None:
     largest = sorted(folders.items(), key=lambda item: -item[1][1])[:20]
     by_folder = "; ".join(f"{name}: {count} file(s), {size >> 20} MB"
                           for name, (count, size) in largest)
-    return (f"the job changed {len(plans)} files ({total >> 20} MB), more than --changed "
+    # Rounded up: "200 MB, more than 200 MB" would read as a mistake.
+    return (f"the job changed {len(plans)} files ({-(-total >> 20)} MB), more than --changed "
             f"fetches ({MAX_CHANGED_FILES} files, {MAX_CHANGED_BYTES >> 20} MB), so it fetched "
             f"none. By folder: {by_folder}. Name what you need with -o or `runthere pull`.")
 
