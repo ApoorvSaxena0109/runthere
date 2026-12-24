@@ -172,6 +172,13 @@ class ServeTextTests(unittest.TestCase):
         tunnel = text.index("runthere tunnel user@that-machine --port 7799")
         self.assertLess(tunnel, text.index("runthere pair --ip 127.0.0.1 --port 7799"))
 
+    def test_wsl_names_the_address_that_works_from_windows(self):
+        from runthere.cli import serve_hints
+
+        text = "\n".join(serve_hints("0.0.0.0", ["172.22.0.2"], 7799, wsl=True))
+        self.assertIn("use --ip 127.0.0.1 --port 7799", text)
+        self.assertNotIn("WSL", self.hints("0.0.0.0", ["172.22.0.2"]))
+
     def test_without_a_network_no_address_is_offered(self):
         text = self.hints("0.0.0.0", ["127.0.0.1"])
         self.assertIn("No network address was found", text)

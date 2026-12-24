@@ -289,7 +289,7 @@ def open_pairing(auth: WorkerAuth, args) -> None:
                access.terms(made["expires"], made["hard_expires"], made["window"]))
 
 
-def serve_hints(bind: str, addresses: list, port: int) -> list:
+def serve_hints(bind: str, addresses: list, port: int, wsl: bool = False) -> list:
     """What `serve` says to do next, under the pairing code."""
     option = "" if port == DEFAULT_PORT else f" --port {port}"
     if bind.startswith("127."):
@@ -306,6 +306,9 @@ def serve_hints(bind: str, addresses: list, port: int) -> list:
         lines.append("  If that address does not connect, use another one listed above.")
     lines.append(f"  If it cannot connect at all, allow TCP port {port} through this machine's "
                  "firewall.")
+    if wsl:
+        lines.append(f"  This is WSL: from Windows on this PC use --ip 127.0.0.1{option}. Another "
+                     "computer may not reach the address above; see Windows in the guide.")
     return lines
 
 
@@ -372,7 +375,8 @@ def cmd_serve(args) -> int:
         say("  power        on battery: no new jobs until it is plugged in (--allow-battery)")
     if not args.no_code:
         open_pairing(server.auth, args)
-        for line in serve_hints(args.bind, addresses, args.port):
+        wsl = "microsoft" in os.uname().release.lower()
+        for line in serve_hints(args.bind, addresses, args.port, wsl):
             say(line)
     say("\n  Or create a token here and paste it there:  runthere new-token")
     if sys.stderr.isatty():  # not when a service or a log file is reading
