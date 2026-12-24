@@ -19,6 +19,7 @@ RECORD = "files.json"  # what was written into work/, as [path, size, sha256, mt
 CHANGES = "changes.json"  # the full change list, once the job has ended
 UNAVAILABLE = "the change list of this job cannot be worked out"
 IGNORED_PARTS = ("*.runthere-part",)  # in a folder that was asked for by name
+MAX_LINKS = 10_000  # links and special files named in a list
 
 
 class Cancelled(RunthereError):
@@ -50,9 +51,10 @@ def _entries(folder: int) -> list[tuple[str, os.stat_result]]:
     return sorted(found, key=lambda item: item[0])
 
 
-def _walk(work: Path, top: str, ignores, problem, cancelled=_never):
+def _walk(work: Path, top: str, ignores, problem, skip, cancelled=_never):
     """`(path, lstat)` of every regular file under `top`. `problem(path)` is told of
-    anything that is there but cannot be read or named."""
+    anything that is there but cannot be read or named, and `skip(path)` of every
+    link and special file, which are never followed or read."""
     pending = [top]
     while pending:
         folder = pending.pop()
@@ -70,7 +72,7 @@ def _walk(work: Path, top: str, ignores, problem, cancelled=_never):
         for name, info in entries:
             relative = f"{folder}/{name}" if folder else name
             is_folder = stat.S_ISDIR(info.st_mode)
-            if not (is_folder or stat.S_ISREG(info.st_mode)) or manifest.ignored(relative, ignores):
+            if manifest.ignored(relative, ignores):
                 continue
             try:
                 manifest.check_path(relative)
@@ -79,8 +81,28 @@ def _walk(work: Path, top: str, ignores, problem, cancelled=_never):
                 continue
             if is_folder:
                 pending.append(relative)
-            else:
+            elif stat.S_ISREG(info.st_mode):
                 yield relative, info
+            else:
+                skip(relative)
+
+
+def _behind_link(work: Path, path: str) -> bool:
+    """Whether `path` is, or lies behind, a link or special file."""
+    folder = ""
+    for part in path.split("/"):
+        try:
+            opened = manifest.open_folder(work, folder)
+            try:
+                mode = os.stat(part, dir_fd=opened, follow_symlinks=False).st_mode
+            finally:
+                os.close(opened)
+        except (OSError, RunthereError):
+            return False
+        if not (stat.S_ISDIR(mode) or stat.S_ISREG(mode)):
+            return True
+        folder = f"{folder}/{part}" if folder else part
+    return False
 
 
 def _hash(handle, cancelled=_never) -> tuple[str, int]:
@@ -106,8 +128,10 @@ def scan(directory: Path, cancelled=_never) -> dict:
     modified: list = []
     seen: set[str] = set()
     unread: list[str] = []  # there, but not to be listed
+    links: set[str] = set()  # and special files
     total = 0
-    for path, info in _walk(work, "", manifest.DEFAULT_IGNORES, unread.append, cancelled):
+    for path, info in _walk(work, "", manifest.DEFAULT_IGNORES, unread.append, links.add,
+                            cancelled):
         if cancelled():
             raise Cancelled("cancelled")
         seen.add(path)
@@ -138,7 +162,7 @@ def scan(directory: Path, cancelled=_never) -> dict:
     deleted = sorted(path for path in record
                      if path not in seen and path not in unread and not path.startswith(hidden))
     listing = {"added": sorted(added), "modified": sorted(modified), "deleted": deleted,
-               "bytes": total, "unlisted": len(unread)}
+               "bytes": total, "unlisted": len(unread), "links": sorted(links)[:MAX_LINKS]}
     write_json(directory / CHANGES, listing)
     return listing
 
@@ -146,6 +170,9 @@ def scan(directory: Path, cancelled=_never) -> dict:
 def counts(listing: dict) -> dict:
     """What the job record holds of a change list."""
     found = {key: len(listing[key]) for key in ("added", "modified", "deleted")}
+    # A file that a link took the place of is listed as deleted, for a client from
+    # before `links`, and not counted as such.
+    found["deleted"] -= len(set(listing["deleted"]).intersection(listing.get("links", ())))
     found["bytes"] = listing["bytes"]
     if listing["unlisted"]:
         found["unlisted"] = listing["unlisted"]
@@ -176,6 +203,7 @@ def describe(directory: Path, request: dict) -> dict:
     files: dict[str, dict] = {}
     unmatched: list[str] = []
     unreadable: set[str] = set()  # there, but the job left them closed to the worker
+    links: set[str] = set()  # and special files: named, never sent
 
     def closed(folder: str) -> None:
         try:
@@ -197,16 +225,19 @@ def describe(directory: Path, request: dict) -> dict:
             except (OSError, RunthereError):  # changed again since
                 unmatched.append(path)
         deleted = listing["deleted"]
+        links.update(listing.get("links", []))  # not in a list made by 0.1.0
     else:
         paths = list(dict.fromkeys(request["paths"]))
         matched: set[str] = set()
         for top in paths:
             try:
                 os.close(manifest.open_folder(work, top))
-                found = [path for path, _ in _walk(work, top, IGNORED_PARTS, closed)]
+                found = [path for path, _ in _walk(work, top, IGNORED_PARTS, closed, links.add)]
                 matched.add(top)
             except (OSError, RunthereError):
                 found = [top]
+                if _behind_link(work, top):
+                    links.add(top)  # and it stays unmatched: nothing of it is sent
             for path in found:
                 if path in files:
                     matched.add(top)
@@ -229,7 +260,7 @@ def describe(directory: Path, request: dict) -> dict:
         asked = set(paths)
         deleted = []
         for path in record:
-            if path in files:
+            if path in files or (path in links and path in asked):
                 continue
             parts = path.split("/")
             above = asked.intersection("/".join(parts[:n]) for n in range(1, len(parts) + 1))
@@ -246,7 +277,8 @@ def describe(directory: Path, request: dict) -> dict:
         unmatched = [path for path in paths if path not in matched]
 
     return {"files": [files[path] for path in sorted(files)], "deleted": deleted,
-            "unmatched": unmatched, "unreadable": sorted(unreadable)}
+            "unmatched": unmatched, "unreadable": sorted(unreadable),
+            "links": sorted(links)[:MAX_LINKS]}
 
 
 def send(directory: Path, path: str, offset: int, write, copy_of) -> None:

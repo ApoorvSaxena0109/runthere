@@ -18,6 +18,7 @@ opened without following links, and nothing else runs in the folder meanwhile.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import os
 import re
 import shutil
@@ -107,15 +108,46 @@ def _remove_old(root: int, path: str) -> None:
         parts.pop()
 
 
-def _merge(fresh: Path, target: Path, record: list, before: list, delete) -> list:
+def _holds(name: str, folder: int, info, size: int, digest: str) -> bool:
+    """Whether what a job left under `name` already has the uploaded content."""
+    if not (info and stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_size == size):
+        return False
+    try:
+        fd = os.open(name, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+                     | getattr(os, "O_NONBLOCK", 0), dir_fd=folder)
+    except OSError:
+        return False
+    hasher = hashlib.sha256()
+    with os.fdopen(fd, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            hasher.update(chunk)
+    return hasher.hexdigest() == digest
+
+
+def _merge(fresh: Path, target: Path, record: list, before: list, delete, made: set,
+           used: int) -> list:
     """Bring `target` up to date with the upload in `fresh`. Returns the new record.
 
-    A file that is as it was uploaded last time is left alone, so a build sees it as
-    old. One that changed gets the time of this machine, not of the client's clock,
-    or it could look older than what was built from it.
+    Build tools go by times, so these say what is newer than what:
+
+    - A file that is as it was uploaded last time, or that already holds the uploaded
+      content (an output that was downloaded), keeps its time.
+    - One that changed on the client gets the time of this machine, not of the client's
+      clock, or it could look older than what was built from it.
+    - One that a job changed and that goes back to what it was is newer than what was
+      built before `used`, when the last job ended, but older than what changed on the
+      client.
+
+    `made` holds the paths that a job made before they were ever uploaded, and that
+    the client has since only downloaded; it is updated. When a job changes one of
+    these again, the job's version stays: it may be an output or a source that jobs
+    write, and no time on the client's older copy would be right for both. One that a
+    job deleted or replaced by something else goes back with the very time it had.
     """
     previous = {path: (size, digest, mtime) for path, size, digest, mtime in before}
     now, updated = time.time_ns(), []
+    # A second before now, for tools that compare whole seconds, where that is possible.
+    earlier = min(now - 1, max(now - 1_000_000_000, used + 1_000_000))
     mode = os.lstat(target).st_mode
     os.chmod(target, stat.S_IMODE(mode) | stat.S_IRWXU)
     root = os.open(target, _FOLDER)
@@ -134,10 +166,35 @@ def _merge(fresh: Path, target: Path, record: list, before: list, delete) -> lis
                         os.chmod(name, wanted, dir_fd=folder)
                     updated.append([path, size, digest, old[2]])
                     continue
+                if info and old is None:
+                    made.add(path)
+                # A job's own newer version of the same content, not an older one it copied.
+                if ((old is None or old[1] == digest or (info and info.st_mtime_ns > old[2]))
+                        and _holds(name, folder, info, size, digest)):
+                    if stat.S_IMODE(info.st_mode) != wanted:
+                        os.chmod(name, wanted, dir_fd=folder)
+                    updated.append([path, size, digest, info.st_mtime_ns])
+                    continue
+                changed_here = old is None or old[1] != digest  # or new
+                changed_there = info is not None and not (
+                    old and (info.st_size, info.st_mtime_ns) == (old[0], old[2]))
+                if path in made and not changed_here and info and stat.S_ISREG(info.st_mode):
+                    updated.append([path, size, digest, old[2]])  # listed as modified
+                    continue
+                if changed_here and not changed_there:
+                    made.discard(path)  # edited on the client: its own file from now on
+                if path in made and not changed_here:
+                    stamp = old[2]
+                elif path in made or not changed_here:
+                    stamp = earlier
+                else:
+                    stamp = now
+                if changed_here:  # not what the last job left: the user's own from now on
+                    made.discard(path)
                 if info and stat.S_ISDIR(info.st_mode):
                     delete(target / path)  # every folder above it was just checked
                 os.rename(fresh / path, name, dst_dir_fd=folder)
-                os.utime(name, ns=(now, now), dir_fd=folder)
+                os.utime(name, ns=(stamp, stamp), dir_fd=folder)
                 updated.append([path, size, digest, _status(name, folder).st_mtime_ns])
         for current_folder, folders, _ in os.walk(fresh):  # folders that were uploaded empty
             for name in folders:
@@ -162,8 +219,10 @@ def prepare(base: Path, jobs_root: Path, job_id: str, delete) -> tuple[Path, str
     try:
         state = read_json(base / STATE, {})
         holder, before = str(state["job"]), state["files"]
+        made = set(state.get("made", []))
+        used = os.stat(base / STATE).st_mtime_ns  # `park` sets it when a job ends
     except (OSError, KeyError, TypeError, ValueError, RecursionError):
-        holder, before = "", []
+        holder, before, made, used = "", [], set(), 0
     taken = None
     if not _is_folder(stable):
         with contextlib.suppress(FileNotFoundError):
@@ -175,12 +234,15 @@ def prepare(base: Path, jobs_root: Path, job_id: str, delete) -> tuple[Path, str
     try:
         record = read_json(jobs_root / job_id / "files.json", [])
         if _is_folder(stable):
-            record = _merge(fresh, stable, record, before, delete)
+            made &= {entry[0] for entry in record}
+            record = _merge(fresh, stable, record, before, delete, made, used)
             write_json(jobs_root / job_id / "files.json", record, compact=True)
             shutil.rmtree(fresh)
         else:  # the first run, or the earlier one's files were deleted
             os.rename(fresh, stable)
-        write_json(base / STATE, {"job": job_id, "files": record}, compact=True)
+            made = set()
+        write_json(base / STATE, {"job": job_id, "files": record, "made": sorted(made)},
+                   compact=True)
     except BaseException:
         if taken:  # the earlier job gets its folder back, so it is shown and purged
             with contextlib.suppress(OSError):
@@ -194,3 +256,5 @@ def park(base: Path, job_folder: Path) -> None:
     stable, parked = base / "work", job_folder / "work"
     if os.path.lexists(stable) and not os.path.lexists(parked):
         os.rename(stable, parked)
+        with contextlib.suppress(OSError):
+            os.utime(base / STATE)

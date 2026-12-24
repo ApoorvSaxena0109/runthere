@@ -68,6 +68,9 @@ def install(project: Path | None = None, directory: str | None = None) -> list[d
     folder. Returns `{"path", "how"}` for each folder."""
     if directory is not None:
         folder = Path(directory).expanduser() / NAME
+        for place in (folder.parent, folder):
+            if place.exists() and not place.is_dir():
+                raise RunthereError(f"--dir {directory}: {place} is not a folder", "usage")
         _write(folder)
         return [{"path": str(folder), "how": "written"}]
     base = project or Path.home()

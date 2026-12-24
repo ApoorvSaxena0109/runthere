@@ -44,7 +44,7 @@ The demo worker runs with `--allow-battery --no-keep-awake`.
 
 ## Captured output
 
-From `run.sh` on one Linux computer acting as both client and worker, runthere 0.1.0.
+From `run.sh` on one Linux computer acting as both client and worker, run from a source checkout newer than 0.1.0.
 Temporary paths are shown as `<tmp>`; job IDs and times differ on each run.
 
 ```text
@@ -52,26 +52,26 @@ Temporary paths are shown as `<tmp>`; job IDs and times differ on each run.
 
 $ runthere run --json --max-wait 60 -- python3 -m unittest -v
 runthere: uploaded project/: 2 of 2 files (1 KB sent)
-runthere: job 17e4a81fbd02 on 127.0.0.1: python3 -m unittest -v
-runthere: if this is interrupted, pick the job up with: runthere wait 17e4a81fbd02
-runthere: job 17e4a81fbd02 failed
-{"ok": false, "command": "run", "state": "failed", "exit_code": 1, "job": {"id": "17e4a81fbd02", "command": ["python3", "-m", "unittest", "-v"], "state": "failed", "exit_code": 1, "changes": {"added": 0, "modified": 0, "deleted": 0, "bytes": 0}, "created": 1798079017.173606, "started": 1798079017.1881206, "finished": 1798079017.6014032}, "output_tail": "test_boundary (test_sizes.Sizes) ... FAIL\ntest_half (test_sizes.Sizes) ... ok\ntest_reads_proc (test_sizes.Sizes) ... ok\n\n======================================================================\nFAIL: test_boundary (test_sizes.Sizes)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"<tmp>/box-home/.runthere/server/jobs/17e4a81fbd02/work/test_sizes.py\", line 9, in test_boundary\n    self.assertEqual(human(1024), \"1 KiB\")\nAssertionError: '1024 B' != '1 KiB'\n- 1024 B\n+ 1 KiB\n\n\n----------------------------------------------------------------------\nRan 3 tests in 0.002s\n\nFAILED (failures=1)\n", "downloaded": [], "downloaded_total": 0, "conflicts": [], "conflicts_total": 0, "skipped": [], "skipped_total": 0, "unchanged_total": 0, "data": {}, "error": null, "next": null}
+runthere: job a5dd0c82a8d4 on 127.0.0.1: python3 -m unittest -v
+runthere: if this is interrupted, pick the job up with: runthere wait a5dd0c82a8d4 --max-wait 60
+runthere: job a5dd0c82a8d4 failed (exit 1)
+{"ok": false, "command": "run", "state": "failed", "exit_code": 1, "job": {"id": "a5dd0c82a8d4", "command": ["python3", "-m", "unittest", "-v"], "state": "failed", "exit_code": 1, "changes": {"added": 0, "modified": 0, "deleted": 0, "bytes": 0}, "created": 1798109314.5132124, "started": 1798109314.5172362, "finished": 1798109314.6812737, "worker": "box"}, "output_tail": "test_boundary (test_sizes.Sizes) ... FAIL\ntest_half (test_sizes.Sizes) ... ok\ntest_reads_proc (test_sizes.Sizes) ... ok\n\n======================================================================\nFAIL: test_boundary (test_sizes.Sizes)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"<tmp>/box-home/.runthere/server/jobs/a5dd0c82a8d4/work/test_sizes.py\", line 9, in test_boundary\n    self.assertEqual(human(1024), \"1 KiB\")\nAssertionError: '1024 B' != '1 KiB'\n- 1024 B\n+ 1 KiB\n\n\n----------------------------------------------------------------------\nRan 3 tests in 0.001s\n\nFAILED (failures=1)\n", "downloaded": [], "downloaded_total": 0, "conflicts": [], "conflicts_total": 0, "skipped": [], "skipped_total": 0, "unchanged_total": 0, "data": {"project": {"dir": "<tmp>/project", "files": 2}}, "error": null, "next": null}
 [exit 1]
 
 (sizes.py fixed on the client)
 
 $ runthere run --max-wait 60 -- python3 -m unittest -v
 runthere: uploaded project/: 1 of 2 files (1 KB sent)
-runthere: job b6156368a1f4 on 127.0.0.1: python3 -m unittest -v
-runthere: if this is interrupted, pick the job up with: runthere wait b6156368a1f4
+runthere: job b9598e11fc85 on 127.0.0.1: python3 -m unittest -v
+runthere: if this is interrupted, pick the job up with: runthere wait b9598e11fc85 --max-wait 60
 test_boundary (test_sizes.Sizes) ... ok
 test_half (test_sizes.Sizes) ... ok
 test_reads_proc (test_sizes.Sizes) ... ok
 
 ----------------------------------------------------------------------
-Ran 3 tests in 0.007s
+Ran 3 tests in 0.000s
 
 OK
-runthere: job b6156368a1f4 succeeded
+runthere: job b9598e11fc85 succeeded
 [exit 0]
 ```

@@ -4,10 +4,7 @@ Pairing code shown on that machine: DZXB-KM4C
 
 Paired. Token 87e90554: access ends after 30 days without use, at the latest 2027-06-22 08:09.
 Saved worker 'desktop'.
-
-Your token (keep it secret; it can run commands on that machine):
-
-rt_eyJoIjog...
+Its token is saved on this computer. `runthere token` prints it, should you need it elsewhere; keep it secret.
 
 Next, try it from an empty folder:
     mkdir -p ~/runthere-test && cd ~/runthere-test && runthere run -- uname -n

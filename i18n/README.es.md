@@ -1,4 +1,4 @@
-<!-- i18n-source: README.md sha256:45605dfad5a3a493 -->
+<!-- i18n-source: README.md sha256:06c0423612b43d89 -->
 <!-- i18n-languages:start -->
 [English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-TW.md) · [简体中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-CN.md) · [日本語](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ja.md) · Español
 <!-- i18n-languages:end -->
@@ -17,7 +17,17 @@
 
 > Esta es una traducción. El README en inglés es la versión de referencia.
 
-runthere es una herramienta de línea de comandos que ejecuta tus comandos en otra máquina tuya: envía allí la carpeta de tu proyecto, ejecuta el comando, muestra la salida en tiempo real y te trae los resultados. Puedes escribir los comandos tú o dejar que lo haga un agente de programación con IA, y las dos máquinas se comunican directamente por TLS, sin cuenta y sin ningún servicio alojado.
+### Dale a tu agente de programación un segundo ordenador
+
+**Los tests de tu agente ralentizan tu portátil: ejecútalos en tu otro ordenador.**
+
+Claude Code trabaja en la máquina en la que se ejecuta. Con runthere puede usar también tu otra máquina: un equipo de sobremesa con GPU, un Linux que tengas libre o un Mac. Emparéjalas una vez y después solo pídelo:
+
+> Entrena esto en mi ordenador de sobremesa y tráeme el modelo.
+
+El agente comprueba qué tiene esa máquina, envía el proyecto, espera a que termine el trabajo y trae los resultados. En la otra máquina puedes ver sus trabajos, detenerlos o cortarle el acceso en cualquier momento. Sin Docker no hay aislamiento: un trabajo puede hacer allí todo lo que puede hacer tu usuario.
+
+runthere es una herramienta de línea de comandos, así que también puedes escribir los comandos tú. Las dos máquinas se comunican directamente por TLS, sin cuenta y sin ningún servicio alojado.
 
 ```bash
 runthere run -o model/ -- python3 train.py
@@ -115,7 +125,7 @@ runthere run -- uname -n
 El nombre que imprime es el del worker, no el de esta máquina. Ahora envía un archivo, ejecútalo allí y trae lo que escribió:
 
 ```bash
-echo 'open("result.txt", "w").write("made on the worker\n")' > job.py
+echo 'print("made on the worker", file=open("result.txt", "w"))' > job.py
 runthere run -o result.txt -- python3 job.py
 cat result.txt
 ```
@@ -135,7 +145,7 @@ Ejecuta estos comandos en el cliente, dentro de la carpeta de tu proyecto.
 | Comparar esta máquina con el worker | `runthere check` |
 | Ver tus trabajos | `runthere jobs` |
 
-- **Qué se envía:** la carpeta actual; después de la primera vez, solo lo que cambió. Se excluyen `.git`, `node_modules`, los entornos virtuales, las cachés, los archivos `.env` y las claves privadas. Añade más patrones en un archivo `.runthereignore`.
+- **Qué se envía:** la carpeta actual; después de la primera vez, solo lo que cambió. Se excluyen `.git`, `node_modules`, los entornos virtuales, las cachés, `.ssh`, `.aws` y los archivos llamados `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`, `.netrc`, `.npmrc` o `.pypirc`. Cualquier otro archivo secreto o de claves se sube, salvo que figure en un archivo `.runthereignore`.
 - **Qué vuelve:** solo lo que pidas. Un archivo que hayas cambiado tú mientras tanto no se sobrescribe.
 - **Software:** los trabajos usan lo que está instalado en el worker. Activa un entorno virtual *antes* de `runthere serve`, o [usa Docker](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#run-jobs-in-docker).
 - **Ctrl+C** cancela el trabajo, y te avisa si no se puede contactar con el worker para hacerlo. Perder la conexión no lo cancela.
@@ -150,6 +160,8 @@ Ejecuta `runthere serve` en cada máquina que deba hacer trabajo, luego empareja
 runthere pair --ip 192.168.1.42 --name laptop
 runthere pair --ip 192.168.1.50 --name desktop
 ```
+
+Los emparejamientos se guardan en cada equipo, así que cada equipo que envíe trabajo, como cada uno donde se ejecute un agente, se empareja él mismo con cada worker, usando `--name` para cada uno. Un código sirve una sola vez: `runthere code` en el worker genera otro.
 
 Ahora `runthere check` muestra una línea por cada una, para que puedas elegir. (Este ejemplo procede de dos workers en un mismo equipo de pruebas, por eso las cifras coinciden.)
 
@@ -167,17 +179,17 @@ Sin `--host`, se usa la predeterminada (marcada con `*`; cámbiala con `runthere
 
 ## Usarlo desde un agente de IA
 
-1. Empareja las dos máquinas tú, como se indica arriba. Un agente no debería manejar códigos ni tokens.
-2. En la máquina donde se ejecuta el agente, instala las instrucciones incluidas (una "skill"):
+1. Empareja tú cada equipo donde se ejecute un agente con cada worker, como se indica arriba (`--name` da nombre a cada worker). Un agente no debería manejar códigos ni tokens.
+2. En cada equipo donde se ejecute un agente, instala las instrucciones incluidas (una "skill"):
 
 ```bash
 runthere agent install
 ```
 
-3. Pídele que ejecute algo allí, por ejemplo pegando esto:
+3. Pídele que ejecute algo en un worker, por ejemplo pegando esto:
 
 ```text
-Run `runthere check`. Then run this project's tests on my other machine with runthere and tell me the result.
+Run `runthere check`. Then run this project's tests on another machine with runthere and tell me the result.
 If this computer is not paired yet, stop and tell me. I will pair it myself.
 ```
 
@@ -207,7 +219,7 @@ La skill se instala donde Claude Code, Codex, Cursor y Gemini CLI buscan las ski
 | [Modelo de seguridad](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/security.md) | Protecciones, límites y qué se guarda dónde |
 | [Ejemplos](https://github.com/ApoorvSaxena0109/runthere/tree/main/examples) | Scripts para ejecutar: tests desde un portátil, un trabajo largo, código de un agente en un contenedor sin red |
 
-Si SSH y rsync ya te sirven bien, sigue usándolos: [cuándo usar cada uno](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#runthere-or-plain-ssh).
+¿Te preguntas por qué no usar solo SSH? [Qué añade runthere](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#why-not-just-ssh).
 
 ## Contribuir y licencia
 

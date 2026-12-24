@@ -14,7 +14,17 @@ English · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main
 [![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://github.com/ApoorvSaxena0109/runthere/blob/main/pyproject.toml)
 [![Platforms: Linux, macOS, Windows client](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows%20client-blue.svg)](https://github.com/ApoorvSaxena0109/runthere#readme)
 
-runthere is a command-line tool that runs your commands on another machine you own: it sends your project folder there, runs the command, streams the output and brings the results back. You can type the commands yourself or let an AI coding agent do it, and the two machines talk directly over TLS, with no account and no hosted service.
+### Give your coding agent a second computer
+
+**Your agent's tests slow your laptop: run them on your other computer.**
+
+runthere is a command-line tool that lets your coding agent use another machine you own. Claude Code works on the machine it runs on; with runthere it can also use your other one: a GPU desktop, a spare Linux box or a Mac. Pair them once, then just ask:
+
+> Train this on my desktop and bring the model back.
+
+The agent checks what that machine has, sends the project, waits for the job and brings the results back. On the other machine you can watch, stop or cut off its jobs at any time. Without Docker it is not a sandbox: a job can do whatever your user can do there.
+
+You can also type the commands yourself. The two machines talk directly over TLS, with no account and no hosted service.
 
 ```bash
 runthere run -o model/ -- python3 train.py
@@ -112,7 +122,7 @@ runthere run -- uname -n
 The name it prints is the worker's, not this machine's. Now send a file, run it there and fetch what it wrote:
 
 ```bash
-echo 'open("result.txt", "w").write("made on the worker\n")' > job.py
+echo 'print("made on the worker", file=open("result.txt", "w"))' > job.py
 runthere run -o result.txt -- python3 job.py
 cat result.txt
 ```
@@ -132,7 +142,7 @@ Run these on the client, inside your project folder.
 | Compare this machine with the worker | `runthere check` |
 | See your jobs | `runthere jobs` |
 
-- **What is sent:** the current folder; after the first time, only what changed. `.git`, `node_modules`, virtual environments, caches, `.env` files and private keys are left out. Add more patterns to a `.runthereignore` file.
+- **What is sent:** the current folder; after the first time, only what changed. `.git`, `node_modules`, virtual environments, caches, `.ssh`, `.aws` and files named `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`, `.netrc`, `.npmrc` or `.pypirc` are left out. Other secret or key files are uploaded unless listed in a `.runthereignore` file.
 - **What comes back:** only what you ask for. A file you have changed yourself in the meantime is not overwritten.
 - **Software:** jobs use what is installed on the worker. Activate a virtual environment *before* `runthere serve`, or [use Docker](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#run-jobs-in-docker).
 - **Ctrl+C** cancels the job, and says so if the worker cannot be reached to do it. A lost connection does not.
@@ -147,6 +157,8 @@ Run `runthere serve` on each machine that should do work, then pair each from th
 runthere pair --ip 192.168.1.42 --name laptop
 runthere pair --ip 192.168.1.50 --name desktop
 ```
+
+Pairings are saved per computer, so each computer that sends work, such as each one an agent runs on, pairs with each worker itself, with `--name` for each. A code works once: `runthere code` on the worker gives a new one.
 
 `runthere check` now shows one line for each, so you can pick. (This example comes from two workers on one test computer, so the figures match.)
 
@@ -164,17 +176,17 @@ Without `--host`, the default is used (marked `*`; change it with `runthere use 
 
 ## Use it from an AI agent
 
-1. Pair the two machines yourself, as above. An agent should not handle codes or tokens.
-2. On the machine where the agent runs, install the bundled instructions (a "skill"):
+1. Pair every computer an agent runs on with each worker yourself, as above (`--name` names each worker). An agent should not handle codes or tokens.
+2. On each computer where an agent runs, install the bundled instructions (a "skill"):
 
 ```bash
 runthere agent install
 ```
 
-3. Ask it to run something there, for example by pasting this:
+3. Ask it to run something on a worker, for example by pasting this:
 
 ```text
-Run `runthere check`. Then run this project's tests on my other machine with runthere and tell me the result.
+Run `runthere check`. Then run this project's tests on another machine with runthere and tell me the result.
 If this computer is not paired yet, stop and tell me. I will pair it myself.
 ```
 
@@ -204,7 +216,7 @@ The skill goes where Claude Code, Codex, Cursor and Gemini CLI look for skills; 
 | [Security model](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/security.md) | Protections, limits and what is stored where |
 | [Examples](https://github.com/ApoorvSaxena0109/runthere/tree/main/examples) | Scripts to run: tests from a laptop, a long job, agent code in a container without network |
 
-If SSH and rsync already serve you well, keep using them: [when to use which](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#runthere-or-plain-ssh).
+Wondering why not just SSH? [What runthere adds](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#why-not-just-ssh).
 
 ## Contributing and license
 

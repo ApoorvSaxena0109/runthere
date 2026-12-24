@@ -1,4 +1,4 @@
-<!-- i18n-source: README.md sha256:45605dfad5a3a493 -->
+<!-- i18n-source: README.md sha256:06c0423612b43d89 -->
 <!-- i18n-languages:start -->
 [English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-TW.md) · 简体中文 · [日本語](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ja.md) · [Español](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.es.md)
 <!-- i18n-languages:end -->
@@ -17,7 +17,17 @@
 
 > 本文是译文。如与英文版 README 有出入，以英文版为准。
 
-runthere 是一个命令行工具，用来在你自己的另一台机器上运行命令：它把你的项目文件夹发送过去，运行命令，实时传回输出，并把结果带回来。命令可以由你自己输入，也可以交给 AI 编程智能体来执行。两台机器通过 TLS 直接通信，无需账号，也不依赖任何托管服务。
+### 给你的编程智能体第二台电脑
+
+**智能体跑测试拖慢了你的笔记本？放到你的另一台电脑上跑。**
+
+Claude Code 在它所运行的机器上工作。有了 runthere，它还能使用你的另一台机器：带 GPU 的台式机、闲置的 Linux 主机或一台 Mac。配对一次之后，直接开口就行：
+
+> 在我的台式机上训练这个，然后把模型拿回来。
+
+智能体会查看那台机器的配置，发送项目，等待任务完成，再把结果带回来。在另一台机器上，你随时可以查看、停止它的任务，或撤销它的访问权限。不使用 Docker 时没有沙箱：任务能做你的用户在那台机器上能做的任何事。
+
+runthere 是一个命令行工具，所以你也可以自己输入命令。两台机器通过 TLS 直接通信，无需账号，也不依赖任何托管服务。
 
 ```bash
 runthere run -o model/ -- python3 train.py
@@ -115,7 +125,7 @@ runthere run -- uname -n
 打印出来的是工作机的名称，而不是当前这台机器的。现在发送一个文件，在那边运行它，再取回它写出的内容：
 
 ```bash
-echo 'open("result.txt", "w").write("made on the worker\n")' > job.py
+echo 'print("made on the worker", file=open("result.txt", "w"))' > job.py
 runthere run -o result.txt -- python3 job.py
 cat result.txt
 ```
@@ -135,7 +145,7 @@ cat result.txt
 | 比较本机与工作机 | `runthere check` |
 | 查看你的任务 | `runthere jobs` |
 
-- **发送什么**：当前文件夹；第一次之后只发送有变化的部分。`.git`、`node_modules`、虚拟环境、缓存、`.env` 文件和私钥不会发送。可以在 `.runthereignore` 文件中添加更多排除模式。
+- **发送什么**：当前文件夹；第一次之后只发送有变化的部分。`.git`、`node_modules`、虚拟环境、缓存、`.ssh`、`.aws`，以及名为 `.env`、`.env.*`、`*.pem`、`*.key`、`id_rsa*`、`id_ed25519*`、`.netrc`、`.npmrc` 或 `.pypirc` 的文件不会发送。其他机密文件或密钥文件会照常上传，除非列在 `.runthereignore` 文件中。
 - **取回什么**：只取回你要求的内容。如果某个文件在此期间被你自己修改过，它不会被覆盖。
 - **软件环境**：任务使用工作机上已安装的软件。请在运行 `runthere serve` *之前*激活虚拟环境，或者[使用 Docker](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#run-jobs-in-docker)。
 - **Ctrl+C** 会取消任务，如果连不上工作机而无法取消，也会告诉你。连接中断则不会取消任务。
@@ -150,6 +160,8 @@ cat result.txt
 runthere pair --ip 192.168.1.42 --name laptop
 runthere pair --ip 192.168.1.50 --name desktop
 ```
+
+配对信息按电脑分别保存，因此每一台发送任务的电脑（例如每一台运行智能体的电脑）都要自己与每个工作机配对，并分别用 `--name` 命名。配对码只能用一次：在工作机上运行 `runthere code` 可获得新的配对码。
 
 现在 `runthere check` 会为每台机器显示一行，方便你挑选。（此示例来自同一台测试电脑上的两个工作机，所以数字相同。）
 
@@ -167,17 +179,17 @@ runthere run --host desktop -- uname -n
 
 ## 在 AI 智能体中使用
 
-1. 按上文所述，自己完成两台机器的配对。配对码和令牌不应交给智能体处理。
-2. 在运行智能体的机器上，安装随附的指令文件（即 "skill"）：
+1. 按上文所述，自己将每一台运行智能体的电脑与每个工作机配对（用 `--name` 为各个工作机命名）。配对码和令牌不应交给智能体处理。
+2. 在每一台运行智能体的电脑上，安装随附的指令文件（即 "skill"）：
 
 ```bash
 runthere agent install
 ```
 
-3. 让它在那台机器上运行点什么，例如粘贴下面这段：
+3. 让它在某台工作机上运行点什么，例如粘贴下面这段：
 
 ```text
-Run `runthere check`. Then run this project's tests on my other machine with runthere and tell me the result.
+Run `runthere check`. Then run this project's tests on another machine with runthere and tell me the result.
 If this computer is not paired yet, stop and tell me. I will pair it myself.
 ```
 
@@ -207,7 +219,7 @@ If this computer is not paired yet, stop and tell me. I will pair it myself.
 | [安全模型](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/security.md) | 防护措施、局限以及各类数据的存储位置 |
 | [示例](https://github.com/ApoorvSaxena0109/runthere/tree/main/examples) | 可直接运行的脚本：从笔记本运行测试、长时间任务、在无网络的容器中运行智能体的代码 |
 
-如果 SSH 和 rsync 已经能很好地满足你的需求，就继续用它们：[何时用哪个](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#runthere-or-plain-ssh)。
+想知道为什么不直接用 SSH？看看 [runthere 多做了什么](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#why-not-just-ssh)。
 
 ## 贡献与许可证
 

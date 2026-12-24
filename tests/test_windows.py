@@ -504,7 +504,7 @@ def open_folder(root, relative: str = "") -> int:
     return os.open(os.devnull, os.O_RDONLY)
 
 
-def walk(work, top, ignores, problem, cancelled=None):
+def walk(work, top, ignores, problem, skip, cancelled=None):
     for current, _, names in os.walk(os.path.join(work, top)):
         for name in names:
             path = os.path.join(current, name)
@@ -521,6 +521,7 @@ def stand_in_for_posix(case: unittest.TestCase) -> None:
         (processes, "started", lambda pid: None),
         (manifest, "open_folder", open_folder),
         (results, "_walk", walk),
+        (results, "_behind_link", lambda work, path: os.path.islink(os.path.join(work, path))),
         (jobs, "ENV_NAMES", jobs.ENV_NAMES | {"SYSTEMROOT", "COMSPEC", "TEMP", "TMP"}),
     ):
         patch = mock.patch.object(target, name, value)

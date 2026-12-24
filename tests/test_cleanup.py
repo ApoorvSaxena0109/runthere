@@ -106,6 +106,12 @@ class OfflineTests(unittest.TestCase):
             self.assertIn("background service again", invoke("reset", "--yes")[2])
         self.assertNotEqual((self.directory / "cert.pem").read_bytes(), first)
 
+    def test_reset_counts_the_jobs_it_would_cancel_in_good_english(self):
+        with mock.patch.object(owner.Control, "is_serving", return_value=True):
+            self.assertIn("cancel 1 job that is running or queued", invoke("reset")[2])
+            record(self.directory, "c" * 12, state="queued")
+            self.assertIn("cancel 2 jobs that are running or queued", invoke("reset")[2])
+
     def test_clean_does_not_start_beside_a_worker(self):
         with serve_lock(self.directory):
             with self.assertRaises(RunthereError):

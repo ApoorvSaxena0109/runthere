@@ -3,6 +3,8 @@
 graft tests
 # The examples the tests run.
 graft examples
+# The copy of the agent skill for skill directories (tests/test_docs.py compares it).
+graft skills
 # The documents that README.md links to.
 include CHANGELOG.md CODE_OF_CONDUCT.md CONTRIBUTING.md SECURITY.md
 recursive-include docs *.md *.svg

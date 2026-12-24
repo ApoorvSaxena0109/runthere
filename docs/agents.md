@@ -39,7 +39,7 @@ runthere new-token --name build-agent --token-days 7
 export RUNTHERE_TOKEN="rt_..."
 ```
 
-The second suits containers and CI-like set-ups where nothing should be written to disk.
+The second suits containers and CI-like set-ups where the token should not be saved to disk (job records are still kept under `RUNTHERE_HOME`).
 
 **4. Tell the agent.**
 
@@ -52,11 +52,11 @@ This writes the skill to `~/.agents/skills/runthere`, the folder for Codex, Curs
 **5. Check.** Paste this to the agent:
 
 ```text
-Run `runthere check`. Then run this project's tests on my other machine with runthere and tell me the result.
+Run `runthere check`. Then run this project's tests on another machine with runthere and tell me the result.
 If this computer is not paired yet, stop and tell me. I will pair it myself.
 ```
 
-With several workers, pair each with `--name`. `check` then lists them all, and the agent picks one with `--host NAME`.
+With several workers, pair each with `--name`. Pairings are saved per computer, so each computer an agent runs on pairs with each worker itself. `check` then lists them all, and the agent picks one with `--host NAME`; `check --host NAME` also shows that worker's tools. With `--json`, `job.worker` in the reply of `run` and `wait` names the worker the job is on.
 
 ## The loop an agent follows
 
@@ -74,9 +74,9 @@ If that exits `75`, the job is still running and stderr holds the command to res
 runthere wait <job-id> --max-wait 90 -o dist/
 ```
 
-The agent repeats `wait` until the exit code is something else.
+The agent repeats `wait` until the exit code is something else. A job can also exit 75 itself, so read the message, or `state` with `--json`.
 
-With `--json` the loop needs no judgement about exit codes: every reply holds `next`, the command to run next, and the agent runs it until it is null ([reference](reference.md#output-for-programs)).
+With `--json` the loop needs no judgement about exit codes: every reply holds `next`, the command to run next, and the agent runs it until it is null ([reference](reference.md#output-for-programs)). It notes `ok`, `error`, `conflicts` and `skipped` of each `run`, `wait` or `pull` reply before running `next`: a `jobs`, `logs` or `check` reply only adds detail and does not repeat them.
 
 ## Why it behaves this way
 

@@ -32,6 +32,7 @@ from .store import write_json
 
 LOG_CHUNK = 64 * 1024
 LONG_POLL_SECONDS = 20
+LAST_REPLY_SECONDS = 0.5  # on closing, for requests that wait for a job's output
 MAX_JSON_BODY = 4096
 MAX_RESULT_BODY = 4 << 20  # of /files and /fetch
 MAX_FETCH = 1000  # files in one /fetch
@@ -210,6 +211,10 @@ class WorkerServer(ThreadingHTTPServer):
         super().server_close()
         if hasattr(self, "jobs"):
             self.jobs.shutdown()
+            # A request that is waiting for a job's output gets to say how it ended.
+            until = time.monotonic() + LAST_REPLY_SECONDS
+            while self.live and time.monotonic() < until:
+                time.sleep(0.05)
         if getattr(self, "keeper", None):  # after the jobs have stopped
             self.keeper.close()
 
@@ -600,7 +605,9 @@ class Handler(BaseHTTPRequestHandler):
         while True:
             # Read the state first: once finished, the log can no longer grow.
             state, exit_code = job["state"], job["exit_code"]
-            if os.path.getsize(path) > offset or state in FINISHED or time.monotonic() >= deadline:
+            # A worker that is closing takes no next request: answer with the end.
+            more = os.path.getsize(path) > offset and not self.server.jobs.closing
+            if more or state in FINISHED or time.monotonic() >= deadline:
                 break
             time.sleep(0.2)
         with open(path, "rb") as handle:

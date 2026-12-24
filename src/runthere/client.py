@@ -63,7 +63,9 @@ class PinnedConnection(http.client.HTTPSConnection):
             self.close()
             raise RunthereError(
                 "the worker's certificate does not match the token. Either this is a "
-                "different machine or someone is intercepting the connection. Nothing was sent.",
+                "different machine, its owner ran `runthere worker reset` (then pair again), or "
+                "someone is intercepting the connection. Nothing was sent. Find out which before "
+                "pairing again.",
                 "certificate",
             )
 
@@ -116,6 +118,10 @@ class _Watched:
 def _reason(exc: Exception) -> str:
     """What went wrong on the way, without the system's error number."""
     return re.sub(r"^\[(Errno|WinError) -?\d+\] ", "", download.printable(str(exc)))
+
+
+# Added to what goes wrong with a saved worker while the variable is set.
+ADDRESS_REPLACED = "The saved address was replaced by RUNTHERE_ADDRESS."
 
 
 def _unreachable(host: str, port: int, exc: Exception) -> Unreachable:
@@ -225,6 +231,7 @@ class Worker:
     deadline: float | None = None  # when the caller stops waiting (monotonic)
     contacted = False  # whether it has answered at all
     hint = ""  # what to add when none of its addresses answers
+    auth_hint = ""  # what to add when it refuses the token
     notice = None  # told in words when the connection is lost and when it is back
     dropped = False
 
@@ -237,9 +244,10 @@ class Worker:
         self.addresses = list(addresses or [(details["host"], details["port"])])
         if address:
             host, separator, port = address.rpartition(":")
-            if not separator or not port.isdigit():
+            if not (separator and port.isascii() and port.isdigit() and len(port) <= 5
+                    and 0 < int(port) < 65536):
                 raise RunthereError("RUNTHERE_ADDRESS must look like host:port, such as "
-                                    "192.168.1.42:7722")
+                                    "192.168.1.42:7722", "usage")
             self.addresses = [(host, int(port))]
         self.host, self.port = self.addresses[0]
         self.on_move, self.hint = on_move, "" if address else hint
@@ -327,7 +335,9 @@ class Worker:
             connection.seconds = time.monotonic() - begun
         except (OSError, http.client.HTTPException) as exc:
             connection.close()
-            raise self._lost(exc) from exc
+            lost = self._lost(exc)
+            lost.sent = True  # the request may have reached the worker
+            raise lost from exc
         except BaseException:
             connection.close()
             raise
@@ -339,6 +349,8 @@ class Worker:
         if response.status >= 300:
             error = _error_from(response)
             connection.close()
+            if self.auth_hint and error.kind == "auth":
+                error.args = (f"{error}. {self.auth_hint}",)
             raise error
         return connection, response
 
@@ -348,7 +360,9 @@ class Worker:
         try:
             return json.loads(_body(response, MAX_REPLY))
         except (OSError, ValueError, RecursionError, http.client.HTTPException) as exc:
-            raise self._lost(exc) from exc
+            lost = self._lost(exc)
+            lost.sent = True
+            raise lost from exc
         finally:
             connection.close()
 
@@ -440,6 +454,9 @@ class Worker:
     def pull(self, job_id: str, path: str, destination: Path) -> list[str]:
         """Download one file or folder; the paths written."""
         report = download.download(self, job_id, destination, paths=[path])
+        if report.unmatched and report.unmatched[0] in report.links:
+            raise RunthereError(f"{report.unmatched[0]} is, or lies behind, a link or special "
+                                "file, which is not downloaded", "not_found")
         if report.unmatched:
             raise RunthereError(f"nothing in the job matches {report.unmatched[0]}", "not_found")
         if report.conflicts:

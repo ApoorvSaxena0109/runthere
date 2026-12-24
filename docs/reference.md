@@ -4,6 +4,8 @@ Every command accepts `--help`. `runthere --version` prints the version, and `ru
 
 New to runthere? Read [Getting started](getting-started.md) first.
 
+This page follows the newest code. What your installed version may not do yet is listed under Unreleased in the [changelog](../CHANGELOG.md).
+
 ## Contents
 
 - [Worker commands](#worker-commands)
@@ -48,7 +50,7 @@ One `serve` runs per `RUNTHERE_HOME`.
 
 ### `runthere code`
 
-Open pairing again with a new code. Accepts `--code-ttl`, `--token-days`, `--max-days` and `--no-renew`.
+Open pairing again with a new code. Accepts `--code-ttl`, `--token-days`, `--max-days` and `--no-renew`. It says so when `serve` is not running on this machine.
 
 ### `runthere new-token`
 
@@ -169,7 +171,7 @@ In order: it reads what is on the other machine; shows what it will do; installs
 | `--ip ADDRESS` | Address to reach the worker at. By default the host name `ssh -G` gives for the target, then the address the SSH connection arrived at |
 | `--port`, `--boot`, `--docker IMAGE` | Passed to `service install`, when a service is installed. If the background service is already serving without what you ask for, `setup` installs it again; a `serve` started in a terminal cannot be changed, so `setup` stops |
 | `--no-service` | Install no background service |
-| `--source SPEC` | What `uv` or `pipx` installs there. Default: this repository on GitHub, its newest code |
+| `--source SPEC` | What `uv` or `pipx` installs there. Default: the latest release on PyPI (runthere 0.1.0 installs the newest code on GitHub; pass `--source runthere` there for the release). For the newest code, pass `--source git+https://github.com/ApoorvSaxena0109/runthere`, which needs git on that machine |
 
 The port must be reachable from the client: SSH getting through does not mean that it is. On Windows the connection is not shared, so ssh may ask for a password several times.
 
@@ -180,9 +182,9 @@ The port must be reachable from the client: SSH getting through does not mean th
 | `--ip ADDRESS` | Worker's address; prompted if omitted |
 | `--code CODE` | Pairing code; prompted if omitted. Arguments are visible to other users of the machine, so prefer the prompt, or pipe the code in |
 | `--port N` | Default `7722` |
-| `--name NAME` | Name for this worker; default is its hostname. Replaces a saved worker of that name |
+| `--name NAME` | Name for this worker; default is its hostname. Replaces a saved worker of that name, and says so if that one had another certificate: if it was another machine, its token stays valid until revoked there |
 
-Saves the token and prints it on stdout.
+Saves the token and does not print it; `runthere token` prints it when you need it elsewhere (add `--host NAME` if this worker is not the default).
 
 ### `runthere login [TOKEN]`
 
@@ -204,7 +206,7 @@ With one saved worker, with `RUNTHERE_TOKEN` set, or with `--host NAME`, it repo
 - **The link:** latency, and the speed of sending 4 MB.
 - **The project in the current directory:** files, size, and how much of it the worker does not hold yet. Nothing is uploaded and no job is made. Skipped in a home or root directory.
 
-With no `--host` and two or more saved workers, it asks all of them and prints one line for each, then one for this machine. Under a worker that runs jobs in Docker, a second line names the image. A worker that does not answer is shown as unreachable; the command fails only if none can be asked. runthere never chooses a machine for you: pick one and pass `--host NAME`.
+With no `--host` and two or more saved workers, it asks all of them and prints one line for each, then one for this machine. Under a worker that runs jobs in Docker, a second line names the image. A worker that does not answer is shown as unreachable; the command fails only if none can be asked. With `--json`, each entry of `data.workers` has that worker's CPUs, load, memory, disk, GPUs, power and limits, but not its tools: use `--host NAME` for those. runthere never chooses a machine for you: pick one and pass `--host NAME`.
 
 The worker finds its tool versions with its own copy of a short shell script, in the environment jobs get, and gives up after 20 seconds, keeping what it found.
 
@@ -212,16 +214,18 @@ The worker finds its tool versions with its own copy of a short shell script, in
 
 Send a project to the worker, run a command there and stream its output. Only file contents the worker does not already hold are uploaded, and an interrupted upload continues where it can on the next run. Each job starts in a new folder holding exactly the project's files, unless you ask for a [workspace](#keeping-a-workspace).
 
-Symbolic links and special files are not uploaded. Neither are `.git`, `node_modules`, virtual environments, tool caches, common secret files or anything matching a line of `.runthereignore`. Each line is a shell-style pattern matched against a name or a path in the project; a leading `/` limits it to the top folder. Lines starting with `!` do not bring files back. One line after the upload names what these rules left out, up to six paths and a count of the rest.
+Symbolic links and special files are not uploaded. Neither are `.git`, `node_modules`, virtual environments, tool caches, common secret files or anything matching a line of `.runthereignore`. Each line is a shell-style pattern matched against a name or a path in the project; a leading `/` or `./` limits it to the top folder, and a final `/` limits it to folders. On Windows, `\` works as `/`. A UTF-16 file with a byte order mark is read too. Lines starting with `!` do not bring files back. On macOS, the built-in secret names, such as `.env` or `*.key`, are left out in any capitals. One line after the upload names what these rules left out, up to six paths and a count of the rest. runthere 0.1.0 reads fewer forms: with it, save `.runthereignore` as UTF-8, write paths with `/` and without a leading `./`, know that a final `/` also matches files, and on macOS add a line for each secret file spelled in other capitals.
 
 If an unfinished job of yours has the same command, `--env` values, timeout and files, `run` attaches to it instead of starting a second one. Ctrl+C then only stops watching.
+
+Otherwise Ctrl+C cancels the job. If it comes while the worker is still taking the job, `run` waits for the answer and then cancels the new job. A second Ctrl+C gives up and says that the job may have been created: look with `runthere jobs`. With `--json`, that reply has `exit_code` 130, `state` null, a `transfer` error and `runthere jobs --json` as `next`. With runthere 0.1.0, Ctrl+C at that moment can leave the job running without saying so: look with `runthere jobs`.
 
 | Option | Meaning |
 |---|---|
 | `--dir PATH` | Project to upload; default is the current directory. A home or root directory is refused |
 | `-o`, `--output PATH` | File or folder to download when the job ends, relative to the project. Repeatable |
 | `--changed` | Download everything the job added or modified, if it succeeds. See [Getting results](#getting-results) |
-| `--env KEY=VALUE` | Set a variable for the job. `--env KEY` copies it from your shell, which keeps the value off the command line: use that for secrets. With `serve --docker`, a value cannot contain a line break or exceed 64 KB. Repeatable |
+| `--env KEY=VALUE` | Set a variable for the job. `--env KEY` copies it from your shell, which keeps the value off the command line: use that for secrets. With `KEY=VALUE`, a note points out that other users can see the value if the name looks like that of a secret or the value is a URL with a password. With `serve --docker`, a value cannot contain a line break or exceed 64 KB. Repeatable |
 | `--timeout SECONDS` | Stop the job after this long |
 | `-d`, `--detach` | Submit, print the job ID and return. Fetch results later with `wait` or `pull` |
 | `--no-queue` | Fail if the worker is busy instead of queueing. Checked before anything is uploaded |
@@ -233,7 +237,7 @@ If an unfinished job of yours has the same command, `--env` values, timeout and 
 
 `runthere -- command` is short for `runthere run -- command`, and options of `run` may come before the `--`: `runthere --max-wait 90 -- make`.
 
-The job ID and the command that resumes it are printed on stderr as soon as the job exists.
+The job ID and the command that resumes it are printed on stderr as soon as the job exists. With two or more saved workers, the line with the job ID names the worker.
 
 The command is run directly, not through a shell. For shell syntax use `-- sh -c '...'`. Standard error of the job is merged into standard output. Jobs receive no standard input.
 
@@ -247,13 +251,14 @@ For builds that reuse what they made last time:
 runthere run --workspace --tail 30 -- make
 ```
 
-Runs of the same folder from the same client then use one folder on the worker, at the same path each time. Before a job, the files you changed are written into it, the ones you removed from the project are deleted from it, and everything else that earlier jobs made stays. A changed file gets the worker's time, so a build tool sees it as newer than what it built even if the two clocks differ; an unchanged one is left as it was. An uploaded file that a job changed is put back to your version.
+Runs of the same folder from the same client then use one folder on the worker, at the same path each time. Before a job, the files you changed are written into it, the ones you removed from the project are deleted from it, and everything else that earlier jobs made stays. A changed file gets the worker's time, so a build tool sees it as newer than what it built even if the two clocks differ. An unchanged one keeps its time, and so does a file that already holds your content, such as an output you downloaded. An uploaded file that a job changed or deleted is put back to your version, and counts as older than the files you have since changed. The exception is a file that a job made and that you have since only downloaded: when a later job changes it, the job's version stays, until you edit your copy.
 
 - One such job at a time: a second one is refused while the first is unfinished (the same command on the same files attaches to it).
 - The job's results are what is in the folder when it ends, so `--changed` and the count of changed files include what earlier runs left there.
 - The files are held with the latest job. The next `--workspace` run takes them over, and the earlier job's results can then no longer be downloaded: fetch them first.
 - The workspace stays past `serve --keep-days` for as long as your access or cache does. `runthere rm` of the latest job, `runthere worker clean` (without `--keep-cache`) and `worker reset` delete it, and the next run starts from your files alone.
 - Ignored files such as `node_modules` or `.venv` are never uploaded, but a job can make them in the workspace and they stay.
+- A build output that is already in your project when the workspace is new (before its first `--workspace` run, or after the workspace was deleted) counts as a file of yours: your copy is put back over what a job builds, and the build tool can then report it as up to date. Delete your copy if the job should make it. A worker with runthere 0.1.0 can do the same with any output you have downloaded: delete your copy before the next such run. After upgrading that worker, delete downloaded outputs once.
 
 ### `runthere wait JOB_ID`
 
@@ -269,15 +274,15 @@ Wait for a job to finish, print the last lines of its output and download result
 
 ### `runthere jobs [JOB_ID]`
 
-List jobs submitted with this token. With a job ID, show that job and the files it added, modified and deleted. With several saved workers and no `--host`, list the jobs of all of them; one that cannot be reached is named and skipped. `--json` for scripts. States: `uploading`, `queued`, `running`, `succeeded`, `failed`, `cancelled`, `timeout`, `lost` (the worker restarted while the job was unfinished).
+List jobs submitted with this token. With a job ID, show that job and the files it added, modified and deleted. With several saved workers and no `--host`, list the jobs of all of them; one that cannot be reached is named and skipped. `--json` for scripts. States: `uploading`, `queued`, `running`, `succeeded`, `failed`, `cancelled`, `timeout`, `lost` (`serve` stopped or the worker restarted before the job finished).
 
 ### `runthere logs JOB_ID`
 
-Print a job's output. `-f`, `--follow` streams until it ends; `--tail N` prints only the last lines. `--json` cannot be combined with `--follow`.
+Print a job's output. `-f`, `--follow` streams until it ends; `--tail N` prints only the last lines, reading back at most 4 MB for them (and no longer than `--max-wait` on `run` and `wait`). `--json` cannot be combined with `--follow`.
 
 ### `runthere pull JOB_ID [PATH...]`
 
-Download files or folders from a finished job, or with `--changed` everything it added or modified. `--into DIR` chooses the destination (default: the job's project).
+Download files or folders from a finished job, or with `--changed` everything it added or modified, if it succeeded; from a job that did not, name the paths. `--into DIR` chooses the destination (default: the job's project).
 
 ### Getting results
 
@@ -289,8 +294,11 @@ Download files or folders from a finished job, or with `--changed` everything it
 
 Otherwise it is a conflict: your file stays, runthere says so and prints a `pull --into` command that fetches the job's version into another folder. There is no option to force an overwrite. Files the job deleted are listed and never deleted locally.
 
+A local file that is already there keeps its own permissions. A change that a job makes only to permissions, such as `chmod +x`, is not listed or brought back.
+
 - **Protected names.** Nothing is ever written into `.git`, `.hg` or `.svn`, or into a folder named `git~1` (the short form of `.git` in Windows file naming). Names are compared without regard to case or invisible formatting characters. Other names starting with a dot, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `AGENTS.override.md`, `GEMINI.md`, `AGENT.md`, `QWEN.md`, `opencode.json`, `opencode.jsonc`, `*.pem`, `*.key`, `id_rsa*` and `id_ed25519*` are written only when the path you name is one of them or lies inside one. `--changed` and whole folders skip them and say so.
-- **Links.** A download never replaces a symbolic link or writes outside the destination. `--changed` does not write through a link at all.
+- **Links.** A download never replaces a symbolic link or writes outside the destination. `--changed` does not write through a link at all. Links and special files that a job creates are not followed or downloaded: `--changed`, folder downloads and `jobs JOB_ID` name them, and asking for one with `-o` or `pull` fails with `not_found`. A worker with runthere 0.1.0 does not name them.
+- **Unlisted items.** What the worker cannot list (permissions, or a name that cannot be sent) is not downloaded. runthere says so on stderr and counts it in `job.changes.unlisted`; the job's outcome and exit code are unchanged.
 - **Limits of `--changed`.** If the job changed more than 1000 files or 200 MB, it downloads none of them and prints totals per folder; name what you need with `-o`. It refuses a home or root directory as destination, and any folder that contains your home directory. It does not list files that the built-in ignore rules cover, such as `node_modules`, `__pycache__` or `.env`.
 - **Interrupted downloads** of files of 16 MB or more continue where they stopped when you run the command again. Every file is checked against its SHA-256 before it replaces anything.
 
@@ -337,7 +345,9 @@ Some networks do not allow such searches: on a network that is not yours, ask fi
 
 ## Time limits
 
-`--max-wait` on `run` and `wait` is a budget for the whole command, counted from its start: reading and uploading the project, waiting for the job and downloading results. When it runs out, the command exits 75 and can be run again to get further: `wait` for a job that exists, or the same `run` if it ran out during the upload. If nothing at all got further, for example because one file is too large to send in that time, it exits 125 with a `transfer` error instead, so that a loop cannot go on for ever.
+`--max-wait` on `run` and `wait` is a budget for the whole command, counted from its start: reading and uploading the project, waiting for the job and downloading results. When it runs out, the command exits 75 and can be run again to get further (except in the case below): `wait` for a job that exists, or the same `run` if it ran out during the upload. If nothing at all got further, for example because one file is too large to send in that time, it exits 125 with a `transfer` error instead, so that a loop cannot go on for ever.
+
+If it runs out while the worker is taking the job (the request is sent and not yet answered), `run` also exits 125 with a `transfer` error: `state` is null, the job may have been created and `next` is `runthere jobs --json`. Look there before running the command again. runthere 0.1.0 reports `not_submitted` at that moment although the job may exist.
 
 It can be exceeded by a few seconds: a request already under way gets at least 3 seconds (10 when the job is being submitted), a download at least 5, and reading one very large file is not interrupted.
 
@@ -349,19 +359,19 @@ It can be exceeded by a few seconds: a request already under way gets at least 3
 |---|---|
 | `ok` | Whether `exit_code` is 0 |
 | `command` | The command, such as `run` (`status` reports `check`) |
-| `state` | `not_submitted`, `uploading`, `queued`, `running`, `succeeded`, `failed`, `cancelled`, `timeout`, `lost` or null |
+| `state` | `not_submitted`, `uploading`, `queued`, `running`, `succeeded`, `failed`, `cancelled`, `timeout`, `lost` or null. From `run` it is null when the worker did not answer and the job may have been created; the message says so |
 | `exit_code` | runthere's exit code. A job can exit with the same numbers, so read `state` |
-| `job` | `id`, `command`, `state`, `exit_code` (the job's own), `changes` (counts), `created`, `started`, `finished`; or null |
-| `output_tail` | The end of the output: at most 10 lines and 2 KB while running, and 100 lines and 16 KB when finished (64 KB if `--tail` asks for more than 100 lines). Of a line redrawn with a carriage return only the last drawing is kept; terminal colour codes are removed |
+| `job` | `id`, `command`, `state`, `exit_code` (the job's own), `changes` (counts, with `unlisted` when some items could not be listed), `created`, `started`, `finished`, and from `run` and `wait` also `worker` (the saved worker's name; null for a token that is not saved); or null |
+| `output_tail` | The end of the output: at most 10 lines and 2 KB while running, and 100 lines and 16 KB when finished (64 KB if `--tail` asks for more than 100 lines). A line cut off where the last 64 KB begin is left out, unless it is the only one. Of a line redrawn with a carriage return only the last drawing is kept; terminal colour codes are removed |
 | `downloaded`, `conflicts`, `skipped` | Paths written; paths left alone, as `{"path", "reason"}`. Each list holds at most 50 and has a `_total` |
 | `unchanged_total` | Files that needed no writing |
-| `data` | What the command looked up: `here`, `there`, `link` and `project`, or `workers` (`check`); `jobs`, the newest 20 (`jobs`); `files` and `deleted` (`jobs JOB_ID`); `hosts`; `removed` (`rm`); `installed` or `skill` (`agent`); `project` (`dir` and `files`: the folder `run` sent); `into`, `deleted`, `listed`, `unmatched` and `unreadable` (downloads); `serving`, `paused`, `pairing`, `tokens`, `jobs`, `disk`, `server`, `service` and `notes` among others (`worker status`). `check` puts your access at `there.token` (`expires`, `hard_expires`, `warning`), and `run` puts it at `token` when there is a warning. Lists are capped at 50 and have a `_total` |
+| `data` | What the command looked up: `here`, `there`, `link` and `project`, or `workers` (`check`); `jobs`, the newest 20 (`jobs`); `files`, `deleted` and, when there are any, `links` (`jobs JOB_ID`); `hosts`; `removed` (`rm`); `installed` or `skill` (`agent`); `project` (`dir` and `files`: the folder `run` sent); `into`, `deleted`, `listed`, `unmatched`, `unreadable` and `links` (downloads); `serving`, `paused`, `pairing`, `tokens`, `jobs`, `disk`, `server`, `service` and `notes` among others (`worker status`). `check` puts your access at `there.token` (`expires`, `hard_expires`, `warning`), and `run` puts it at `token` when there is a warning. Lists are capped at 50 and have a `_total` |
 | `error` | `{"type", "message"}` or null |
 | `next` | One command to run, or null |
 
 Error types: `usage`, `unreachable`, `auth` (no token, or it was refused), `certificate`, `busy` (also: the worker's owner has paused it, or it is on battery), `not_found`, `conflict`, `too_large`, `transfer` and `internal`.
 
-**`next`.** Run it, and what it returns, until it is null; this comes to an end once the job does. It is `wait` while a job is unfinished (or the same `run` if the time ran out during the upload), `logs --tail 200` after a failed job whose output was cut, `jobs JOB_ID` after a conflict, a skipped file or too many changes, and `check` when the worker cannot be reached or refuses the token. A `check` never suggests anything. `next` never cancels or removes a job, and never adds `--new` or `--follow`.
+**`next`.** Run it, and what it returns, until it is null; this comes to an end once the job does. Note `ok`, `error`, `conflicts` and `skipped` of a `run`, `wait` or `pull` reply first: a `jobs`, `logs` or `check` reply only adds detail and does not repeat them. It is `wait` while a job is unfinished (or the same `run` if the time ran out during the upload; once `run --detach` has submitted the job it is null, so pick the job up with `runthere wait JOB_ID --json --max-wait 90`), `logs --tail 200` after a failed job whose output was cut, `jobs JOB_ID` after a conflict, a skipped file, a path that was not there or too many changes, and `check` when the worker cannot be reached, refuses the token or a transfer got no further. A `transfer` error after which a job may have been created leads to `jobs` instead. When waiting loses the worker, `error.message` ends with the `runthere wait` command that resumes. A `check` never suggests anything. `next` never cancels or removes a job, and never adds `--new` or `--follow`.
 
 ## Exit codes
 
@@ -369,10 +379,10 @@ Error types: `usage`, `unreachable`, `auth` (no token, or it was refused), `cert
 |---|---|
 | job's own | `run`, `wait` and `logs --follow` pass it through |
 | `0` | Success |
-| `2` | Invalid command line |
+| `2` | The command line could not be parsed |
 | `75` | `--max-wait` elapsed; the job is still running, or the upload or download is not finished |
 | `124` | The job hit its `--timeout`, or the worker's `--max-timeout` |
-| `125` | runthere failed: network, token, upload or download |
+| `125` | runthere failed or refused the command: usage (`error.type` is `usage` with `--json`), network, token, upload or download |
 | `127` | The command could not be started on the worker |
 | `130` | Cancelled or interrupted |
 | `128 + N` | The job was killed by signal N |
@@ -387,7 +397,7 @@ On the client:
 | Variable | Meaning |
 |---|---|
 | `RUNTHERE_TOKEN` | Token to use instead of the saved default (`--host` takes precedence) |
-| `RUNTHERE_ADDRESS` | `host:port` override for the default worker or `RUNTHERE_TOKEN`; the only address tried. Ignored with `--host`. To change a saved address for good, use `runthere address` |
+| `RUNTHERE_ADDRESS` | `host:port` override for the default worker or `RUNTHERE_TOKEN`; the only address tried. Ignored with `--host`. When a saved worker cannot be reached there, or shows another certificate, the error says the variable replaced its address. While it is set, suggested commands leave out `--host` for the default worker, so that it still applies. To change a saved address for good, use `runthere address` |
 | `RUNTHERE_HOME` | Where runthere keeps its files; default `~/.runthere` |
 
 Inside every job:
@@ -406,6 +416,7 @@ Without Docker, jobs also inherit a short list from the environment of `runthere
 |---|---|
 | `hosts.json` | Saved workers, their tokens and addresses, readable only by you |
 | `identity.json` | On the client, the secret that lets a worker know this computer again |
+| `jobs/` | On the client, for each job the saved worker and the project folder it came from, and for 30 days the hashes of the files it uploaded |
 | `server/` | The worker's certificate and key, token hashes, uploaded files, job files, workspaces and caches |
 | `server/events.log` | The worker's event log, shown by `runthere worker log`; readable only by you. At 1 MB it becomes `events.log.1`, replacing the last one |
 | `server/service.json` | What `service install` set up |

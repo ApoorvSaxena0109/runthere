@@ -127,7 +127,7 @@ class CliTests(unittest.TestCase):
         result = self.cli("run", "--max-wait", "0.5", "-o", "a.txt", "-o", "b c", "--", "sleep", "30")
         self.assertEqual(result.returncode, 75, result.stderr)
         job = re.search(r"job (\w{12}) is still running", result.stderr)[1]
-        self.assertIn(f"runthere wait {job} -o a.txt -o 'b c'\n", result.stderr)
+        self.assertIn(f"runthere wait {job} --max-wait 0.5 -o a.txt -o 'b c'\n", result.stderr)
         self.ok("cancel", job)
         self.assertEqual(self.cli("wait", job).returncode, 130)
         self.ok("rm", job)

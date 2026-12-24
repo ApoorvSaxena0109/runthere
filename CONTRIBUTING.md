@@ -197,6 +197,7 @@ For the website, set Settings > Pages > Source to "GitHub Actions".
    ```
 
 6. Check the release page, then install the new version somewhere clean and run `runthere --version`.
+7. Not for a release candidate or dev version: in `ApoorvSaxena0109/homebrew-tap`, set `url` and `sha256` in `Formula/runthere.rb` to those of the new sdist (the `.tar.gz`; its hash is in the release's `SHA256SUMS`), push, and check that "Test formula" passes.
 
 If only the PyPI job fails, fix the cause and re-run the failed jobs. A version uploaded to PyPI cannot be replaced, and if `PUBLISH_TO_PYPI` was not set when the tag was pushed, publish with the next version.
 

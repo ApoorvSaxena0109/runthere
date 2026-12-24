@@ -22,7 +22,7 @@ Two words are used throughout: the **worker** is the machine that does the work,
 - [Stay in charge of the worker](#stay-in-charge-of-the-worker)
 - [Take access back](#take-access-back)
 - [Uninstall](#uninstall)
-- [runthere or plain SSH](#runthere-or-plain-ssh)
+- [Why not just SSH?](#why-not-just-ssh)
 
 ## Before you start
 
@@ -67,7 +67,7 @@ pipx install https://github.com/ApoorvSaxena0109/runthere/archive/refs/heads/mai
 
 On Debian and Ubuntu, pipx comes from `sudo apt install pipx`; other systems are covered in [the pipx instructions](https://pipx.pypa.io/). uv has [its own installer](https://docs.astral.sh/uv/getting-started/installation/).
 
-The [releases page](https://github.com/ApoorvSaxena0109/runthere/releases) has the wheel of each version, which `uv tool install` and `pipx install` also accept, as a downloaded file or as its address.
+The [releases page](https://github.com/ApoorvSaxena0109/runthere/releases) has the wheel of each version, which `uv tool install` and `pipx install` also accept, as a downloaded file or as its address. The upgrade commands below do not move an install made from a wheel: move it to the latest release with `uv tool install --force runthere` or `pipx install --force runthere`.
 
 **Update** to the latest release, on both machines, with the tool you installed with:
 
@@ -84,6 +84,8 @@ brew upgrade runthere
 ```
 
 Restart `runthere serve` afterwards. Commands may still change between versions, so install the same code on both machines.
+
+A background service that runthere 0.1.0 set up from a Homebrew install points at a folder that `brew upgrade` removes. After upgrading, run `runthere service install` there again, with the same options.
 
 ## Windows
 
@@ -104,6 +106,23 @@ py -m pipx install runthere
 ```
 
 Open a new terminal afterwards so that the `runthere` command is found. Windows PowerShell has no `&&`, so type the commands of the quick start one at a time.
+
+The `echo` line in its third step does not make a usable script in Windows PowerShell 5.1 or Command Prompt. In PowerShell, type this for the third step:
+
+```powershell
+mkdir runthere-test
+cd runthere-test
+runthere run -- uname -n
+Set-Content -Encoding ascii job.py 'print("made on the worker", file=open("result.txt", "w"))'
+runthere run -o result.txt -- python3 job.py
+type result.txt
+```
+
+In Command Prompt, create `job.py` in an editor instead of the `Set-Content` line, save it as UTF-8 with this in it, and run the other lines as they are:
+
+```text
+print("made on the worker", file=open("result.txt", "w"))
+```
 
 Your command runs on the worker, so write it for Linux or macOS:
 
@@ -158,7 +177,7 @@ This suits a container, a CI-like set-up or an agent's environment. On the worke
 runthere new-token --name my-agent --token-days 7
 ```
 
-It prints an `rt_...` token once. On the client, either set it in the environment, which writes no file:
+It prints an `rt_...` token once. On the client, either set it in the environment, which does not save the token:
 
 ```bash
 export RUNTHERE_TOKEN="rt_..."
@@ -184,7 +203,7 @@ Never sent:
 - runthere's own `.runthere` folder and partial downloads
 - symbolic links and special files
 
-Add your own patterns, one per line, to a file called `.runthereignore`, for example `data/` or `*.mp4`. The built-in list is a safety net, not a secret scanner: a password in an ordinary source file is sent with it.
+Add your own patterns, one per line, to a file called `.runthereignore`, for example `data/` or `*.mp4`. A line that ends in `/` leaves out folders only. The built-in list is a safety net, not a secret scanner: a password in an ordinary source file is sent with it.
 
 The command runs in a new folder that holds exactly these files. It is run directly, not through a shell: for `&&`, pipes or variables, use `-- sh -c '...'`. Jobs get no keyboard input.
 
@@ -375,16 +394,15 @@ Revoking refuses new requests and cancels that token's jobs. `runthere revoke --
 3. Delete `~/.runthere` (or your `RUNTHERE_HOME` folder). It holds the keys, tokens, job files and caches.
 4. If you installed the agent skill, delete `~/.agents/skills/runthere` and `~/.claude/skills/runthere` (under `CLAUDE_CONFIG_DIR` if you set it), and the same two folders in any project where you used `--project`.
 
-## runthere or plain SSH
+## Why not just SSH?
 
-`ssh` and `rsync` can move a project, run it and copy results back. If that works well for you, keep using it: it is mature, probably installed already, and gives you an interactive shell.
-
-runthere is for when you want that as one command:
+A coding agent can use SSH too, once you have set up an SSH server and keys. It then has to work out what to copy, how long to wait and what to bring back. runthere does that in one command:
 
 - the worker needs no SSH server;
-- common secret files are left behind, and your local changes are not overwritten by results;
+- only changed files are sent, common secret files are left behind, and results do not overwrite what you edited meanwhile;
 - jobs queue, and keep running if the connection drops;
 - access is a token that expires and can be revoked, without editing `authorized_keys`;
-- exit codes and JSON output that a script or an agent can act on.
+- exit codes and JSON output that an agent can act on, and a return before the agent's own command timeout;
+- on the worker you can watch, pause and cancel what it runs.
 
-It adds no sandbox: without Docker, a token has the same power as an SSH login. It is not a cluster scheduler and does not split one computation across machines.
+SSH remains the tool for an interactive shell. runthere adds no sandbox: without Docker, a token has the same power as an SSH login. It is not a cluster scheduler and does not split one computation across machines.

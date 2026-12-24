@@ -238,7 +238,7 @@ def front_page_parts(root, problems):
     wanted = {
         "everyday": ("README.md", r"^everyday use"),
         "safety": ("README.md", r"^safety"),
-        "plain_ssh": ("docs/getting-started.md", r"plain ssh"),
+        "plain_ssh": ("docs/getting-started.md", r"why not just ssh"),
     }
     for name, (source, pattern) in wanted.items():
         path = root / source
@@ -585,7 +585,7 @@ def write_site(root, out, site_url, pages, parts, problems):
     for path in sorted((HERE / "demo").glob("*.txt")):
         home["demo-" + path.stem] = terminal(path)
 
-    page("index.html", "runthere: run heavy commands on another machine you own",
+    page("index.html", "runthere: give your coding agent a second computer",
          "Pair two machines once with an IP address and a one-time code, then run commands on the idle "
          "one from your terminal or an AI coding agent.",
          fill(templates["home"], home, "home.html"), "home")

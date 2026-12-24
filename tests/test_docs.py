@@ -99,6 +99,13 @@ class DocumentTests(unittest.TestCase):
                     if anchor:
                         self.assertIn(anchor, anchors(target))
 
+    def test_the_copy_for_skill_directories_is_the_skill(self):
+        skill = ROOT / "src" / "runthere" / "SKILL.md"
+        copy = ROOT / "skills" / "runthere" / "SKILL.md"
+        if not copy.is_file() or copy.read_bytes() != skill.read_bytes():
+            self.fail("skills/runthere/SKILL.md is missing or out of date: "
+                      "copy src/runthere/SKILL.md over it")
+
     def test_the_readme_has_a_table_of_contents(self):
         listed = {link[1:] for link in links(ROOT / "README.md") if link.startswith("#")}
         sections = {re.sub(r"[^\w\- ]", "", line[3:].lower()).replace(" ", "-")

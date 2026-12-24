@@ -93,7 +93,7 @@ jobs:
         run: |
           sdist=$(basename dist/*.tar.gz .tar.gz)
           tar -tzf "dist/$sdist.tar.gz" > "$RUNNER_TEMP/sdist.txt"
-          find tests -type f ! -path '*/__pycache__/*' |
+          find tests skills -type f ! -path '*/__pycache__/*' |
             while read -r file; do
               grep -qxF "$sdist/$file" "$RUNNER_TEMP/sdist.txt" || { echo "::error::$file is not in the sdist"; exit 1; }
             done

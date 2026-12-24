@@ -254,7 +254,8 @@ def cmd_reset(args) -> int:
     owner._say("Reset makes this computer forget everyone it was shared with:")
     owner._say(f"  revoke {_many(len(tokens), 'token')} and close any open pairing code")
     if unfinished and control.is_serving():
-        owner._say(f"  cancel {_many(len(unfinished), 'job')} that is running or queued")
+        owner._say(f"  cancel {_many(len(unfinished), 'job')} that "
+                   f"{'is' if len(unfinished) == 1 else 'are'} running or queued")
     if control.is_serving():
         owner._say("  stop the worker")
     owner._say("  replace the certificate: every computer has to pair again")

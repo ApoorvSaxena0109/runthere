@@ -5,7 +5,7 @@ description: Run heavy commands (builds, test suites, training, data processing,
 
 # Running work on another machine
 
-`runthere` sends the current project folder to another machine, runs a command there and brings results back. The user may own one or several other machines and has connected them. Pairing and tokens are theirs: never run `pair`, `login`, `token`, `new-token`, `code`, `revoke` or `forget`, and never `use`, which changes the default for every session.
+`runthere` sends the current project folder to another machine, runs a command there and brings results back. The user may have connected one or several other machines. Pairing and tokens are theirs: never run `pair`, `login`, `token`, `new-token`, `code`, `revoke` or `forget`, and never `use`, which changes the default for every session.
 
 ## 1. See what there is
 
@@ -14,9 +14,9 @@ runthere check --json
 ```
 
 - With one machine, `data.here` and `data.there` compare this machine with it (CPU, memory, disk, GPU, power, tool versions), `data.link` is the connection and `data.project.upload_bytes` what a run would send.
-- With several, `data.workers` lists them all. Pick one that is reachable, free and has what the task needs (GPU, cores, memory, a tool), and pass `--host NAME` to `run`, which otherwise uses the default even when it is busy or paused. `runthere check --host NAME --json` shows one in detail.
+- With several, `data.workers` lists them all, each with its cores, memory, GPUs and limits but not its tools. Pick one that is reachable, free and has what the task needs, and pass `--host NAME` to `run`, which otherwise uses the default even when it is busy or paused. `runthere check --host NAME --json` shows one in detail: if the task needs a tool, look for it there, in `data.there.tools`.
 
-Quick commands are faster here. If `runthere` is missing, or no machine is reachable or suitable, tell the user.
+Quick commands are faster here. If `runthere` is missing, or no machine is reachable or suitable, tell the user. When the command is missing, also tell them how to get it, but do not install or pair it yourself: `uv tool install runthere` or `pipx install runthere` on both machines (the one that does the work must be Linux or macOS), then `runthere serve` there and `runthere pair` on this one, as https://github.com/ApoorvSaxena0109/runthere explains.
 
 ## 2. Run, then follow `next`
 
@@ -28,7 +28,7 @@ runthere run --json --max-wait 90 -o dist -- make release
 
 Keep `--max-wait` below your own command timeout. Options go before `--`; for pipes or `&&` use `-- sh -c '...'`.
 
-The reply is one JSON object. **While `next` is not null, run it, as given.** Then read `state`, `job.exit_code`, `output_tail` and `error`. Exit code 75 means not finished, not failed: do not submit the command again.
+The reply is one JSON object. **While `next` is not null, run it, as given.** Then read `state`, `job.exit_code`, `output_tail` and `error`. Note `ok`, `error`, `conflicts` and `skipped` of each `run`, `wait` or `pull` reply before you run its `next`: a `jobs`, `logs` or `check` reply only adds detail and does not repeat them. Exit code 75 means not finished, not failed: do not submit the command again. Only with `state` `failed` is 75 the job's own exit code.
 
 `data.project` names the folder `run` sent. If the job misses a file, check that it is the right one (`--dir` sets it) and that the file is not one of those left out, below.
 
@@ -36,13 +36,13 @@ The reply is one JSON object. **While `next` is not null, run it, as given.** Th
 
 - `-o PATH` (repeatable) downloads a file or folder when the job ends. `--changed` downloads everything the job added or modified, if it succeeded. Otherwise files stay on that machine.
 - If `state` is `succeeded` but `exit_code` is 125, the job did its work and only the download is incomplete (`error` says why). Do not run it again: fetch what is missing with `runthere pull JOB_ID PATH --json`.
-- A job sent with `--detach` is picked up with `runthere wait JOB_ID --json`; give it the same `-o`.
+- Once `run --detach` has submitted the job (`job` is set), `next` is null. Pick the job up with `runthere wait JOB_ID --json --max-wait 90`, where `JOB_ID` is `job.id`; give it the same `-o`.
 - A local file that differs from what the job started with is not overwritten; `error.type` is `conflict`. To compare, fetch the job's version into a new folder: `runthere pull JOB_ID PATH --into DIR --json`.
 - `runthere jobs JOB_ID --json` lists what a job changed, `runthere logs JOB_ID --tail 200 --json` shows more of its output and `runthere cancel JOB_ID --json` stops it. `runthere jobs --json` lists the newest 20 jobs, the latest last.
 
 ## What the job sees
 
-- A copy of the project folder. `.git`, `node_modules`, virtual environments, tool caches, `.env` files and private keys are not uploaded; put large data in `.runthereignore` (`.gitignore` is not read).
+- A copy of the project folder. `.git`, `node_modules`, virtual environments, tool caches, `.ssh`, `.aws` and files named `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`, `.netrc`, `.npmrc` or `.pypirc` are not uploaded. Other secret or key files are uploaded unless listed in `.runthereignore`; list large data there too (`.gitignore` is not read).
 - Linux or macOS, even when this machine runs Windows. Write the command for that machine, with `/` in paths.
 - The software installed on that machine. If something is missing, choose another machine or tell the user.
 - `$RUNTHERE_CACHE`, a folder that stays between your jobs: keep datasets and environments there.
@@ -65,7 +65,9 @@ Windows PowerShell 5.1 (not PowerShell 7 or Git Bash) loses the double quotes in
 - If `check` or `run` warns that access to the worker is ending (in `--json` output: `token.warning`), tell the user, with the date. Only they can pair again: never pair yourself.
 - If a saved machine cannot be reached because its address changed, `runthere find NAME` looks for it by its certificate. It contacts every address of the local network, so ask the user before running it.
 - A job on a busy machine waits in line (`state` is `queued`): keep following `next`, or tell the user. `--no-queue` fails at once instead.
-- If the worker stops answering (`error.type` is `unreachable`), a job already sent may still be running there. Once it answers, run `runthere wait JOB_ID --json`; do not submit the command again.
+- If the worker stops answering (`error.type` is `unreachable`), a job already sent may still be running there. Once it answers, run `runthere wait JOB_ID --json --max-wait 90`; do not submit the command again.
+- If a `run` reply has `state` null and says the job may have been created, look with `runthere jobs --json` before submitting the command again.
+- State `lost` means `serve` stopped or the worker restarted before the job finished. Run it again only if that is safe.
 - If a job's output says its owner cancelled it or the worker was stopped, tell the user rather than sending it again.
 - The owner may limit jobs (time, memory, CPUs, output); `check` lists what applies. A job stopped by a limit says so in its output: do not retry it unchanged. If the worker is on battery, tell the user.
 - If it says its owner has paused it, tell the user and do not keep retrying. Pausing, resuming and stopping the worker (`runthere worker resume`) are for its owner: do not run them unless the user asks.

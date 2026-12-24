@@ -1,4 +1,4 @@
-<!-- i18n-source: README.md sha256:45605dfad5a3a493 -->
+<!-- i18n-source: README.md sha256:06c0423612b43d89 -->
 <!-- i18n-languages:start -->
 [English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-TW.md) · [简体中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-CN.md) · 日本語 · [Español](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.es.md)
 <!-- i18n-languages:end -->
@@ -17,7 +17,17 @@
 [![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://github.com/ApoorvSaxena0109/runthere/blob/main/pyproject.toml)
 [![対応環境: Linux、macOS、Windows クライアント](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows%20client-blue.svg)](https://github.com/ApoorvSaxena0109/runthere#readme)
 
-runthere は、自分が所有する別のマシンでコマンドを実行するためのコマンドラインツールです。プロジェクトのフォルダーをそのマシンに送り、コマンドを実行し、出力をストリーミングで表示して、結果を持ち帰ります。コマンドは自分で入力することも、AI コーディングエージェントに任せることもできます。2 台のマシンは TLS で直接通信し、アカウントもホスト型サービスも必要ありません。
+### コーディングエージェントに 2 台目のコンピューターを
+
+**エージェントのテストでノートパソコンが重くなるなら、もう 1 台のコンピューターで実行しましょう。**
+
+Claude Code は、動かしているマシンの上で作業します。runthere を使うと、あなたのもう 1 台のマシンも使えるようになります。GPU を積んだデスクトップ、空いている Linux マシン、Mac などです。一度ペアリングしたら、あとは頼むだけです。
+
+> これをデスクトップで学習させて、モデルを持ち帰って。
+
+エージェントは相手のマシンの構成を確認し、プロジェクトを送り、ジョブの終了を待って、結果を持ち帰ります。相手のマシンでは、いつでもジョブを確認したり、止めたり、アクセスを取り消したりできます。Docker を使わない場合、サンドボックスはありません。ジョブは、そのマシンであなたのユーザーができることをすべて実行できます。
+
+runthere はコマンドラインツールなので、コマンドを自分で入力することもできます。2 台のマシンは TLS で直接通信し、アカウントもホスト型サービスも必要ありません。
 
 ```bash
 runthere run -o model/ -- python3 train.py
@@ -115,7 +125,7 @@ runthere run -- uname -n
 表示される名前はワーカーのもので、手元のマシンのものではありません。次に、ファイルを送ってワーカーで実行し、書き出されたファイルを取得してみます。
 
 ```bash
-echo 'open("result.txt", "w").write("made on the worker\n")' > job.py
+echo 'print("made on the worker", file=open("result.txt", "w"))' > job.py
 runthere run -o result.txt -- python3 job.py
 cat result.txt
 ```
@@ -135,7 +145,7 @@ cat result.txt
 | このマシンとワーカーを比較する | `runthere check` |
 | 自分のジョブを一覧する | `runthere jobs` |
 
-- **送られるもの:** 現在のフォルダーです。2 回目以降は変更された分だけが送られます。`.git`、`node_modules`、仮想環境、キャッシュ、`.env` ファイル、秘密鍵は除外されます。除外パターンを追加するには `.runthereignore` ファイルに書きます。
+- **送られるもの:** 現在のフォルダーです。2 回目以降は変更された分だけが送られます。`.git`、`node_modules`、仮想環境、キャッシュ、`.ssh`、`.aws`、および `.env`、`.env.*`、`*.pem`、`*.key`、`id_rsa*`、`id_ed25519*`、`.netrc`、`.npmrc`、`.pypirc` という名前のファイルは除外されます。そのほかの秘密情報や鍵のファイルは、`.runthereignore` ファイルに書かない限りアップロードされます。
 - **戻ってくるもの:** 指定したものだけです。その間に自分で変更したファイルは上書きされません。
 - **ソフトウェア:** ジョブはワーカーにインストールされているものを使います。仮想環境は `runthere serve` の*前に*有効化してください。または [Docker を使う](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#run-jobs-in-docker)こともできます。
 - **Ctrl+C** はジョブをキャンセルします。ワーカーに接続できずキャンセルできない場合は、そのことを知らせます。接続が切れてもジョブはキャンセルされません。
@@ -150,6 +160,8 @@ cat result.txt
 runthere pair --ip 192.168.1.42 --name laptop
 runthere pair --ip 192.168.1.50 --name desktop
 ```
+
+ペアリングはコンピューターごとに保存されます。そのため、作業を送るコンピューター(エージェントが動くコンピューターなど)は、それぞれが個別に各ワーカーとペアリングし、`--name` で各ワーカーに名前を付けます。コードは 1 回しか使えません。ワーカーで `runthere code` を実行すると新しいコードが得られます。
 
 `runthere check` はマシンごとに 1 行ずつ表示するので、そこから選べます。(この例は 1 台のテスト用コンピューター上の 2 つのワーカーによるものなので、数値は同じです。)
 
@@ -167,17 +179,17 @@ runthere run --host desktop -- uname -n
 
 ## AI エージェントから使う
 
-1. 上の手順のとおり、2 台のマシンのペアリングは自分で行います。コードやトークンをエージェントに扱わせないでください。
-2. エージェントが動くマシンで、同梱の指示書(「スキル」)をインストールします。
+1. 上の手順のとおり、エージェントが動くすべてのコンピューターと各ワーカーのペアリングは自分で行います(`--name` で各ワーカーに名前を付けます)。コードやトークンをエージェントに扱わせないでください。
+2. エージェントが動く各コンピューターで、同梱の指示書(「スキル」)をインストールします。
 
 ```bash
 runthere agent install
 ```
 
-3. そのマシンで何かを実行するように依頼します。たとえば次の文を貼り付けます。
+3. ワーカー上で何かを実行するように依頼します。たとえば次の文を貼り付けます。
 
 ```text
-Run `runthere check`. Then run this project's tests on my other machine with runthere and tell me the result.
+Run `runthere check`. Then run this project's tests on another machine with runthere and tell me the result.
 If this computer is not paired yet, stop and tell me. I will pair it myself.
 ```
 
@@ -207,7 +219,7 @@ If this computer is not paired yet, stop and tell me. I will pair it myself.
 | [セキュリティモデル](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/security.md) | 保護の仕組み、限界、何がどこに保存されるか |
 | [サンプル](https://github.com/ApoorvSaxena0109/runthere/tree/main/examples) | 実行できるスクリプト: ノートパソコンからのテスト、長時間のジョブ、ネットワークのないコンテナでのエージェントのコード実行 |
 
-SSH と rsync で十分に間に合っているなら、そのまま使い続けてください。[どちらを使うべきか](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#runthere-or-plain-ssh)。
+SSH だけではだめなのか気になる方へ: [runthere が追加するもの](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#why-not-just-ssh)。
 
 ## コントリビューションとライセンス
 

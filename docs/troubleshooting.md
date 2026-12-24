@@ -54,8 +54,8 @@ Messages from runthere start with `runthere:`. Find yours below. `runthere check
 
 | Message | What to do |
 |---|---|
-| `the worker's certificate does not match the token` | Another worker now answers at that address, or someone is intercepting the connection. Nothing was sent. Find out which before you pair again. |
-| `token is invalid, expired or revoked` | A token from pairing ends after 30 days without use, and at the latest 180 days after pairing; one from `new-token` ends on its date. Pair again, or create a new token on the worker. |
+| `the worker's certificate does not match the token` | Another worker now answers at that address, its owner ran `runthere worker reset` (then pair again), or someone is intercepting the connection. Nothing was sent. Find out which before you pair again. |
+| `token is invalid, expired or revoked` | A token from pairing ends after 30 days without use, and at the latest 180 days after pairing; one from `new-token` ends on its date. Pair again, or create a new token on the worker. If the message says the token is from `RUNTHERE_TOKEN`, unset that variable to use a saved worker, or set a new token in it: `pair`, `login` and `setup` do not replace it. |
 | `access to this worker ends ...` | A warning, not an error. Download the results you need, then pair again: `runthere code` on the worker, `runthere pair` on the client. |
 | `the token is damaged` or `not a runthere token` | Copy the whole token, starting with `rt_`. |
 | `tunnel` ends at once with an error from ssh about forwarding | The port is taken on the other machine, perhaps by another tunnel. Use another port on both: `serve --bind 127.0.0.1 --port 7723` and `tunnel --port 7723`. |
@@ -66,6 +66,8 @@ Messages from runthere start with `runthere:`. Find yours below. `runthere check
 |---|---|
 | `'python' was not found on the worker (try python3)` | Write `python3`. |
 | `'...' was not found on the worker` | The program is not on the worker, or not on the `PATH` that `runthere serve` was started with. Install it there, or activate its environment and restart `serve` (for the background service, run `runthere service install` again from that shell). |
+| `'...' is there, but could not start` | The interpreter named in the file's first line, or the loader the program needs, is not on the worker. If the message names a Windows line ending, save the file with LF line endings. |
+| `'...' is there but is not executable` | Run `chmod +x` on the file where you keep it and run again, or start it with its interpreter, as in `sh script.sh`. |
 | A Python module is missing | Jobs use the worker's Python. Activate the environment before `runthere serve`. See [Dependencies](getting-started.md#dependencies-and-large-data). |
 | `python3 -m venv` fails about `ensurepip` | On Debian and Ubuntu, run `sudo apt install python3-venv` on the worker. |
 | Under `--docker`, your command is passed to another program | The image has an entrypoint, which applies as with `docker run`. Use another image. |
@@ -83,11 +85,11 @@ Messages from runthere start with `runthere:`. Find yours below. `runthere check
 | A path in your command turned into `C:/Program Files/Git/...` | Git Bash did that. Put `MSYS_NO_PATHCONV=1` in front of the command. |
 | A worker inside WSL2 stops answering once its windows are closed | WSL shuts down when no Windows program is using it, also with the background service. Keep a WSL window open. See [Windows](getting-started.md#windows). |
 | `has Windows line endings` | Save the script with LF line endings. See [Windows](getting-started.md#windows). |
-| A job shows `lost` | `serve` stopped or the worker restarted while the job ran. Run it again. |
+| A job shows `lost` | `serve` stopped or the worker restarted while the job was running or waiting; the job's output says whether it had started. Run it again if that is safe. |
 
 ## Getting results
 
-**`NOT written, what is here is different`.** The job changed a file that also differs here. Your file was kept. The line after the message is a command that fetches the job's version into another folder, so you can compare the two. See [the rules](reference.md#getting-results).
+**`NOT written:`** Each path is followed by why: usually the job changed a file that also differs here, and your file was kept; it can also be that something stopped the write (permissions, or a file where a folder should be). The line after the list is a command that fetches the job's version into another folder, so you can compare the two. See [the rules](reference.md#getting-results).
 
 | Problem | What to do |
 |---|---|
@@ -95,6 +97,7 @@ Messages from runthere start with `runthere:`. Find yours below. `runthere check
 | `not written:` names a dotfile or `CLAUDE.md` | These are written only when named: `runthere pull <job-id> PATH`. |
 | `--changed` downloads nothing and prints totals | The job changed more than 1000 files or 200 MB. Name what you need with `-o`. |
 | `not written, this computer cannot hold them` | On Windows, the job made names that Windows cannot hold, or two that differ only in capitals. Have the job write other names, or pack them into an archive and download that. |
+| `on this disk it is the same file as ...` | The job made two names that this disk keeps as one file, as a Mac's usually does with names that differ only in capitals. Have the job write names that differ in more than that, or pack them into an archive and download that. |
 | `--changed` wrote nothing after a failed job | It writes only when the job succeeds. Name the files you want with `pull`. |
 
 ## Exit codes
@@ -105,7 +108,7 @@ A job's own exit code is passed through. These come from runthere:
 |---|---|
 | `75` | `--max-wait` ran out; run `runthere wait <job-id>` to carry on |
 | `124` | The job hit its `--timeout` |
-| `125` | runthere failed (network, token, upload), or a download was incomplete |
+| `125` | runthere failed or refused the command (usage, network, token, upload), or a download was incomplete |
 | `127` | The command could not be started on the worker |
 | `130` | Cancelled or interrupted |
 

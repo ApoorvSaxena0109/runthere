@@ -2,6 +2,41 @@
 
 Notable changes to runthere are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). While the version starts with 0, commands and options may still change between minor versions.
 
+## [Unreleased]
+
+### Changed
+
+- When more than one worker is saved, the line that shows the job ID also names the worker.
+- The `--json` replies of `run` and `wait` name the worker in `job.worker`.
+- With several workers, `check --json` includes each worker's limits in `data.workers`.
+- The agent skill says how to get runthere where it is missing, and `skills/runthere/SKILL.md` is a copy of it for skill directories.
+- A `.runthereignore` line that ends in `/`, such as `data/`, now leaves out folders only. A file of that name, which was left out before, is now uploaded.
+- In a `run --workspace` folder, a file that a job made and that you have since only downloaded is no longer put back to your older copy when a later job changes it.
+- `setup` installs the latest release from PyPI on the other machine, not the newest code on GitHub.
+- Links and special files that a job makes are still not downloaded, but are now named after a download and by `jobs JOB_ID`.
+- The release notes install by name, from PyPI or Homebrew, and `install.sh` advises `pipx install runthere` where uv is missing.
+
+### Fixed
+
+- `pair`, `setup` and `login` with `--name` now say when the saved worker of that name had another certificate. If it was another machine, its token stays valid until it is revoked there.
+- When a saved worker cannot be reached at `RUNTHERE_ADDRESS`, or shows another certificate there, the error now mentions the variable.
+- `run --env NAME=VALUE` also notes that the value is visible to other users when it is a URL with a password, or the name has `PAT` as a word.
+- The reference and the agent skill say that `next` is null once `run --detach` has submitted the job, and the skill says where to look for a worker's tools.
+- `run --workspace` no longer reports an up-to-date build after an output that its job made was downloaded with `-o` and uploaded again. In a workspace kept by 0.1.0, delete downloaded outputs once after upgrading the worker.
+- A `.runthereignore` saved as UTF-16 is read, and it accepts a leading `./` and, on Windows, backslashes. On macOS the built-in secret names are left out in any capitals.
+- A refused `RUNTHERE_TOKEN` is named as the source, and `pair`, `login` and `setup` say that it still overrides saved workers.
+- Ctrl+C while the worker is taking a job now cancels it, or says that it may have been created. `--max-wait` running out at that moment no longer reports `not_submitted`.
+- Losing the worker while waiting says how to resume. Suggested commands keep `--max-wait`, and no longer add `--host` where that would turn `RUNTHERE_ADDRESS` off.
+- `--tail N` prints the last N lines even when they exceed 64 KB, reading back up to 4 MB, and with a large `--tail` the `output_tail` of `--json` no longer starts with half a line.
+- A script whose interpreter is missing, or whose first line ends in CR LF, is no longer reported as not found. A lost job says why, and a `run` that is streaming a running job's output when the worker stops is told that the job was cancelled.
+- Downloads: two names that are one file on this disk are reported as such, files not written are no longer all said to differ, and items the worker could not list are mentioned.
+- Clearer messages: the certificate error names `worker reset`, `code` says when `serve` is not running, the list of links not uploaded says how many more there are, the `worker reset` summary reads correctly, and the help of `pull --changed` says that the job must have succeeded.
+- A bad `RUNTHERE_ADDRESS` and `agent install --dir` on a file are usage errors, a closed stderr exits 141, `jobs` no longer fails on characters the terminal cannot encode, and `serve`, `pair`, `forget` and `setup` work for a user ID with no name.
+- A background service of a Homebrew install now keeps working after `brew upgrade`. For one that 0.1.0 set up, run `runthere service install` once more, with the same options.
+- The quick start's command that writes `job.py` works in zsh and sh as well as bash, and the getting started guide has a version for Windows.
+- The README and the agent skill name the secret files that are left out, instead of saying that all private keys are.
+- The agent skill and the documents keep `--max-wait` on `wait`, and say what to note before running `next`, that a job can itself exit 75 and which command lines exit 125.
+
 ## [0.1.0] - 2026-12-24
 
 First release.

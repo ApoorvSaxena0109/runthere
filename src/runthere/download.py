@@ -55,6 +55,7 @@ class Report:
     unmatched: list = field(default_factory=list)  # asked for, and not there
     too_large: str | None = None
     unreadable: list = field(default_factory=list)  # the worker may not read them
+    links: list = field(default_factory=list)  # links and special files, never downloaded
 
     @property
     def complete(self) -> bool:
@@ -154,8 +155,9 @@ def check_destination(destination: Path) -> None:
 
 # --- what the worker says --------------------------------------------------
 
-def _checked(reply, roots: list | None) -> tuple[list, list, list, list]:
-    """The files, deletions, unmatched and unreadable paths of a /files reply, or an error."""
+def _checked(reply, roots: list | None) -> tuple[list, list, list, list, list]:
+    """The files, deletions, unmatched and unreadable paths and the links of a /files
+    reply, or an error."""
     try:
         return _read_reply(reply, roots)
     except RunthereError as exc:  # whatever is wrong with it, the download failed
@@ -163,7 +165,7 @@ def _checked(reply, roots: list | None) -> tuple[list, list, list, list]:
         raise
 
 
-def _read_reply(reply, roots: list | None) -> tuple[list, list, list, list]:
+def _read_reply(reply, roots: list | None) -> tuple[list, list, list, list, list]:
     def inside(path: str) -> str:
         manifest.check_path(path)
         if roots is not None and not any(path == r or path.startswith(r + "/") for r in roots):
@@ -189,17 +191,21 @@ def _read_reply(reply, roots: list | None) -> tuple[list, list, list, list]:
         deleted = [inside(path) for path in reply["deleted"]]
         unmatched = [inside(path) for path in reply["unmatched"]]
         unreadable = [inside(path) for path in reply.get("unreadable", [])]
+        links = [inside(path) for path in reply.get("links", [])]  # none from 0.1.0
+        replaced = set(links)  # named as links, so not also as deleted
+        deleted = [path for path in deleted if path not in replaced]
     except (KeyError, TypeError, ValueError, AttributeError):
         raise RunthereError("the worker sent a list of files that makes no sense") from None
-    return files, deleted, unmatched, unreadable
+    return files, deleted, unmatched, unreadable, links
 
 
-def changes(worker, job_id: str) -> tuple[list, list]:
-    """The files a finished job added or modified, and the ones it deleted."""
+def changes(worker, job_id: str) -> tuple[list, list, list]:
+    """The files a finished job added or modified, the ones it deleted, and the
+    links and special files it left."""
     reply = upload._wait_turn(worker.files, check_job_id(job_id), {"changed": True})
-    files, deleted, _, _ = _checked(reply, None)
+    files, deleted, _, _, links = _checked(reply, None)
     keys = ("path", "size", "mode", "sha256", "status", "before")
-    return [dict(zip(keys, entry)) for entry in files], deleted
+    return [dict(zip(keys, entry)) for entry in files], deleted, links
 
 
 # --- deciding --------------------------------------------------------------
@@ -271,10 +277,12 @@ def _gather(worker, job_id: str, roots: list, changed: bool, succeeded: bool,
     wanted: dict[str, _Wanted] = {}
     deleted: set[str] = set()
     unreadable: set[str] = set()
+    links: set[str] = set()
     if roots:
         reply = upload._wait_turn(worker.files, job_id, {"paths": roots})
-        files, gone, unmatched, closed = _checked(reply, roots)
+        files, gone, unmatched, closed, linked = _checked(reply, roots)
         unreadable.update(closed)
+        links.update(linked)
         split = [(root, tuple(root.split("/"))) for root in roots]
         for path, *rest in files:
             covering = [parts for root, parts in split
@@ -283,9 +291,10 @@ def _gather(worker, job_id: str, roots: list, changed: bool, succeeded: bool,
         deleted.update(gone)
         report.unmatched += map(printable, unmatched)
     if changed:
-        files, gone, vanished, closed = _checked(
+        files, gone, vanished, closed, linked = _checked(
             upload._wait_turn(worker.files, job_id, {"changed": True}), None)
         unreadable.update(closed)
+        links.update(linked)
         for path, *rest in files:
             if path in wanted:
                 continue
@@ -297,7 +306,30 @@ def _gather(worker, job_id: str, roots: list, changed: bool, succeeded: bool,
         report.unmatched += map(printable, vanished)
     report.deleted = sorted(map(printable, deleted))
     report.unreadable = sorted(map(printable, unreadable))
+    report.links = sorted(map(printable, links))
     return [wanted[path] for path in sorted(wanted)]
+
+
+def _folded_path(path: str) -> str:
+    """A path as a disk that ignores case, and the form of an accent, reads it."""
+    return unicodedata.normalize("NFC", path).casefold()
+
+
+def _same_file(plan: _Wanted, plans: list, destination: Path | None = None) -> str | None:
+    """Another of the job's files that this disk keeps as the very same file, as a
+    Mac's usually does with two names that differ only in capitals."""
+    for other in plans:
+        if other is not plan and _folded_path(other.path) == _folded_path(plan.path):
+            try:
+                if os.path.samefile(other.target or destination / other.path, plan.target):
+                    return other.path
+            except OSError:
+                pass
+    return None
+
+
+def _shared(path: str) -> str:
+    return f"on this disk it is the same file as {printable(path)}"
 
 
 def _decide(plans: list, report: Report, submitted: float | None,
@@ -324,9 +356,7 @@ def _decide(plans: list, report: Report, submitted: float | None,
         if portable.WINDOWS:  # `Data.txt` was uploaded and `data.txt` is that same file
             return portable.name_key(there) not in map(portable.name_key, uploaded)
         if sys.platform == "darwin":  # nor are the two forms of an accent, on a Mac
-            def folded(path: str) -> str:
-                return unicodedata.normalize("NFC", path).casefold()
-            return folded(there) not in map(folded, uploaded)
+            return _folded_path(there) not in map(_folded_path, uploaded)
         return there not in uploaded
 
     fetch = []
@@ -349,7 +379,8 @@ def _decide(plans: list, report: Report, submitted: float | None,
               or old_result(plan, info)):
             fetch.append(plan)
         else:
-            report.conflicts.append((plan.path, "changed here too"))
+            other = _same_file(plan, plans, destination)
+            report.conflicts.append((plan.path, _shared(other) if other else "changed here too"))
     return fetch
 
 
@@ -451,7 +482,8 @@ def _new_mode(mode: int) -> int:
     return manifest.permissions(mode) & ~mask | 0o600
 
 
-def _receive(response, plan: _Wanted, offset: int, deadline: float | None) -> bool:
+def _receive(response, plan: _Wanted, offset: int, deadline: float | None,
+             plans: list) -> bool:
     """Take one file from the stream and put it in place; False if it did not verify."""
     left = _header(response, plan, offset)
     partial = _partial(plan)
@@ -497,7 +529,9 @@ def _receive(response, plan: _Wanted, offset: int, deadline: float | None) -> bo
         try:
             current, info = _local(plan.target)  # once more, just before replacing it
             if current != plan.local:
-                raise _Conflict("changed here while it was being fetched")
+                other = _same_file(plan, plans)
+                raise _Conflict(_shared(other) if other
+                                else "changed here while it was being fetched")
             # Never set-id: the content is the worker's.
             mode = info.st_mode & 0o777 if info else _new_mode(plan.mode)
             if os.name != "nt":  # there chmod only sets read-only, which blocks the rename
@@ -537,7 +571,7 @@ def _fetch(worker, job_id: str, plans: list, report: Report, cache: manifest.Sta
             try:
                 for plan, offset in zip(batch, offsets):
                     try:
-                        if _receive(response, plan, offset, deadline):
+                        if _receive(response, plan, offset, deadline, plans):
                             report.written.append(plan.path)
                             cache.record_download(plan.path, plan.sha256)
                         elif plan.path in restarted:

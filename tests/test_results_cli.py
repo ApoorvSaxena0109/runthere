@@ -225,7 +225,7 @@ class SeveralWorkerTests(ResultCommandCase):
     def test_a_job_id_finds_its_worker(self):
         result = self.cli("run", "--host", "gpu", "--max-wait", "0.5", "--", "sleep", "30")
         job = re.search(r"job (\w{12}) is still running", result.stderr)[1]
-        self.assertIn(f"runthere wait {job} --host gpu\n", result.stderr)
+        self.assertIn(f"runthere wait {job} --host gpu --max-wait 0.5\n", result.stderr)
         # No --host: the record says which machine, though "box" is the default.
         self.assertIn(job, self.ok("jobs", job))
         self.ok("logs", job)

@@ -475,6 +475,20 @@ def _check_text(value: str, what: str) -> str:
     return value
 
 
+def _linked_python(path: str) -> str:
+    """The same Python through Homebrew's `opt` link, when `path` is in its Cellar.
+
+    A folder in the Cellar is named after a version, and `brew upgrade` deletes it.
+    """
+    match = re.fullmatch(r"(.*)/Cellar/([^/]+)/[^/]+/(.+)", path)
+    if match:
+        prefix, formula, rest = match.groups()
+        linked = f"{prefix}/opt/{formula}/{rest}"
+        if os.path.exists(linked):
+            return linked
+    return path
+
+
 def _load(path: Path) -> dict:
     """A JSON object from disk, or an empty one."""
     try:
@@ -651,7 +665,7 @@ def make_plan(host: Host, options: Options) -> Plan:
         if not shutil.which("docker", path=env.get("PATH", os.defpath)):
             raise RunthereError("--docker was given but the docker command is not installed")
 
-    python = _check_text(host.executable or "", "the path of Python")
+    python = _linked_python(_check_text(host.executable or "", "the path of Python"))
     if not os.path.isabs(python):
         raise RunthereError("cannot tell where this Python is, so a service could not start it")
     if host.platform.startswith("linux") and any(ch in python for ch in "\"'\\$"):
