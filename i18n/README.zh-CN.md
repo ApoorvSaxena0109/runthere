@@ -1,4 +1,4 @@
-<!-- i18n-source: README.md sha256:9f0e24e205b57713 -->
+<!-- i18n-source: README.md sha256:0fb451fc98fc851f -->
 <!-- i18n-languages:start -->
 [English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-TW.md) · 简体中文 · [日本語](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ja.md) · [Español](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.es.md)
 <!-- i18n-languages:end -->
@@ -42,19 +42,25 @@ runthere run -o model/ -- python3 train.py
 
 ## 安装
 
-**两台**机器上都要安装。需要 Python 3.9 或更新版本以及 git。工作机（worker）需要 Linux 或 macOS；客户端（client）还可以是 [Windows](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#windows)。可以用 [uv](https://docs.astral.sh/uv/) 安装：
+**两台**机器上都要安装。需要 Python 3.9 或更新版本。工作机（worker）需要 Linux 或 macOS；客户端（client）还可以是 [Windows](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#windows)。可以用 [uv](https://docs.astral.sh/uv/) 安装：
 
 ```bash
-uv tool install git+https://github.com/ApoorvSaxena0109/runthere
+uv tool install runthere
 ```
 
 也可以用 [pipx](https://pipx.pypa.io/)：
 
 ```bash
-pipx install git+https://github.com/ApoorvSaxena0109/runthere
+pipx install runthere
 ```
 
-用 `runthere --version` 检查是否安装成功。如果提示找不到命令，运行 `uv tool update-shell` 或 `pipx ensurepath`，然后打开一个新终端。以上命令安装的是 GitHub 上的最新代码。每个版本在[发布页面](https://github.com/ApoorvSaxena0109/runthere/releases)上还提供 wheel 包及其校验和。[其他安装方式](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#install)。
+或者用 [Homebrew](https://brew.sh/)：
+
+```bash
+brew install ApoorvSaxena0109/tap/runthere
+```
+
+用 `runthere --version` 检查是否安装成功。如果提示找不到命令，运行 `uv tool update-shell` 或 `pipx ensurepath`，然后打开一个新终端。以上命令安装的是最新发布版本，来自 [PyPI](https://pypi.org/project/runthere/) 或 Homebrew tap。每个版本在[发布页面](https://github.com/ApoorvSaxena0109/runthere/releases)上还提供 wheel 包及其校验和。[其他安装方式](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#install)。
 
 ## 快速开始
 
