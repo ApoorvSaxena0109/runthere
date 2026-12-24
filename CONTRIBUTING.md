@@ -11,6 +11,7 @@ Do not report security problems in an issue or a pull request. See [Reporting se
 - [Try it on one computer](#try-it-on-one-computer)
 - [Where things are](#where-things-are)
 - [The website](#the-website)
+- [Translations](#translations)
 - [What makes a good change](#what-makes-a-good-change)
 - [Pull requests](#pull-requests)
 - [Releases](#releases)
@@ -109,7 +110,7 @@ When you are done, press Ctrl+C in the first terminal, close both, and remove th
 | `store.py` | Files under `RUNTHERE_HOME` |
 | `portable.py` | What differs between Windows and the other systems |
 
-Tests are in `tests/`. User documentation is in `README.md` and `docs/`.
+Tests are in `tests/`. User documentation is in `README.md` and `docs/`; translations of `README.md` are in `i18n/`.
 
 ## The website
 
@@ -123,6 +124,25 @@ python -m http.server --directory _site
 ```
 
 The terminal examples on the front page are recorded from the program itself, with invented host names. After a change to what runthere prints, record them again on Linux with `python3 website/demo/capture.py`.
+
+## Translations
+
+`README.md` is translated into the files in `i18n/`. The English text is authoritative: where a translation says something else, the translation is wrong. You do not have to translate your change to the README.
+
+```bash
+python i18n/check_translations.py
+```
+
+This lists the translations made from an older English text, which is a warning and does not fail CI. It fails when a translation shows a command, code block or link that the English does not have. So if you change or remove one of those in `README.md`, copy the change into each file in `i18n/` and leave its first line as it is.
+
+To write or update a translation:
+
+1. Translate the whole of the current `README.md` into `i18n/README.<language>.md`: the text and the headings, with the same number and levels of headings in the same order.
+2. Copy code blocks and text in backticks exactly, comments and example output included. Keep every link target; only links to a heading of the same page (`#...`) change, to the anchor of the translated heading.
+3. Make the first line the output of `python i18n/check_translations.py --header`, and run `python i18n/check_translations.py --fix-bars`, which writes the language bar under it.
+4. Run `python i18n/check_translations.py --strict`. It must report nothing about your language.
+
+A new language is one more entry in `LANGUAGES` in `i18n/check_translations.py`, one more file, and `--fix-bars`.
 
 ## What makes a good change
 

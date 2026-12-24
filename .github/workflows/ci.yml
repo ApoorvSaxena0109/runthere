@@ -84,6 +84,9 @@ jobs:
           python -m build
       - name: Check their metadata
         run: python -m twine check --strict dist/*
+      # Fails only on a broken translation; one that is behind the English shows as a warning.
+      - name: Report the state of the translations
+        run: python i18n/check_translations.py
       # People who repackage a release run the tests from the sdist, so it needs
       # all of them, helper modules included (see MANIFEST.in).
       - name: Check that the sdist carries the tests
