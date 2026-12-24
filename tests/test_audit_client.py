@@ -60,6 +60,13 @@ class LeftOutTests(JsonCase):
         self.assertIn("not uploaded (links or special files): l1, l2, l3, l4, l5, and 4 more",
                       result.stderr)
 
+    def test_a_bad_address_in_the_environment_is_a_usage_error(self):
+        for address in ("nonsense", "host:abc", "127.0.0.1:", "127.0.0.1:0", "127.0.0.1:99999",
+                        "127.0.0.1:" + "9" * 5000):
+            reply = self.json("jobs", "--json", env={"RUNTHERE_ADDRESS": address})
+            self.assertEqual(reply["error"]["type"], "usage", address[:30])
+            self.assertIn("host:port", reply["error"]["message"], address[:30])
+
 
 if __name__ == "__main__":
     unittest.main()

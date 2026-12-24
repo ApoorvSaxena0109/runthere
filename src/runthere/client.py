@@ -244,9 +244,10 @@ class Worker:
         self.addresses = list(addresses or [(details["host"], details["port"])])
         if address:
             host, separator, port = address.rpartition(":")
-            if not separator or not port.isdigit():
+            if not (separator and port.isascii() and port.isdigit() and len(port) <= 5
+                    and 0 < int(port) < 65536):
                 raise RunthereError("RUNTHERE_ADDRESS must look like host:port, such as "
-                                    "192.168.1.42:7722")
+                                    "192.168.1.42:7722", "usage")
             self.addresses = [(host, int(port))]
         self.host, self.port = self.addresses[0]
         self.on_move, self.hint = on_move, "" if address else hint
