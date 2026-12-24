@@ -95,6 +95,11 @@ class WorkspaceTests(Case):
             self.recased(["Utils/Deep/__pycache__/a.pyc"], {"utils/deep/mod.py"}),
             ["utils/deep/__pycache__/a.pyc"])
 
+    def test_a_file_that_a_job_renamed_in_capitals_takes_the_projects_again(self):
+        self.assertEqual(self.recased(["NOTES.TXT", "Src/Main.PY", "kept"],
+                                      {"Notes.txt", "src/main.py", "kept", "new"}),
+                         ["Notes.txt", "kept", "src/main.py"])
+
     def test_only_changed_files_look_new(self):
         self.put("same", "s")
         self.put("edited", "e")

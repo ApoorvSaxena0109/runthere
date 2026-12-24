@@ -110,14 +110,15 @@ def _remove_old(root: int, path: str) -> None:
 
 
 def _recase(root: int, current: set) -> None:
-    """A folder that the project now spells with other capitals, on a disk that takes both
-    for one name, keeps its old ones if something that a job made kept it there, such as
-    `__pycache__`. Give it the project's. The disk is asked, not the last upload: the
-    folder may not have been part of that one."""
+    """On a disk that takes names differing in capitals for one, a folder that the project
+    now spells otherwise keeps its old capitals if something that a job made kept it there,
+    such as `__pycache__`, and a file that a job renamed that way keeps the job's. Give
+    both the project's. The disk is asked, not the last upload: a name may not have been
+    part of that one."""
     folders = {"/".join(parts[:end]) for parts in (path.split("/") for path in current)
                for end in range(1, len(parts))}
     listed: dict[str, set] = {}
-    for path in sorted(folders, key=lambda path: path.count("/")):  # outer first
+    for path in sorted(folders | current, key=lambda path: path.count("/")):  # outer first
         above, _, name = path.rpartition("/")
         with _parent(root, path, create=False) as folder:
             if folder is None:
@@ -125,7 +126,8 @@ def _recase(root: int, current: set) -> None:
             if above not in listed:
                 listed[above] = set(os.listdir(folder))
             found = None if name in listed[above] else _status(name, folder)
-            if not (found and stat.S_ISDIR(found.st_mode)):
+            kind = stat.S_ISDIR if path in folders else stat.S_ISREG
+            if not (found and kind(found.st_mode)):
                 continue  # spelled alike, or not there
             for old_name in listed[above]:
                 if old_name.casefold() != name.casefold():
