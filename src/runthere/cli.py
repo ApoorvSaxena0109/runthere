@@ -46,7 +46,8 @@ START_HERE = """Start here:
   runthere serve                  on the machine that will do the work
   runthere pair --ip <address>    on the machine you work on, with what serve prints
   runthere run -- <command>       then, from a project folder
-Without a pairing code: `runthere new-token` there, `runthere login` here."""
+Without a pairing code: `runthere new-token` there, `runthere login` here.
+With an SSH login to the worker: `runthere setup user@host` here (experimental)."""
 
 
 def first_job() -> str:
@@ -478,6 +479,18 @@ def split_address(text: str, port: int) -> tuple[str, int]:
     return found[1], int(found[2])
 
 
+def pair_and_save(ip: str, port: int, code: str, label: str, secret: str,
+                  wanted: str | None) -> tuple[str, str, dict]:
+    """Trade a code for a token and save it: (saved name, token, the worker's answer)."""
+    token, result = pair(ip, port, code, label, secret)
+    try:
+        hostname = Worker(token).status().get("hostname")
+    except RunthereError:  # the code is used up: the token must not be lost
+        hostname = None
+    name = save_host(wanted or hostname or ip, token, replace=bool(wanted), hostname=hostname)
+    return name, token, result
+
+
 def cmd_pair(args) -> int:
     load_hosts()  # a damaged file must be reported before the code is used up
     secret = client_secret()
@@ -489,14 +502,7 @@ def cmd_pair(args) -> int:
         raise RunthereError("both the IP address and the code are needed")
     ip, port = split_address(ip, args.port)
     label = f"{getpass.getuser()}@{socket.gethostname()}"
-    token, result = pair(ip, port, code, label, secret)
-
-    try:
-        hostname = Worker(token).status().get("hostname")
-    except RunthereError:  # the code is used up: the token must not be lost
-        hostname = None
-    name = save_host(args.name or hostname or ip, token, replace=bool(args.name),
-                     hostname=hostname)
+    name, token, result = pair_and_save(ip, port, code, label, secret, args.name)
     terms = access.terms(result.get("expires"), result.get("hard_expires"), result.get("window"))
     say(f"\nPaired. Token {result['token_id']}: access {terms}.")
     if result.get("resumed") is True:
@@ -509,6 +515,12 @@ def cmd_pair(args) -> int:
     say("Compare the two machines:  runthere check")
     say("So that coding agents here know about it:  runthere agent install")
     return 0
+
+
+def cmd_setup(args) -> int:
+    from . import remote  # which imports this module
+
+    return remote.setup(args)
 
 
 def cmd_login(args) -> int:
@@ -1419,6 +1431,20 @@ def build_parser() -> Parser:
     sub.add_argument("--code", help="pairing code; visible to other users of this machine, "
                                     "so leave it out to be asked")
     sub.add_argument("--name", help="what to call this worker (default: its hostname)")
+    sub = command("setup", cmd_setup, "(experimental) set up a worker over your SSH login, "
+                                      "and pair with it; asks first")
+    sub.add_argument("target", help="user@host, as you would give it to ssh")
+    sub.add_argument("--name", help="what to call this worker (default: its hostname)")
+    sub.add_argument("--ip", help="address to reach the worker at (default: the one ssh uses)")
+    sub.add_argument("--port", type=port_number, help="port for a new background service")
+    sub.add_argument("--boot", action="store_true",
+                     help="Linux: the service also runs from boot and after logout")
+    sub.add_argument("--docker", metavar="IMAGE", help="the service runs every job in this image")
+    sub.add_argument("--no-service", action="store_true",
+                     help="do not install a background service there")
+    sub.add_argument("--source", metavar="SPEC",
+                     help="what uv or pipx installs there if runthere is missing "
+                          "(default: its repository on GitHub)")
     sub = command("login", cmd_login, "save a token obtained elsewhere")
     sub.add_argument("token", nargs="?", help="visible to other users of this machine as an "
                                              "argument, so leave it out to be asked")

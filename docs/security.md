@@ -37,6 +37,8 @@ runthere exists to run commands sent from another machine. **Treat a token like 
 | Work you did not expect | `runthere worker status` shows tokens and running jobs, `pause`, `cancel` and `stop` act on them, and `runthere worker log` records pairings and jobs. Text from clients is stripped of terminal control sequences before these show it. |
 | Secrets passed with `--env` | They are kept in memory, not in the job record. With `--docker` they reach the container through a file only you can read, deleted when the job ends, not through the command line. |
 
+`runthere setup user@host` changes another machine only through your own SSH login, which can already do more than runthere can. It shows what it will do and needs a typed `yes`, the background service asks again, and the pairing code it opens lasts two minutes and is used at once, without being shown.
+
 ## What is not protected
 
 - **Without `--docker`, there is no sandbox.** A job can read, change and delete anything your user can, including runthere's own files, and it can create new tokens. Only give tokens to yourself or people you would let log in as you.

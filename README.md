@@ -82,6 +82,8 @@ runthere pair --ip 192.168.1.42
 
 It answers `Paired.`, says until when the access lasts and prints a token. The token is saved for you; treat it like a password.
 
+If you already have SSH access to the worker, `runthere setup user@host` on the client does steps 1 and 2 after showing what it will do and asking. It is [experimental](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#both-ends-at-once-over-ssh-experimental).
+
 ### 3. On the client: run your first job
 
 ```bash

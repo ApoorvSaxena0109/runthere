@@ -156,6 +156,22 @@ A job stopped or refused by a limit says so in its output. Each limit counts per
 
 Commands that talk to a worker accept `--host NAME` to choose a saved worker.
 
+### `runthere setup user@host`
+
+Experimental. Sets up a worker from the client, over your own SSH login, and pairs with it. It needs a terminal and a typed `yes`, and refuses to run inside a runthere job; there is no `--yes`.
+
+In order: it reads what is on the other machine; shows what it will do; installs runthere there with `uv tool install` or `pipx install` if it is not found (it installs neither of those two); runs `runthere service install` there, in a terminal, if no worker is serving, so that the service's own summary and question apply; opens a pairing code there for two minutes; and pairs with it. A runthere already installed there is left as it is, and both versions are shown.
+
+| Option | Meaning |
+|---|---|
+| `--name NAME` | What to call the saved worker (default: its hostname) |
+| `--ip ADDRESS` | Address to reach the worker at. By default the host name `ssh -G` gives for the target, then the address the SSH connection arrived at |
+| `--port`, `--boot`, `--docker IMAGE` | Passed to `service install`, when a service is installed |
+| `--no-service` | Install no background service |
+| `--source SPEC` | What `uv` or `pipx` installs there. Default: this repository on GitHub, its newest code |
+
+The port must be reachable from the client: SSH getting through does not mean that it is. On Windows the connection is not shared, so ssh may ask for a password several times.
+
 ### `runthere pair`
 
 | Option | Meaning |

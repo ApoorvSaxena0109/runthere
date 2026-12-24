@@ -115,6 +115,20 @@ Type the pairing code when asked. Capital letters and the dash do not matter.
 - The worker is saved under its hostname. Choose a name with `--name`.
 - `runthere pair` without `--ip` asks for the address too. If the worker listens on another port, add `--port`.
 
+### Both ends at once, over SSH (experimental)
+
+If you already log in to the worker with SSH, one command on the client does the steps above:
+
+```bash
+runthere setup user@192.168.1.42
+```
+
+It looks at the other machine, lists what it is going to do and waits for you to type `yes`. Then it installs runthere there if it is missing (that machine needs uv or pipx), offers the [background service](#keep-the-worker-running), which lists what it writes and asks you again, opens a pairing code over SSH and pairs with it. No code or token is shown.
+
+On Linux, add `--boot` if the worker must keep running after you have logged out of it. With `--no-service` nothing is installed to run in the background: if `serve` is not already running there, start it yourself and pair as above.
+
+This is new. It has been tried against an SSH server on the same computer with the service step replaced, and not yet between two machines or with a macOS worker.
+
 ## Connect with a token instead of a code
 
 This suits a container, a CI-like set-up or an agent's environment. On the worker, while `runthere serve` runs:
