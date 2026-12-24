@@ -84,6 +84,33 @@ def _delete(path: Path) -> bool:
     return not os.path.lexists(path)
 
 
+def _not_started(work: Path, program: str) -> str | None:
+    """Why a program that is there did not start, or None if it is not there. The
+    system says "not found" also when it is the interpreter that is missing."""
+    if "/" not in program:
+        return None  # looked up in PATH
+    path = work / program  # an absolute one stays as it is
+    try:
+        if not path.is_file():
+            return None
+        if not os.access(path, os.X_OK):
+            return f"'{program}' is there but is not executable (try: chmod +x)"
+        with open(path, "rb") as handle:
+            line = handle.readline(256)
+    except OSError:
+        return None
+    reason = f"'{program}' is there, but could not start"
+    words = line[2:].split()
+    if not (line.startswith(b"#!") and words):
+        return f"{reason}: the loader or interpreter it needs is not on the worker"
+    interpreter = words[0].decode("utf-8", "replace")
+    reason += f": its first line names the interpreter '{interpreter}'"
+    if line.rstrip(b"\n").endswith(b"\r"):
+        return (f"{reason}, and ends with a Windows line ending (CR LF), which is read as "
+                "part of the line; save the file with LF line endings")
+    return f"{reason}, which is not on the worker"
+
+
 def _readable(job, job_id: str) -> bool:
     """Whether a job record read from disk is one we can work with."""
     keys = ("id", "token_id", "command", "state", "created", "started", "finished",
@@ -146,6 +173,9 @@ class JobManager:
                 self._stop_leftovers(job_id, job)
                 with contextlib.suppress(OSError):
                     self._park(job)
+                began = "it never started" if job["started"] is None else "it had started"
+                self._note(job, "the worker stopped or restarted before this job finished; "
+                                + began)
                 job.update(state="lost", finished=time.time())
                 owner.note_job_state(self.control, job, {"state": "lost"})
                 with contextlib.suppress(OSError):
@@ -440,8 +470,12 @@ class JobManager:
         try:
             reason = str(exc)
             if isinstance(exc, FileNotFoundError) and exc.filename == job["command"][0]:
-                reason = f"'{exc.filename}' was not found on the worker"
-                if exc.filename == "python":
+                there = None if self.docker_image else _not_started(
+                    self.directory(job_id) / "work", exc.filename)
+                reason = there or f"'{exc.filename}' was not found on the worker"
+                if there:
+                    pass
+                elif exc.filename == "python":
                     reason += " (try python3)"
                 elif len(job["command"]) == 1 and any(c in exc.filename for c in " |&;<>"):
                     reason += " (for a shell line, use: -- sh -c '...')"
