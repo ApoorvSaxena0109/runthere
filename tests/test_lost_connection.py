@@ -2,6 +2,7 @@
 
 import contextlib
 import io
+import json
 import socket
 import time
 import unittest
@@ -9,7 +10,7 @@ from unittest import mock
 
 from workercase import WorkerCase
 
-from runthere import cli, client, download
+from runthere import OutOfTime, cli, client, download
 
 
 class KeepAliveTests(WorkerCase):
@@ -114,6 +115,53 @@ class InterruptTests(WorkerCase):
                 self.assertRegex(said, r"job [0-9a-f]{12} was NOT cancelled and may still be "
                                        r"running\. When connected, run: runthere cancel [0-9a-f]{12}")
                 self.assertNotIn("runthere: cancelled job", said)
+
+
+class SilentWorkerReplyTests(WorkerCase):
+    """What `--json` says of a job once its worker has stopped answering."""
+
+    server_options = {"slots": 4}  # the jobs of the earlier cases still run
+
+    def reply(self, *options: str, failure=client.Unreachable) -> tuple:
+        """`run` of a job whose worker goes silent after it has said `running` once."""
+        code = self.server.auth.create_code()
+        token, _ = client.pair("127.0.0.1", self.server.server_address[1], code, "test")
+        real, heard, rest = client.Worker.job, [], time.sleep
+
+        def job(worker, job_id):
+            if heard:
+                raise failure("cannot reach it")
+            found = real(worker, job_id)
+            if found["state"] == "running":
+                heard.append(found)
+            return found
+
+        out = io.StringIO()
+        with mock.patch.dict("os.environ", {"RUNTHERE_TOKEN": token}), \
+                mock.patch.object(client.Worker, "job", job), \
+                mock.patch.object(cli.time, "sleep", lambda seconds: rest(min(seconds, 0.5))), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            status = cli.main(["run", "--json", "--dir", str(self.project), *options,
+                               "--", "sleep", "30"])
+        # the worker in this process writes its own events there too
+        return status, json.loads(out.getvalue().strip().splitlines()[-1])
+
+    def test_it_keeps_the_last_state_the_worker_gave(self):
+        status, reply = self.reply()
+        self.assertEqual(status, 125)
+        self.assertEqual((reply["state"], reply["job"]["state"]), ("running", "running"))
+        self.assertIsNotNone(reply["job"]["started"])
+        self.assertEqual(reply["error"]["type"], "unreachable")
+
+    def test_running_out_of_time_while_it_is_silent_says_so(self):
+        for failure in (client.Unreachable, lambda text: OutOfTime()):
+            with self.subTest(failure=failure):
+                status, reply = self.reply("--max-wait", "2", "--new", failure=failure)
+                self.assertEqual(status, 75, reply)
+                self.assertIsNotNone(reply["error"], reply)
+                self.assertEqual(reply["error"]["type"], "unreachable")
+                self.assertIn("runthere wait", reply["error"]["message"])
+                self.assertIn(" wait ", reply["next"])  # not `check`, which loses the job
 
 
 if __name__ == "__main__":

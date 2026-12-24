@@ -179,7 +179,8 @@ def next_command(args, out: Outcome, exit_code: int) -> str | None:
     def simple(*words: str, tail: tuple = ()) -> str:
         return portable.join_command(["runthere", *words, *_common(args, host), *tail])
 
-    if kind in ("unreachable", "auth", "certificate"):
+    unfinished = exit_code == 75 and out.unfinished  # then `wait` is what gets further
+    if kind in ("unreachable", "auth", "certificate") and not unfinished:
         if name == "run" and not out.job and not args.host:
             # Nothing was sent to the default worker: `check` for all shows the others.
             host = None
@@ -188,7 +189,7 @@ def next_command(args, out: Outcome, exit_code: int) -> str | None:
     if not (isinstance(job_id, str) and JOB_ID.fullmatch(job_id)):
         job_id = None
     waiting = name in ("run", "wait")
-    if waiting and ((exit_code == 75 and out.unfinished) or (kind == "transfer" and out.progress)):
+    if waiting and (unfinished or (kind == "transfer" and out.progress)):
         if not job_id:
             return _run_command(args, host) if name == "run" else None
         wait = MAX_WAIT if args.max_wait is None else args.max_wait

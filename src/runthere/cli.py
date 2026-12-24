@@ -833,6 +833,13 @@ def resume_command(args, job_id: str, host: str | None, outputs: list, into: str
                                max_wait=max_wait)
 
 
+def say_not_answering(out, again: str) -> None:
+    """The time ran out while the worker was not answering: what is reported about the
+    job is old, and must not pass for news."""
+    out.fail("unreachable", "the worker is not answering; `state` is the last it reported "
+                            f"and the job may still be running. Resume with: {again}")
+
+
 def follow(worker: Worker, job_id: str, again: str,
            start: int = 0) -> tuple[str | None, int | None]:
     """Stream a job's output. Returns its state and exit status; the status is None
@@ -849,6 +856,7 @@ def follow(worker: Worker, job_id: str, again: str,
             data, offset, state, code = worker.read_log(job_id, offset, pause)
             failures = 0
         except OutOfTime:
+            worker.dropped = True  # it did not answer in the time there was
             return state, None
         except Unreachable as exc:
             failures += 1
@@ -872,8 +880,9 @@ def follow(worker: Worker, job_id: str, again: str,
 
 
 def await_job(worker: Worker, job_id: str, job: dict | None = None) -> dict:
-    """The job once it has ended, or as it was when the time ran out. `job` is
-    what is known of it already."""
+    """The job once it has ended, or as it was when the time ran out; `worker.dropped`
+    then says whether that is old news. `job` is what is known of it already, and an
+    Unreachable raised here carries, as `job`, what was known last."""
     failures, pause, said = 0, 0.05, False
     shown = time.monotonic() + QUEUED_AFTER
     while True:
@@ -882,13 +891,16 @@ def await_job(worker: Worker, job_id: str, job: dict | None = None) -> dict:
             failures = 0
         except OutOfTime:
             if job:
+                worker.dropped = True  # it did not answer in the time there was
                 return job
             raise
-        except Unreachable:
+        except Unreachable as exc:
             failures += 1
             if worker.out_of_time() and worker.contacted and job:
+                worker.dropped = True
                 return job
             if failures > 10 or worker.out_of_time():
+                exc.job = job
                 raise
             worker.retrying()
             time.sleep(min(3, worker.patience(3, 0)))
@@ -935,14 +947,16 @@ def outcome(state: str, code: int | None) -> str:
     return f"{state} (exit {code})" if state == "failed" and type(code) is int else state
 
 
-def still_running(out, job_id: str, state: str | None, again: str) -> int:
+def still_running(out, job_id: str, state: str | None, again: str,
+                  silent: bool = False) -> int:
     out.unfinished = True
     if state in FINISHED:
         say(f"runthere: job {job_id} {state}, but the time ran out before all of its output "
             f"was read. See it with: {again}")
     else:
         word = "queued" if state == "queued" else "running"
-        say(f"runthere: job {job_id} is still {word}. Check again with: {again}")
+        now = f"was {word} when the worker last answered" if silent else f"is still {word}"
+        say(f"runthere: job {job_id} {now}. Check again with: {again}")
     return EXIT_STILL_RUNNING
 
 
@@ -1280,6 +1294,7 @@ def cmd_run(args) -> int:
             try:
                 job = await_job(worker, job_id, job)
             except Unreachable as exc:
+                set_job(args, getattr(exc, "job", None) or job, worker=known)
                 raise may_still_run(
                     exc, resume_command(args, job_id, out.host, outputs, into)) from exc
             state = job["state"]
@@ -1297,13 +1312,15 @@ def cmd_run(args) -> int:
 
     if args.json:
         set_job(args, job, worker=known)
+        if exit_code is None and worker.dropped:
+            say_not_answering(args.out, resume_command(args, job_id, out.host, outputs, into))
         with contextlib.suppress(RunthereError):  # the job's outcome matters more
             add_tail(args, worker, job_id, state, args.tail)
     elif args.tail is not None:
         with contextlib.suppress(RunthereError):
             print_tail(worker, job_id, args.tail)
     if exit_code is None:
-        return still_running(out, job_id, state, again)
+        return still_running(out, job_id, state, again, worker.dropped)
     if outputs or args.changed:
         submitted = record["submitted"] if record["root"] == str(directory) else None
         return fetch_results(args, worker, job_id, directory, outputs, exit_code,
@@ -1355,10 +1372,15 @@ def cmd_wait(args) -> int:
         try:
             job = await_job(worker, args.job_id)
         except Unreachable as exc:
+            if getattr(exc, "job", None):
+                set_job(args, exc.job, worker=known)
             raise may_still_run(
                 exc, resume_command(args, args.job_id, out.host, outputs, where)) from exc
     set_job(args, job, worker=known)
     state = job["state"]
+    silent = state not in FINISHED and worker.dropped
+    if silent and args.json:
+        say_not_answering(out, resume_command(args, args.job_id, out.host, outputs, where))
     with contextlib.suppress(RunthereError):
         if args.json:
             add_tail(args, worker, args.job_id, state, args.tail)
@@ -1366,7 +1388,7 @@ def cmd_wait(args) -> int:
             print_tail(worker, args.job_id, TAIL if args.tail is None else args.tail)
     if state not in FINISHED:
         return still_running(out, args.job_id, state, report.wait_command(
-            args.job_id, out.host, outputs, where, args.changed, max_wait=args.max_wait))
+            args.job_id, out.host, outputs, where, args.changed, max_wait=args.max_wait), silent)
     say(f"runthere: job {args.job_id} {outcome(state, job['exit_code'])}")
     code = exit_status(state, job["exit_code"])
     if not wanted:
