@@ -154,7 +154,7 @@ class DownloadTests(unittest.TestCase):
         self.assertEqual(self.written(), {"r/good": b"x"})
         self.assertEqual([p.name for p in self.root.iterdir() if p.name != "home"], ["out"])
         outcome = report_module.Outcome("pull")  # what `--json` says about it
-        cli.note_problems(outcome, report)
+        cli.note_problems(outcome, report, succeeded=True)
         self.assertEqual(sorted(entry["path"] for entry in outcome.skipped), sorted(unsafe))
         self.assertEqual(outcome.error["type"], "conflict")
 
