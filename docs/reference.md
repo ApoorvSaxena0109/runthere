@@ -144,8 +144,8 @@ A job stopped or refused by a limit says so in its output. Each limit counts per
 
 - **Disk** limits are checked every few seconds (less often for very large folders), so a fast writer can overshoot before it is stopped. `--max-job-disk-mb` does not count `$RUNTHERE_CACHE`, stored uploads or anything written elsewhere. The free-space watch acts whatever filled the disk.
 - **Priority** is niceness, and on Linux the niceness of the job's scheduler autogroup too. How much it helps depends on the system's scheduler. A container does not inherit it: with `--docker`, containers get a smaller CPU share (`--cpu-shares`) instead.
-- **Memory and CPUs with `--docker`** are passed to Docker as `--memory` and `--cpus`. runthere does not check that your Docker can apply them; a rootless Docker may ignore them.
-- **Memory and CPUs without Docker** need Linux with systemd and cgroup v2: each job starts in a `systemd-run --user --scope`. `serve` tries it at startup, reads back what was set and **refuses to start** if the limit would not apply. Many distributions do not hand the `cpu` controller to users, so `--max-cpus` is refused there until an administrator adds `Delegate=cpu cpuset memory pids` to `user@.service`. macOS has no way to do this: use `--docker`, or leave the limit out.
+- **Memory and CPUs with `--docker`** are passed to Docker as `--memory` and `--cpus`. runthere does not check that your Docker can apply them.
+- **Memory and CPUs without Docker** need Linux with systemd and cgroup v2: each job starts in a `systemd-run --user --scope`. `serve` tries it at startup, reads back what was set and **refuses to start** if the limit would not apply. Some systems (Ubuntu 22.04 with systemd 249, for one) do not hand the `cpu` controller to users, so `--max-cpus` is refused there until an administrator delegates it (`Delegate=` for `user@.service`). macOS has no way to do this: use `--docker`, or leave the limit out.
 - **Without `--docker` none of this is a barrier** against a hostile job. It runs as you, and can leave its scope, write elsewhere or restart the worker without limits.
 
 ## Client commands

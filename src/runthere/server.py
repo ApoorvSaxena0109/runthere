@@ -560,10 +560,10 @@ class Handler(BaseHTTPRequestHandler):
         for path, _ in entries:
             manifest.check_path(path)
         directory = self.server.jobs.directory(job["id"])
-        store = self.server.blobs
+        store, key = self.server.blobs, self.server.auth.store_of(token_id)
 
         def copy_of(digest: str, size: int) -> blobs.Copy:
-            return store.copy_of(self.server.auth.store_of(token_id), digest, size)
+            return store.copy_of(key, digest, size)
 
         # No length is given: the frames say how much comes, and a file that is gone or
         # has changed ends the connection early.

@@ -131,6 +131,7 @@ def _plain_job(job):
 class Worker:
     deadline: float | None = None  # when the caller stops waiting (monotonic)
     contacted = False  # whether it has answered at all
+    hint = ""  # what to add when none of its addresses answers
 
     def __init__(self, token: str, address: str | None = None, addresses: list | None = None,
                  on_move=None, hint: str = ""):

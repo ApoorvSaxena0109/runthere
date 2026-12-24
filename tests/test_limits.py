@@ -104,7 +104,7 @@ class TimeTests(JobCase):
         for timeout in (None, 600):
             job, log = self.run_job(["sleep", str(30 + bool(timeout))], timeout=timeout)
             self.assertEqual(job["state"], "timeout")
-            self.assertIn(b"allows a job 1 seconds", log)
+            self.assertIn(b"allows a job at most 1 s", log)
 
 
 class ShortTimeoutTests(JobCase):

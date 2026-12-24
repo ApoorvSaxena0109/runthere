@@ -511,7 +511,7 @@ class JobManager:
             elif deadline and time.monotonic() > deadline:
                 outcome = "timeout"
                 if capped:
-                    stopped.append(f"stopped: the worker's owner allows a job {most} seconds")
+                    stopped.append(f"stopped: the worker's owner allows a job at most {most} s")
             if not outcome and time.monotonic() > check_free:
                 check_free = time.monotonic() + FREE_SECONDS
                 if self.disk_low():
