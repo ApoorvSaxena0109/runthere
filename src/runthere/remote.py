@@ -267,11 +267,12 @@ def setup(args) -> int:
                 _later(args)
                 return 125
             program = shlex.quote(there["runthere"])
+            # `serving` is true a moment before the port is recorded: wait for both.
             there.update(_fields(ssh.script(_PATH + f"""
 i=0
 while :; do
   s=$({program} worker status --json 2>/dev/null | tr -d '\\n')
-  case $s in *'"serving": true'*) break;; esac
+  case $s in *'"serving": true'*'"port": '*) break;; esac
   [ $i -ge 30 ] && break
   sleep 0.5; i=$((i+1))
 done

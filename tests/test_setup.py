@@ -48,12 +48,27 @@ if [ "$1 $2" = "service install" ]; then
   [ -f "$HOME/refuse" ] && exit 125
   shift 2
   trap '' HUP  # or the terminal that ssh -t made can close before nohup has acted
-  nohup %(python)s -m runthere serve --no-code --no-keep-awake --bind 127.0.0.1 "$@" \\
+  run="-m runthere"
+  [ -f "$HOME/slow" ] && run=%(slow)s
+  nohup %(python)s $run serve --no-code --no-keep-awake --bind 127.0.0.1 "$@" \\
     > "$HOME/serve.out" 2>&1 &
   echo $! > "$HOME/serve.pid"
   exit 0
 fi
 exec %(python)s -m runthere "$@"
+"""
+
+# A `serve` that takes a while to record its port, as a busy machine does.
+SLOW_SERVE = """import sys, time
+from runthere import cli, owner
+mark = owner.Control.mark_running
+
+def late(*args):
+    time.sleep(3)
+    mark(*args)
+
+owner.Control.mark_running = late
+sys.exit(cli.main(sys.argv[1:]))
 """
 
 
@@ -81,7 +96,8 @@ class SetupTests(unittest.TestCase):
         self.log = root / "ssh.log"
         words = {"python": sys.executable, "log": str(self.log), "there": str(self.there),
                  "bin": str(root / "remotebin"), "sources": shlex.quote(str(SOURCES)),
-                 "shim": shlex.quote(str(root / "shim"))}
+                 "shim": shlex.quote(str(root / "shim")),
+                 "slow": shlex.quote(str(program(root / "slow.py", SLOW_SERVE)))}
         program(root / "shim", SHIM % words)
         program(root / "bin" / "ssh", FAKE_SSH % words)
         program(root / "remotebin" / "uv", FAKE_UV % words)
@@ -116,6 +132,11 @@ class SetupTests(unittest.TestCase):
     def read(self, name):
         path = self.there / name
         return path.read_text() if path.exists() else ""
+
+    def test_waits_until_the_new_worker_has_recorded_its_port(self):
+        (self.there / "slow").touch()
+        code, _, err = self.setup_()
+        self.assertEqual(code, 0, err + self.read("serve.out"))
 
     def test_installs_starts_and_pairs_after_a_yes(self):
         code, out, err = self.setup_()
