@@ -1045,7 +1045,7 @@ def say_links(paths: list) -> None:
 
 
 def tell(report_: download.Report, job_id: str, host: str | None, outputs: list[str],
-         changed: bool) -> None:
+         changed: bool, job: dict) -> None:
     """What was downloaded, and what was not and why."""
     if report_.written:
         say(f"runthere: downloaded {len(report_.written)} file(s) into {report_.into}")
@@ -1088,7 +1088,7 @@ def tell(report_: download.Report, job_id: str, host: str | None, outputs: list[
         say_list("could not download, these are or lie behind links or special files:", linked)
     if missing:
         say_list("could not download, nothing in the job matches:", missing)
-    if report_.unmatched:
+    if report_.unmatched and not report.nothing_to_list(job.get("state"), job, report_.links):
         jobs = ["runthere", "jobs", job_id, *(["--host", host] if host else [])]
         say(f"  See what the job changed: {portable.join_command(jobs)}")
 
@@ -1124,9 +1124,11 @@ def fetch_results(args, worker: Worker, job_id: str, into: Path, outputs: list[s
         out.progress = bool(out.downloaded)
         out.fail(getattr(exc, "kind", "transfer"), str(exc))
         return exit_code or EXIT_RUNTHERE_ERROR
-    tell(found, job_id, out.host, outputs, args.changed)
+    job = {}
     with contextlib.suppress(RunthereError):
-        say_unlisted(worker.job(job_id))  # `run` has only the job as it was submitted
+        job = worker.job(job_id)  # `run` has only the job as it was submitted
+    tell(found, job_id, out.host, outputs, args.changed, job)
+    say_unlisted(job)
     note_problems(out, found, exit_code == 0)
     # A job that failed keeps its own exit code.
     return exit_code if found.complete else exit_code or EXIT_RUNTHERE_ERROR
@@ -1622,7 +1624,7 @@ def cmd_pull(args) -> int:
                               succeeded=job["state"] == "succeeded",
                               submitted=submitted_to(into, record),
                               uploaded=records.uploaded(args.job_id), lost=job["state"] == "lost")
-    tell(found, args.job_id, out.host, outputs, args.changed)
+    tell(found, args.job_id, out.host, outputs, args.changed, job)
     say_unlisted(job)
     note_problems(out, found, job["state"] == "succeeded")
     if found.listed:
