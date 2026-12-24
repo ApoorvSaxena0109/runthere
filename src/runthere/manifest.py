@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import codecs
 import fnmatch
 import functools
 import hashlib
@@ -45,7 +46,11 @@ def load_ignores(root: Path) -> list[str]:
     ignore_file = root / IGNORE_FILE
     if ignore_file.is_file():
         # Whatever its bytes are, read it; an editor's byte order mark is not part of a pattern.
-        text = ignore_file.read_text(encoding="utf-8-sig", errors="surrogateescape")
+        data = ignore_file.read_bytes()
+        if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):  # PowerShell's `>`
+            text = data.decode("utf-16", errors="replace")
+        else:
+            text = data.decode("utf-8-sig", errors="surrogateescape")
         for line in text.splitlines():
             line = line.strip()
             if line and not line.startswith("#"):
