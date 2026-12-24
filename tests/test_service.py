@@ -227,6 +227,20 @@ class ServiceCase(unittest.TestCase):
         self.asked.append(prompt)
         return self.answer
 
+    def homebrew(self, version: str = "0.1.0") -> Path:
+        """Run from a keg in a fake Homebrew Cellar. Returns the path through `opt`."""
+        brew = self.root / "brew"
+        keg = brew / "Cellar" / "runthere" / version / "libexec" / "bin"
+        keg.mkdir(parents=True)
+        (keg / "python3").symlink_to(self.bin / "python3")
+        linked = brew / "opt" / "runthere"
+        linked.parent.mkdir(exist_ok=True)
+        if linked.is_symlink():
+            linked.unlink()
+        linked.symlink_to(Path("..", "Cellar", "runthere", version))
+        self.host.executable = str(keg / "python3")
+        return linked / "libexec" / "bin" / "python3"
+
     def state(self, **changes) -> dict:
         path = self.root / "state.json"
         state = json.loads(path.read_text()) if path.exists() else {}
@@ -326,6 +340,24 @@ class LinuxTests(ServiceCase):
                      "closing the lid", "systemctl --user stop runthere.service",
                      "runthere code", f"runthere pair --ip 192.0.2.5 --port {self.port}"):
             self.assertIn(part, text)
+
+    def test_a_homebrew_python_is_recorded_through_opt_and_survives_an_upgrade(self):
+        python = self.homebrew("0.1.0")
+        self.assertEqual(self.install(), 0, self.text())
+        self.assertIn(f'ExecStart="{python}" "-m" "runthere"', self.unit().read_text())
+        record = json.loads((self.server / "service.json").read_text())
+        self.assertEqual(record["python"], str(python))
+
+        shutil.rmtree(self.root / "brew" / "Cellar" / "runthere" / "0.1.0")
+        self.homebrew("0.2.0")  # what `brew upgrade` leaves behind
+        self.assertTrue(python.exists())
+        self.assertEqual(service.gather_status(self.host)["problems"], [])
+
+    def test_a_cellar_python_without_an_opt_link_is_recorded_as_it_is(self):
+        self.homebrew()
+        (self.root / "brew" / "opt" / "runthere").unlink()
+        self.assertEqual(self.install(), 0, self.text())
+        self.assertIn(f'ExecStart="{self.host.executable}" ', self.unit().read_text())
 
     def test_the_unit_goes_where_the_manager_looks(self):
         # A shell can export XDG_CONFIG_HOME (or sshd can, from /etc/environment) while
@@ -757,6 +789,12 @@ class MacTests(ServiceCase):
 
     def plist(self, label="runthere.worker") -> Path:
         return self.home / "Library" / "LaunchAgents" / f"{label}.plist"
+
+    def test_a_homebrew_python_is_recorded_through_opt(self):
+        python = self.homebrew()
+        self.assertEqual(self.install(), 0, self.text())
+        data = plistlib.loads(self.plist().read_bytes())
+        self.assertEqual(data["ProgramArguments"][0], str(python))
 
     def test_install(self):
         self.environ["PATH"] = f'{self.bin}{os.pathsep}/a b/<&>"%$'
