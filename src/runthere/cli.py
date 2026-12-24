@@ -1932,4 +1932,8 @@ def main(argv: list[str] | None = None) -> int:
             raise
         # For example `runthere logs ID | head`.
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        try:  # what it still holds would fail at exit, and make that 120
+            sys.stderr.flush()
+        except OSError:
+            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stderr.fileno())
         return EXIT_PIPE_CLOSED

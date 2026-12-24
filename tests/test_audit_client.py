@@ -2,8 +2,11 @@
 
 import json
 import os
+import subprocess
+import sys
 import unittest
 
+from test_cli import environment
 from test_next import JsonCase
 from test_results_cli import ResultCommandCase
 from workercase import WorkerCase
@@ -75,6 +78,27 @@ class LeftOutTests(JsonCase):
             reply = self.json("agent", "install", "--json", "--dir", folder)
             self.assertEqual(reply["error"]["type"], "usage", reply)
             self.assertIn("is not a folder", reply["error"]["message"])
+
+
+@unittest.skipIf(os.name == "nt", "a closed pipe is reported differently there")
+class ClosedStderrTests(JsonCase):
+    def closed_stderr(self, *args) -> int:
+        """The exit code with nobody reading stderr."""
+        read, write = os.pipe()
+        os.close(read)
+        try:
+            return subprocess.run(
+                [sys.executable, "-m", "runthere", *args], cwd=self.project,
+                env=environment(self.root / "home", HOME=str(self.user_home)),
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=write, timeout=60,
+            ).returncode
+        finally:
+            os.close(write)
+
+    def test_a_closed_stderr_exits_as_a_closed_stdout_does(self):
+        for command in (("run", "--", "true"), ("run", "--json", "--", "true"),
+                        ("jobs", "000000000000")):
+            self.assertEqual(self.closed_stderr(*command), 141, command)
 
 
 if __name__ == "__main__":
