@@ -69,6 +69,32 @@ class WorkspaceTests(Case):
         self.assertIn("deep", lines)
         self.assertEqual("Utils" in lines, not same_name, said)
 
+    def recased(self, there: list, uploaded: set) -> list:
+        """The files of a folder once `_recase` has seen `uploaded`, on a stand-in for a
+        disk that ignores capitals: a name is found however it is spelled."""
+        top = self.root / "recase"
+        for path in there:
+            (top / path).parent.mkdir(parents=True, exist_ok=True)
+            (top / path).write_text("x")
+        real = workspace._status
+
+        def folding(name, folder):
+            spelled = [other for other in os.listdir(folder) if other.casefold() == name.casefold()]
+            return real(spelled[0] if spelled else name, folder)
+
+        opened = os.open(top, os.O_RDONLY)
+        try:
+            with mock.patch.object(workspace, "_status", folding):
+                workspace._recase(opened, uploaded)
+        finally:
+            os.close(opened)
+        return sorted(path.relative_to(top).as_posix() for path in top.rglob("*") if path.is_file())
+
+    def test_a_folder_that_the_last_upload_did_not_have_takes_the_new_capitals(self):
+        self.assertEqual(
+            self.recased(["Utils/Deep/__pycache__/a.pyc"], {"utils/deep/mod.py"}),
+            ["utils/deep/__pycache__/a.pyc"])
+
     def test_only_changed_files_look_new(self):
         self.put("same", "s")
         self.put("edited", "e")

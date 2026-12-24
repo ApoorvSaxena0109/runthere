@@ -109,33 +109,33 @@ def _remove_old(root: int, path: str) -> None:
         parts.pop()
 
 
-def _recase(root: int, before: set, current: set) -> None:
-    """A folder that now has other capitals, on a disk that takes both for one name, keeps
-    its old ones if something that a job made kept it there, such as `__pycache__`. Give it
-    the new ones."""
-    def folders(paths: set) -> set:
-        return {"/".join(parts[:end]) for parts in (path.split("/") for path in paths)
-                for end in range(1, len(parts))}
-
-    now = folders(current)
-    wanted = {path.casefold(): path for path in now}
-    for path in sorted(folders(before) - now, key=lambda path: path.count("/")):  # outer first
-        new = wanted.get(path.casefold())
-        if not new:
-            continue
-        old_name, name = path.rsplit("/", 1)[-1], new.rsplit("/", 1)[-1]
-        if old_name == name:  # only a folder above it changed
-            continue
-        with _parent(root, new, create=False) as folder:
+def _recase(root: int, current: set) -> None:
+    """A folder that the project now spells with other capitals, on a disk that takes both
+    for one name, keeps its old ones if something that a job made kept it there, such as
+    `__pycache__`. Give it the project's. The disk is asked, not the last upload: the
+    folder may not have been part of that one."""
+    folders = {"/".join(parts[:end]) for parts in (path.split("/") for path in current)
+               for end in range(1, len(parts))}
+    listed: dict[str, set] = {}
+    for path in sorted(folders, key=lambda path: path.count("/")):  # outer first
+        above, _, name = path.rpartition("/")
+        with _parent(root, path, create=False) as folder:
             if folder is None:
                 continue
-            old, found = _status(old_name, folder), _status(name, folder)
-            if not (old and found and stat.S_ISDIR(old.st_mode)
-                    and (old.st_dev, old.st_ino) == (found.st_dev, found.st_ino)):
-                continue  # a disk that keeps the two apart
-            aside = f".runthere-recase-{secrets.token_hex(8)}"  # one step may change nothing
-            os.rename(old_name, aside, src_dir_fd=folder, dst_dir_fd=folder)
-            os.rename(aside, name, src_dir_fd=folder, dst_dir_fd=folder)
+            if above not in listed:
+                listed[above] = set(os.listdir(folder))
+            found = None if name in listed[above] else _status(name, folder)
+            if not (found and stat.S_ISDIR(found.st_mode)):
+                continue  # spelled alike, or not there
+            for old_name in listed[above]:
+                if old_name.casefold() != name.casefold():
+                    continue
+                old = _status(old_name, folder)
+                if old and (old.st_dev, old.st_ino) == (found.st_dev, found.st_ino):
+                    aside = f".runthere-recase-{secrets.token_hex(8)}"  # one step may not do
+                    os.rename(old_name, aside, src_dir_fd=folder, dst_dir_fd=folder)
+                    os.rename(aside, name, src_dir_fd=folder, dst_dir_fd=folder)
+                    break
 
 
 def _holds(name: str, folder: int, info, size: int, digest: str) -> bool:
@@ -185,7 +185,7 @@ def _merge(fresh: Path, target: Path, record: list, before: list, delete, made: 
         current = {entry[0] for entry in record}
         for path in previous.keys() - current:  # first: a new name may differ in case only
             _remove_old(root, path)
-        _recase(root, set(previous), current)
+        _recase(root, current)
         for path, size, digest, mtime_ns in record:
             name = path.rsplit("/", 1)[-1]
             with _parent(root, path) as folder:
