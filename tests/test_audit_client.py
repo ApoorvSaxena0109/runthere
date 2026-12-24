@@ -67,6 +67,15 @@ class LeftOutTests(JsonCase):
             self.assertEqual(reply["error"]["type"], "usage", address[:30])
             self.assertIn("host:port", reply["error"]["message"], address[:30])
 
+    def test_a_skills_folder_that_is_a_file_is_a_usage_error(self):
+        (self.project / "plain").write_text("")
+        (self.project / "skills").mkdir()
+        (self.project / "skills" / "runthere").write_text("")
+        for folder in ("plain", "skills"):
+            reply = self.json("agent", "install", "--json", "--dir", folder)
+            self.assertEqual(reply["error"]["type"], "usage", reply)
+            self.assertIn("is not a folder", reply["error"]["message"])
+
 
 if __name__ == "__main__":
     unittest.main()
