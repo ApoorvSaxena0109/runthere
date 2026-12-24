@@ -63,7 +63,9 @@ class PinnedConnection(http.client.HTTPSConnection):
             self.close()
             raise RunthereError(
                 "the worker's certificate does not match the token. Either this is a "
-                "different machine or someone is intercepting the connection. Nothing was sent.",
+                "different machine, its owner ran `runthere worker reset` (then pair again), or "
+                "someone is intercepting the connection. Nothing was sent. Find out which before "
+                "pairing again.",
                 "certificate",
             )
 

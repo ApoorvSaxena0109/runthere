@@ -5,6 +5,9 @@ import os
 import unittest
 
 from test_results_cli import ResultCommandCase
+from workercase import WorkerCase
+
+from runthere import RunthereError
 
 
 @unittest.skipIf(os.name == "nt", "the worker needs Linux or macOS")
@@ -34,6 +37,16 @@ class TailTests(ResultCommandCase):
         _, job = self.run_job("awk 'BEGIN { for (i = 1; i <= 7000; i++) printf \"0123456789\" }'")
         reply = json.loads(self.ok("logs", job, "--json", "--tail", "900"))
         self.assertGreater(len(reply["output_tail"]), 60_000)
+
+@unittest.skipIf(os.name == "nt", "the worker needs Linux or macOS")
+class CertificateTests(WorkerCase):
+    def test_a_reset_is_named_as_a_cause(self):
+        worker = self.worker()
+        worker.fingerprint = "0" * 64
+        with self.assertRaisesRegex(RunthereError, "certificate does not match") as caught:
+            worker.status()
+        self.assertIn("`runthere worker reset` (then pair again)", str(caught.exception))
+        self.assertIn("Find out which before pairing again", str(caught.exception))
 
 
 if __name__ == "__main__":
