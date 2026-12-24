@@ -61,6 +61,13 @@ class JsonCase(ResultCommandCase):
 
 
 class NextTests(JsonCase):
+    def test_a_failed_job_that_wrote_nothing_is_not_sent_to_an_empty_list(self):
+        reply = self.json("run", "--json", "-o", "report.txt", "--", "sh", "-c",
+                          "echo no such module; exit 1")
+        self.assertEqual((reply["state"], reply["exit_code"], reply["next"]), ("failed", 1, None))
+        self.assertIn("did not succeed", reply["error"]["message"])
+        self.assertIn("no such module", reply["output_tail"])
+
     def test_a_slow_job(self):
         first = self.json("run", "--json", "--max-wait", "2", "-o", "out", "--",
                           "sh", "-c", "echo started; sleep 5; echo done > out")

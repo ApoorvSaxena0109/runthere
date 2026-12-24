@@ -983,7 +983,7 @@ def note(out: report.Outcome, found: download.Report | None) -> None:
             out.data[key] = getattr(found, key)
 
 
-def note_problems(out: report.Outcome, found: download.Report) -> None:
+def note_problems(out: report.Outcome, found: download.Report, succeeded: bool) -> None:
     """Why a download is not complete, as the error of --json."""
     note(out, found)
     if found.conflicts:
@@ -993,7 +993,8 @@ def note_problems(out: report.Outcome, found: download.Report) -> None:
                              "and were not written")
     linked, missing = asked_links(found)
     if missing:
-        out.fail("not_found", f"nothing in the job matches {', '.join(missing[:5])}")
+        why = "" if succeeded else " (the job did not succeed: its output says why)"
+        out.fail("not_found", f"nothing in the job matches {', '.join(missing[:5])}{why}")
     if linked:
         out.fail("not_found", "not downloaded, being or lying behind links or special files: "
                               + ", ".join(linked[:5]))
@@ -1095,7 +1096,7 @@ def fetch_results(args, worker: Worker, job_id: str, into: Path, outputs: list[s
     tell(found, job_id, out.host, outputs, args.changed)
     with contextlib.suppress(RunthereError):
         say_unlisted(worker.job(job_id))  # `run` has only the job as it was submitted
-    note_problems(out, found)
+    note_problems(out, found, exit_code == 0)
     # A job that failed keeps its own exit code.
     return exit_code if found.complete else exit_code or EXIT_RUNTHERE_ERROR
 
@@ -1589,7 +1590,7 @@ def cmd_pull(args) -> int:
                               uploaded=records.uploaded(args.job_id))
     tell(found, args.job_id, out.host, outputs, args.changed)
     say_unlisted(job)
-    note_problems(out, found)
+    note_problems(out, found, job["state"] == "succeeded")
     if found.listed:
         out.fail("conflict", "the job did not succeed, so --changed wrote nothing")
     return 0 if found.complete and not found.listed else EXIT_RUNTHERE_ERROR

@@ -166,6 +166,14 @@ def _run_command(args, host: str | None) -> str:
     return portable.join_command(words + ["--", *command])
 
 
+def _nothing_to_list(out: Outcome) -> bool:
+    """A job that did not succeed and changed no file, so that a path it was asked for
+    is not there: `jobs JOB_ID` would show an empty list and lead away from why."""
+    changes = (out.job or {}).get("changes")
+    return out.state != "succeeded" and not out.data.get("links") and bool(changes) \
+        and not any(changes.get(key) for key in ("added", "modified", "unlisted"))
+
+
 def next_command(args, out: Outcome, exit_code: int) -> str | None:
     """One command that gets further than this one did, or None. Running it, and
     then whatever it suggests, always comes to an end. It never holds --follow,
@@ -203,7 +211,8 @@ def next_command(args, out: Outcome, exit_code: int) -> str | None:
                                 ("--json",) if args.json else ())
         return simple("check")
     if job_id and (waiting or name == "pull"):
-        if kind in ("conflict", "too_large", "not_found") or out.skipped:
+        missing = kind == "not_found" and not _nothing_to_list(out)
+        if kind in ("conflict", "too_large") or missing or out.skipped:
             return simple("jobs", job_id)
         if waiting and out.state in ("failed", "timeout") and out.truncated:
             return simple("logs", job_id, tail=("--tail", "200"))
