@@ -292,7 +292,7 @@ Download files or folders from a finished job, or with `--changed` everything it
 - it is still what runthere last downloaded there, or
 - you named that very file with `-o` or `pull`, the job created it, the destination is the folder the job was sent from, and your copy has not been changed, moved or unpacked there since.
 
-Otherwise it is a conflict: your file stays, runthere says so and prints a `pull --into` command that fetches the job's version into another folder. There is no option to force an overwrite. Files the job deleted are listed and never deleted locally.
+Otherwise it is a conflict: your file stays, runthere says so and prints a `pull --into` command that fetches the job's version into another folder. There is no option to force an overwrite. From a job that ended as `lost`, an empty file never replaces one that has content, since the worker may have lost power before the file reached its disk. Files the job deleted are listed and never deleted locally.
 
 A local file that is already there keeps its own permissions. A change that a job makes only to permissions, such as `chmod +x`, is not listed or brought back.
 
