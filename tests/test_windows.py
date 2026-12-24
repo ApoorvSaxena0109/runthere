@@ -24,8 +24,8 @@ from pathlib import Path
 from unittest import mock
 
 import runthere
-from runthere import (RunthereError, agent, blobs, cli, download, jobs, manifest, portable, processes,
-                      report, results, store, system)
+from runthere import (RunthereError, agent, blobs, cli, download, jobs, limits, manifest, portable,
+                      processes, report, results, store, system)
 from runthere import report as report_module
 from runthere.server import WorkerServer
 
@@ -541,7 +541,11 @@ class ClientCommandTests(unittest.TestCase):
         if ON_WINDOWS:
             stand_in_for_posix(self)
         (self.root / "server").mkdir()
-        self.server = WorkerServer(("127.0.0.1", 0), self.root / "server", max_upload_mb=64)
+        # A limit on output takes it through a pipe watched with select, which Windows
+        # has for sockets only; no worker runs there, so the stand-in goes without.
+        bounded = limits.Limits(log_mb=0) if ON_WINDOWS else limits.Limits()
+        self.server = WorkerServer(("127.0.0.1", 0), self.root / "server", max_upload_mb=64,
+                                   limits=bounded)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
