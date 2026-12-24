@@ -223,13 +223,13 @@ def render_overview(data: dict) -> list[str]:
             text = f"{what}: {worker['error'].split('. Check')[0]}"
         else:
             try:
-                text = f"{_state(worker):<28}{summary(worker)}"
+                text = f"{_state(worker):<30}{summary(worker)}"
             except (KeyError, TypeError, ValueError):
                 text = f"error: {NONSENSE}"
         lines.append(f"{mark} {worker['name']:<{width}}{text}")
         token = worker.get("token")
         if token and token["warning"]:
             lines.append(f"    Warning: {token['warning']}")
-    lines.append(f"  {'here':<{width}}{'':<28}{summary(data['here'])}")
+    lines.append(f"  {'here':<{width}}{'':<30}{summary(data['here'])}")
     lines.append("For the link speed, tools and upload size of one: runthere check --host NAME")
     return lines
