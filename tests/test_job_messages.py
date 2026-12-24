@@ -1,7 +1,8 @@
-"""What is said about a job that could not start or was lost."""
+"""What is said about a job that could not start, was lost, or was stopped with the worker."""
 
 import json
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -76,6 +77,31 @@ class LostTests(unittest.TestCase):
                     (jobs.directory(job_id) / "output.log").read_text(),
                     f"runthere: the worker stopped or restarted before this job finished; "
                     f"{ending}\n")
+
+
+@unittest.skipUnless(workspace.supported(), "the worker needs Linux or macOS")
+class StopTests(Case):
+    def test_a_client_that_waits_gets_the_final_state_when_the_worker_stops(self):
+        script = ("trap 'echo bye; sleep 1; exit 1' TERM; echo up; "
+                  "while :; do sleep 0.1; done")
+        job_id = self.client.submit(self.project, ["sh", "-c", script]).job["id"]
+        until = time.monotonic() + 20
+        while self.output(job_id) != "up\n" and time.monotonic() < until:
+            time.sleep(0.05)
+        replies = []
+        waiting = threading.Thread(
+            target=lambda: replies.append(self.client.read_log(job_id, 3, 20)))
+        waiting.start()
+        time.sleep(0.5)  # let the request reach the worker and wait there
+        self.server.shutdown()
+        self.server.server_close()
+        # The reply is out by the time the worker would exit.
+        self.assertEqual(self.server.live, {})
+        waiting.join(10)
+        data, _, state, _ = replies[0]
+        self.assertEqual(state, "cancelled")
+        self.assertIn(b"bye", data)
+        self.assertIn(b"cancelled because the worker was stopped", data)
 
 
 if __name__ == "__main__":
