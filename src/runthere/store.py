@@ -5,7 +5,9 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import stat
 import tempfile
+import threading
 from pathlib import Path
 
 from . import portable
@@ -15,12 +17,48 @@ def home() -> Path:
     return Path(os.environ.get("RUNTHERE_HOME") or Path.home() / ".runthere")
 
 
-def flush_disk() -> None:
-    """Put on the disk whatever has been written. A job's record is flushed, so its files
+FLUSH_AT_ONCE = 16  # flushes that wait together share the disk's work
+
+
+def tree(top: Path, since_ns: int = 0):
+    """The folders under `top`, and the files in them changed since `since_ns`. Links are
+    not followed."""
+    for folder, _, names in os.walk(top):
+        yield folder
+        for name in names:
+            path = os.path.join(folder, name)
+            with contextlib.suppress(OSError):
+                info = os.lstat(path)
+                if stat.S_ISREG(info.st_mode) and info.st_ctime_ns >= since_ns:
+                    yield path
+
+
+def flush(paths) -> None:
+    """Put these files and folders on the disk. A job's record is flushed, so its files
     must be too: after a power cut an uploaded file that was left empty would pass for one
-    the job changed, and be downloaded over the client's own."""
-    if hasattr(os, "sync"):  # not on Windows, where there is no worker
-        os.sync()
+    the job changed, and be downloaded over the client's own. Only these: `os.sync` waits
+    for all that any program has written, also to drives that runthere does not use."""
+    todo, lock = iter(paths), threading.Lock()
+
+    def work() -> None:
+        while True:
+            with lock:
+                path = next(todo, None)
+            if path is None:
+                return
+            with contextlib.suppress(OSError):
+                opened = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+                                 | getattr(os, "O_NONBLOCK", 0))
+                try:
+                    os.fsync(opened)
+                finally:
+                    os.close(opened)
+
+    threads = [threading.Thread(target=work, daemon=True) for _ in range(FLUSH_AT_ONCE)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
 
 
 def private_dir(path: Path) -> Path:

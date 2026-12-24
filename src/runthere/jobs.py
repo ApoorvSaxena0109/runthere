@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import itertools
 import os
 import queue
 import re
@@ -17,7 +18,7 @@ import time
 from pathlib import Path
 
 from . import RunthereError, limits as bounds, owner, processes, results, system, workspace
-from .store import flush_disk, private_dir, read_json, write_json
+from .store import flush, private_dir, read_json, tree, write_json
 
 FINISHED = frozenset({"succeeded", "failed", "cancelled", "timeout", "lost"})
 
@@ -244,6 +245,19 @@ class JobManager:
 
     def directory(self, job_id: str) -> Path:
         return self.root / job_id
+
+    def flush_upload(self, job_id: str) -> None:
+        """The uploaded files and their record, on the disk."""
+        directory = self.directory(job_id)
+        flush(itertools.chain(tree(directory / "work"),
+                              [directory / results.RECORD, directory, self.root]))
+
+    def _flush_results(self, job: dict) -> None:
+        """What the job wrote, on the disk."""
+        directory = self.directory(job["id"])
+        since = int((job["started"] - 2) * 1e9)  # file times come from a coarser clock
+        flush(itertools.chain(tree(directory / "work", since),
+                              [directory / "output.log", directory / results.CHANGES, directory]))
 
     def _workspace(self, job: dict) -> Path:
         return self.workspace_root / self._store(job) / job["workspace"]
@@ -637,9 +651,9 @@ class JobManager:
                 self._note(job, "cancelled because the worker was stopped")
         # Listed before the job counts as finished, so a client never sees half a list.
         changes = self._changes_made(job)
-        flush_disk()  # the results, before the record says the job ended
+        self._flush_results(job)  # before the record says the job ended
         self._update(job, state=state, exit_code=code, finished=time.time(), changes=changes)
-        flush_disk()  # and that record, or a power cut now would call the job lost
+        flush([self.directory(job["id"])])  # or a power cut now would call the job lost
 
     def _say(self, job: dict, text: str) -> None:
         """A line of runthere's own in a job's output, and in the owner's log."""
