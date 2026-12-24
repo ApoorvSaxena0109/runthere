@@ -52,6 +52,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 - A job's rename that changes only capitals, on a disk that ignores them, is named after a download, where the old name was listed as deleted and the new one not at all. The name here is left as it is.
 - The refusal of `--changed` over the size limit no longer says that 200 MB is more than 200 MB.
 - The documents and the agent skill say which jobs end as `lost` and which as `cancelled`, that a file a lost job was writing may be cut short, and that `check` lists only a few tools. The skill's recipe for Python packages says what to change in it.
+- The documents say that a new job needs 1024 MB of free disk also with `--min-free-mb 0`, what an exit code 125 from Docker means, and that Homebrew on Linux needs a compiler.
 ## [0.1.0] - 2026-12-24
 
 First release.

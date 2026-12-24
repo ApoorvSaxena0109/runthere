@@ -140,7 +140,7 @@ The worker's owner sets these on `runthere serve` or `service install`. `serve` 
 | `--nice N` | `10` | Run jobs at this niceness (0 to 19), so that your own work comes first. `0` leaves priority alone |
 | `--max-timeout SECONDS` | none | No job runs longer, whatever it asked for; it ends as `timeout` |
 | `--max-job-disk-mb N` | none | Stop a job whose own folder, the uploaded files included, takes more than this |
-| `--min-free-mb N` | `1024` | Below this much free space on the disk of `RUNTHERE_HOME`, stop the running jobs, start none and accept no project that would not leave it. `0` turns it off |
+| `--min-free-mb N` | `1024` | Below this much free space on the disk of `RUNTHERE_HOME`, stop the running jobs, start none and accept no project that would not leave it. `0` turns that off, but a new job is in any case taken only if 1024 MB would stay free beyond its project |
 | `--max-memory-mb N` | none | Memory for one job, with all it starts, without swap |
 | `--max-cpus N` | none | CPUs for one job, such as `2` or `0.5` |
 | `--allow-battery` | off | Take new jobs on battery. Without it they are refused, and queued ones wait until mains power is back; running jobs carry on. A computer that does not say what powers it counts as on mains |

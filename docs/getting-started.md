@@ -47,6 +47,8 @@ pipx install runthere
 brew install ApoorvSaxena0109/tap/runthere
 ```
 
+On Linux, Homebrew itself needs a compiler for this: on Debian and Ubuntu, `sudo apt install build-essential`.
+
 With uv already there, on Linux or macOS, one line installs the newest code from GitHub instead, without needing git. It saves the [install script](../install.sh) under its own name, where you can read it, and runs it:
 
 ```bash
