@@ -9,7 +9,7 @@ from unittest import mock
 
 from workercase import WorkerCase
 
-from runthere import client, download
+from runthere import cli, client, download
 
 
 class KeepAliveTests(WorkerCase):
@@ -82,6 +82,38 @@ class StalledUploadTests(unittest.TestCase):
                 pass
             time.sleep(0.6)
         self.assertEqual(said, [])
+
+
+class InterruptTests(WorkerCase):
+    def interrupt(self, cancel=None) -> tuple:
+        """`runthere run`, with Ctrl+C pressed while it watches the job."""
+        code = self.server.auth.create_code()
+        token, _ = client.pair("127.0.0.1", self.server.server_address[1], code, "test")
+        errors = io.StringIO()
+        patches = [mock.patch.dict("os.environ", {"RUNTHERE_TOKEN": token}),
+                   mock.patch.object(cli, "follow", side_effect=KeyboardInterrupt)]
+        if cancel:
+            patches.append(mock.patch.object(client.Worker, "cancel", side_effect=cancel))
+        with contextlib.ExitStack() as stack:
+            for patch in patches:
+                stack.enter_context(patch)
+            with contextlib.redirect_stderr(errors):
+                status = cli.main(["run", "--dir", str(self.project), "--", "sleep", "30"])
+        return status, errors.getvalue()
+
+    def test_ctrl_c_cancels_the_job(self):
+        status, said = self.interrupt()
+        self.assertEqual(status, 130)
+        self.assertIn("runthere: cancelled job", said)
+
+    def test_ctrl_c_offline_says_that_the_job_was_not_cancelled(self):
+        for failure in (client.Unreachable("cannot reach it"), KeyboardInterrupt):
+            with self.subTest(failure=failure):
+                status, said = self.interrupt(failure)
+                self.assertEqual(status, 130)
+                self.assertRegex(said, r"job [0-9a-f]{12} was NOT cancelled and may still be "
+                                       r"running\. When connected, run: runthere cancel [0-9a-f]{12}")
+                self.assertNotIn("runthere: cancelled job", said)
 
 
 if __name__ == "__main__":

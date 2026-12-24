@@ -1002,6 +1002,25 @@ def left_out_text(paths: list, most: int = 6) -> str:
     return shown + (f", and {len(paths) - most} more" if len(paths) > most else "")
 
 
+def cancel_interrupted(out: report.Outcome, worker: Worker, job_id: str) -> None:
+    """Ctrl+C in `run` cancels its job. When that cannot be done, say so."""
+    worker.deadline = None
+    say(f"\nrunthere: cancelling job {job_id} (Ctrl+C again to give up)")
+    try:
+        worker.cancel(job_id)
+    except (RunthereError, KeyboardInterrupt) as exc:
+        host = ["--host", out.host] if out.host else []
+        message = (f"job {job_id} was NOT cancelled and may still be running. When connected, "
+                   "run: " + portable.join_command(["runthere", "cancel", job_id, *host]))
+        if isinstance(exc, RunthereError):
+            say(f"runthere: {exc}")
+        say(f"runthere: {message}")
+        out.fail(getattr(exc, "kind", None) or "unreachable", message)
+    else:
+        out.state = "cancelled"
+        say(f"runthere: cancelled job {job_id}")
+
+
 def cmd_run(args) -> int:
     out = args.out
     out.state = "not_submitted"
@@ -1083,10 +1102,7 @@ def cmd_run(args) -> int:
         if sent.existing:  # another run started it and may still be waiting for it
             say(f"\nrunthere: stopped watching. To stop the job: runthere cancel {job_id}")
         else:
-            worker.deadline = None
-            worker.cancel(job_id)
-            out.state = "cancelled"
-            say(f"\nrunthere: cancelled job {job_id}")
+            cancel_interrupted(out, worker, job_id)
         return EXIT_INTERRUPTED
 
     if args.json:
