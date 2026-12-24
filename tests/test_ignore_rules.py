@@ -106,6 +106,13 @@ class EncodingTests(Project):
         self.write(manifest.IGNORE_FILE, b"*.log" + "secret.txt\r\n".encode("utf-16-le"))
         self.assertEqual(self.sent(), ["PLAN", "config.json", "main.py", "\u4e2a.txt"])
 
+    def test_a_last_line_beyond_ascii_and_without_a_line_break_is_kept_apart(self):
+        for name in ("caf\u00e9.csv", "secret.txt", "main.py"):
+            self.write(name)
+        self.write(manifest.IGNORE_FILE,
+                   "caf\u00e9.csv".encode("utf-8") + "secret.txt\r\n".encode("utf-16-le"))
+        self.assertEqual(self.sent(), ["main.py"])
+
     def test_a_cut_off_utf_16_file_is_still_read(self):
         for name in ("customers.csv", "main.py"):
             self.write(name)

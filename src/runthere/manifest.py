@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import codecs
+import contextlib
 import fnmatch
 import functools
 import hashlib
@@ -84,11 +85,12 @@ def _mixed_lines(data: bytes) -> list[str]:
         glued = chunk.find(b"\0") - 1  # added after a line that had no line break
         # Two bytes with a wildcard are more likely one character than such a pattern.
         char = glued == 2 and any(byte in b"*?[" for byte in chunk[:2])
-        if not wide_file and glued > 0 and not char and chunk[:glued].isascii():
+        if not wide_file and glued > 0 and not char:
             # Both readings stand: it may also be one name that does not begin in Latin.
-            lines.append(chunk[:glued].decode("ascii"))
-            at += glued
-            continue
+            with contextlib.suppress(UnicodeDecodeError):
+                lines.append(chunk[:glued].decode("utf-8-sig"))
+                at += glued
+                continue
         at = len(data) if stop < 0 else stop + 2
     return lines
 
