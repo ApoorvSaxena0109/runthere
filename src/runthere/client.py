@@ -70,17 +70,24 @@ def _error_from(response: http.client.HTTPResponse) -> RunthereError:
     return error
 
 
-def pair(host: str, port: int, code: str, label: str) -> tuple[str, dict]:
-    """Trade a pairing code for a token. The code itself is never transmitted."""
+def pair(host: str, port: int, code: str, label: str,
+         secret: str | None = None) -> tuple[str, dict]:
+    """Trade a pairing code for a token. The code itself is never transmitted.
+
+    With `secret`, this client's own, the worker can tell that it has paired before.
+    """
     connection = PinnedConnection(host, port, None, timeout=30)
     try:
         connection.connect()
         nonce = secrets.token_hex(16)
-        body = json.dumps({
+        request = {
             "nonce": nonce,
             "label": label,
             "proof": security.pairing_proof("client", code, connection.fingerprint, nonce),
-        })
+        }
+        if secret:
+            request["identity"] = security.client_identity(secret, connection.fingerprint)
+        body = json.dumps(request)
         connection.request("POST", "/v1/pair", body, {"Content-Type": "application/json"})
         response = connection.getresponse()
         if response.status != 200:

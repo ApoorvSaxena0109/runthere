@@ -16,6 +16,20 @@ from . import RunthereError, access, security
 from .store import locked, read_json, write_json
 
 MAX_ATTEMPTS = 5
+# How long after a paired token ran out its client can pair again and keep its cache.
+CACHE_SECONDS = 30 * 86400
+
+
+def _store(token_id: str, entry: dict) -> str:
+    """The name a token's cache and uploads are kept under."""
+    return entry.get("store") or token_id
+
+
+def _keeps(entry: dict, now: float) -> bool:
+    if access.is_live(entry, now):
+        return True
+    ended = [end for end in (entry.get("expires"), entry.get("hard_expires")) if end is not None]
+    return bool(entry.get("client") and ended and now < min(ended) + CACHE_SECONDS)
 
 
 class WorkerAuth:
@@ -41,8 +55,14 @@ class WorkerAuth:
             )
         return code
 
-    def redeem(self, proof: str, nonce: str, fingerprint: str, label: str) -> dict:
-        """Exchange a valid pairing proof for a new token. Each code works once."""
+    def redeem(self, proof: str, nonce: str, fingerprint: str, label: str,
+               identity: str | None = None) -> dict:
+        """Exchange a valid pairing proof for a new token. Each code works once.
+
+        `identity` is what a client derives from a secret of its own. One that was
+        seen before gets the cache and uploads of its earlier token. Never the label:
+        the client chooses that.
+        """
         with locked(self.lock_path):
             pairing = read_json(self.pairing_path, None)
             if not pairing or pairing["expires"] < time.time():
@@ -64,8 +84,10 @@ class WorkerAuth:
             token_id, secret, fields = self._add(
                 label, "pair", pairing["token_days"],
                 pairing.get("max_days", access.DEFAULT_MAX_DAYS), pairing.get("renew", False))
+            resumed = bool(identity) and self._resume(token_id, security.hash_secret(identity))
 
         return {
+            "resumed": resumed,
             "secret": secret,
             "token_id": token_id,
             "expires": fields["expires"],
@@ -73,6 +95,32 @@ class WorkerAuth:
             "window": fields["window"],
             "proof": security.pairing_proof("server", pairing["code"], fingerprint, nonce),
         }
+
+    def _resume(self, token_id: str, client: str) -> bool:
+        """Note which client a token is for; True if it took over an earlier store.
+        Called with the lock held."""
+        tokens = read_json(self.tokens_path, {})
+        earlier = [(entry.get("created") or 0, _store(other, entry))
+                   for other, entry in tokens.items()
+                   if other != token_id and entry.get("client") == client]
+        tokens[token_id]["client"] = client
+        if earlier:
+            tokens[token_id]["store"] = max(earlier)[1]
+        write_json(self.tokens_path, tokens)
+        return bool(earlier)
+
+    def store_of(self, token_id: str) -> str:
+        return _store(token_id, read_json(self.tokens_path, {}).get(token_id) or {})
+
+    def store_exists(self, store: str) -> bool:
+        return any(_store(token_id, entry) == store
+                   for token_id, entry in read_json(self.tokens_path, {}).items())
+
+    def keeps_cache(self, store: str) -> bool:
+        """Whether a token may still use this store, now or by pairing again."""
+        now = time.time()
+        return any(_store(token_id, entry) == store and _keeps(entry, now)
+                   for token_id, entry in read_json(self.tokens_path, {}).items())
 
     def close_pairing(self) -> None:
         """Cancel the pairing code that is waiting to be used, if any."""
@@ -134,7 +182,13 @@ class WorkerAuth:
     def revoke(self, token_id: str) -> bool:
         with locked(self.lock_path):
             tokens = read_json(self.tokens_path, {})
-            if tokens.pop(token_id, None) is None:
+            gone = tokens.pop(token_id, None)
+            if gone is None:
                 return False
+            # Revoking wins: an ended token must not hand the same cache to a new one.
+            store, now = _store(token_id, gone), time.time()
+            for other, entry in tokens.items():
+                if _store(other, entry) == store and not access.is_live(entry, now):
+                    entry.pop("client", None)
             write_json(self.tokens_path, tokens)
         return True

@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import datetime
 import hashlib
+import hmac
 import json
 import os
 import secrets
@@ -43,6 +44,16 @@ def pairing_proof(role: str, code: str, fingerprint: str, nonce: str) -> str:
     salt = f"runthere-{role}|{fingerprint}|{nonce}".encode()
     # hashlib.scrypt is missing from Pythons built against LibreSSL (macOS system Python).
     return Scrypt(salt=salt, length=32, n=2**14, r=8, p=1).derive(normalize_code(code).encode()).hex()
+
+
+def client_identity(secret: str, fingerprint: str) -> str:
+    """What a client tells one worker, so that it is known again when it pairs again.
+
+    Bound to the worker's certificate: what one worker (or somebody posing as it
+    during pairing) is told is of no use with any other.
+    """
+    message = f"runthere-client|{fingerprint}".encode()
+    return hmac.new(bytes.fromhex(secret), message, hashlib.sha256).hexdigest()
 
 
 def hash_secret(secret: str) -> str:

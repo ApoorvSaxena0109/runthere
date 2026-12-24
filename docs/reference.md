@@ -72,7 +72,15 @@ Expiry is gentler: an expired token is refused and its queued jobs are cancelled
 
 ### How long access lasts
 
-A token from pairing is renewed by use: each request that it authenticates, a `check` included, moves its end to 30 days from then, never past 180 days after pairing (`--token-days`, `--max-days`, `--no-renew`). Nothing is renewed while the worker is paused. An expired or revoked token never comes back, and a token from `new-token` keeps its date. `run` and `check` warn when access ends within 7 days, or within 14 days of the latest possible date. To carry on after that, pair again; the new token has its own jobs and cache, so download results first.
+A token from pairing is renewed by use: each request that it authenticates, a `check` included, moves its end to 30 days from then, never past 180 days after pairing (`--token-days`, `--max-days`, `--no-renew`). Nothing is renewed while the worker is paused. An expired or revoked token never comes back, and a token from `new-token` keeps its date. `run` and `check` warn when access ends within 7 days, or within 14 days of the latest possible date. To carry on after that, pair again (see below).
+
+### Pairing again from the same computer
+
+A client makes a random secret at its first pairing and keeps it in `identity.json`. While pairing it tells the worker a value derived from that secret and the worker's certificate, so a worker never learns the secret and what one worker is told is no use with another. The label plays no part.
+
+A worker that has seen the value gives the new token the earlier one's `$RUNTHERE_CACHE` and uploaded files, and says so on both machines. Jobs do not carry over: download results first. For this, the cache of a paired token that ran out is kept for 30 days more.
+
+Revoking wins. A revoked token is forgotten with its secret, so its cache is not handed on, unless another token of that computer still works and is using it: revoke all of them (or `--all`) to be rid of it. A token from `new-token` or `login` carries nothing over.
 
 ### `runthere worker`
 
@@ -348,7 +356,7 @@ Inside every job:
 | Variable | Meaning |
 |---|---|
 | `RUNTHERE_JOB_ID` | The job's ID |
-| `RUNTHERE_CACHE` | A folder that persists between jobs of the same token |
+| `RUNTHERE_CACHE` | A folder that persists between jobs of the same token, and [across pairing again](#pairing-again-from-the-same-computer) |
 | `PYTHONUNBUFFERED` | `1`, so output streams promptly |
 
 Without Docker, jobs also inherit a short list from the environment of `runthere serve`: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `TMPDIR`, `TZ`, `LD_LIBRARY_PATH`, `VIRTUAL_ENV`, `HF_HOME`, `NVIDIA_VISIBLE_DEVICES`, `NVIDIA_DRIVER_CAPABILITIES`, and variables beginning `LC_`, `CUDA_`, `CONDA_` or `XDG_` unless the name contains `KEY`, `TOKEN`, `SECRET`, `PASSW`, `CREDENTIAL` or `COOKIE`. Anything else must be passed with `--env`.
@@ -358,6 +366,7 @@ Without Docker, jobs also inherit a short list from the environment of `runthere
 | Path under `RUNTHERE_HOME` | Contents |
 |---|---|
 | `hosts.json` | Saved workers, their tokens and addresses, readable only by you |
+| `identity.json` | On the client, the secret that lets a worker know this computer again |
 | `server/` | The worker's certificate and key, token hashes, uploaded files, job files and caches |
 | `server/events.log` | The worker's event log, shown by `runthere worker log`; readable only by you. At 1 MB it becomes `events.log.1`, replacing the last one |
 | `server/service.json` | What `service install` set up |

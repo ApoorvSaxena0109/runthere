@@ -10,6 +10,7 @@ import getpass
 import json
 import os
 import re
+import secrets
 import shlex
 import signal
 import socket
@@ -124,6 +125,26 @@ def put_first(name: str, address: tuple) -> None:
         if entry:
             others = [found for found in reach.saved(entry) if found != address]
             entry["addresses"] = [list(found) for found in [address, *others]]
+
+
+def client_secret() -> str:
+    """A secret of this computer, made at its first pairing. A worker is told something
+    derived from it, so that pairing again gets the same cache there, whatever the
+    label says."""
+    path = home() / "identity.json"
+    private_dir(home())
+    with locked(home() / "hosts.lock"):
+        try:
+            found = read_json(path, None)
+            if found is None:
+                found = {"secret": secrets.token_hex(32)}
+                write_json(path, found)
+            if re.fullmatch(r"[0-9a-f]{64}", found["secret"]):
+                return found["secret"]
+        except (ValueError, KeyError, TypeError, RecursionError):
+            pass
+    raise RunthereError(f"{path} is damaged. Delete it and pair again; workers will then "
+                        "see this computer as a new one")
 
 
 def announce(name: str) -> None:
@@ -459,6 +480,7 @@ def split_address(text: str, port: int) -> tuple[str, int]:
 
 def cmd_pair(args) -> int:
     load_hosts()  # a damaged file must be reported before the code is used up
+    secret = client_secret()
     if args.code:
         warn_visible("Leave out --code to be asked for it instead.")
     ip = args.ip or ask("IP address of the machine to use: ")
@@ -467,7 +489,7 @@ def cmd_pair(args) -> int:
         raise RunthereError("both the IP address and the code are needed")
     ip, port = split_address(ip, args.port)
     label = f"{getpass.getuser()}@{socket.gethostname()}"
-    token, result = pair(ip, port, code, label)
+    token, result = pair(ip, port, code, label, secret)
 
     try:
         hostname = Worker(token).status().get("hostname")
@@ -477,6 +499,9 @@ def cmd_pair(args) -> int:
                      hostname=hostname)
     terms = access.terms(result.get("expires"), result.get("hard_expires"), result.get("window"))
     say(f"\nPaired. Token {result['token_id']}: access {terms}.")
+    if result.get("resumed") is True:
+        say("The worker knows this computer from before: its cache and uploaded files there "
+            "carry over. Jobs of the earlier token do not.")
     announce(name)
     say("\nYour token (keep it secret; it can run commands on that machine):\n")
     print(token, flush=True)

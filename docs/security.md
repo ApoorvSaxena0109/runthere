@@ -71,9 +71,9 @@ runthere keeps its files in `~/.runthere`, or in `RUNTHERE_HOME`. The folder is 
 | Machine | What is there |
 |---|---|
 | Worker | The certificate and its private key, hashes of tokens, uploaded project files, job folders and logs, each token's cache folder, and an event log with client labels, addresses and command lines |
-| Client | Saved workers with their **tokens in plain text**, and for each job its worker, project folder and uploaded file hashes |
+| Client | Saved workers with their **tokens in plain text**, the secret that lets a worker recognise this computer again (of use only together with a pairing code), and for each job its worker, project folder and uploaded file hashes |
 
-Finished jobs are deleted after 7 days (`serve --keep-days`), and uploaded files that have not been used for that long are dropped. `serve` removes these when it starts and then hourly. At the same time it removes the cache of a revoked or expired token once no job of it is unfinished, and the uploaded files of a revoked token.
+Finished jobs are deleted after 7 days (`serve --keep-days`), and uploaded files that have not been used for that long are dropped. `serve` removes these when it starts and then hourly. At the same time it removes, once no job of it is unfinished, the cache of a revoked token or of an expired one (for a token from pairing, 30 days after it ran out, so that [pairing again](reference.md#pairing-again-from-the-same-computer) keeps it), and the uploaded files of a revoked token.
 
 A token is a single string that holds the worker's address and port, its certificate fingerprint and a secret.
 
@@ -86,7 +86,7 @@ A token is a single string that holds the worker's address and port, its certifi
 | Uploads and result downloads at once, per token | 8 |
 | Unfinished jobs, per token | 20 |
 | Size of one project | 4096 MB (`serve --max-upload-mb`) |
-| Uploaded files kept, per token | Twice the project limit |
+| Uploaded files kept, per token (shared with the tokens that took over its cache) | Twice the project limit |
 
 ## Recommendations
 

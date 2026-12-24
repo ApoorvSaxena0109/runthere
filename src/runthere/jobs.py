@@ -93,7 +93,8 @@ class JobManager:
     def __init__(self, root: Path, cache_root: Path, slots: int = 1,
                  docker_image: str | None = None, docker_gpus: bool = False,
                  is_active=lambda token_id: True, exists=lambda token_id: True,
-                 limits: bounds.Limits = bounds.Limits(), power: bounds.Power | None = None):
+                 limits: bounds.Limits = bounds.Limits(), power: bounds.Power | None = None,
+                 store_of=None, keeps_cache=None):
         self.limits = limits
         self.power = power or bounds.Power()
         self.root = private_dir(root)
@@ -104,6 +105,8 @@ class JobManager:
         self.docker = find_docker()
         self.is_active = is_active
         self.exists = exists
+        self.store_of = store_of or (lambda token_id: token_id)
+        self.keeps_cache = keeps_cache or is_active
         self.lock = threading.RLock()
         self.pending: queue.Queue = queue.Queue()
         self.cancel_requested: set[str] = set()
@@ -148,6 +151,10 @@ class JobManager:
             subprocess.run([self.docker, "rm", "-f", f"runthere-{job_id}"], capture_output=True)
         with contextlib.suppress(OSError):
             (self.directory(job_id) / ENV_FILE).unlink()
+
+    def _store(self, job: dict) -> str:
+        """Whose cache a job uses: its token's, or the one that token took over."""
+        return job.get("store") or self.store_of(job["token_id"])
 
     def directory(self, job_id: str) -> Path:
         return self.root / job_id
@@ -309,12 +316,13 @@ class JobManager:
         for job in jobs:
             if job["state"] in FINISHED and (job["finished"] or job["created"]) < cutoff:
                 self.remove(job["id"])
-        # Revoked and expired tokens cannot come back, so neither can use of their cache.
+        # Revoked and expired tokens cannot come back, so their cache goes, unless a
+        # client that pairs again could still take it over.
         for cache in list(self.cache_root.iterdir()):
             with self.lock:
-                busy = any(job["token_id"] == cache.name and job["state"] not in FINISHED
+                busy = any(job["state"] not in FINISHED and self._store(job) == cache.name
                            for job in self.jobs.values())
-            if not busy and not self.is_active(cache.name):
+            if not busy and not self.keeps_cache(cache.name):
                 _delete(cache)
 
     def shutdown(self) -> None:
@@ -374,7 +382,7 @@ class JobManager:
 
     def _command(self, job: dict) -> tuple[list[str], dict]:
         directory = self.directory(job["id"])
-        cache = private_dir(self.cache_root / job["token_id"])
+        cache = private_dir(self.cache_root / self._store(job))
         environment = job_environment()
         # The job's name comes last: it is how its processes are found again.
         job_env = {"PYTHONUNBUFFERED": "1", **job["env"], "RUNTHERE_JOB_ID": job["id"]}

@@ -76,6 +76,7 @@ class WorkerServer(ThreadingHTTPServer):
         self.jobs = JobManager(
             directory / "jobs", directory / "cache", slots=slots, docker_image=docker_image,
             docker_gpus=docker_gpus, is_active=self.auth.is_active, exists=self.auth.exists,
+            store_of=self.auth.store_of, keeps_cache=self.auth.keeps_cache,
             limits=limits, power=power,
         )
         self.blobs = blobs.BlobStore(directory / "blobs", quota=2 * self.max_upload)
@@ -106,7 +107,7 @@ class WorkerServer(ThreadingHTTPServer):
 
     def _collect(self) -> None:
         self.jobs.purge(self.keep_days)
-        self.blobs.collect(self.keep_days, self.auth.exists)
+        self.blobs.collect(self.keep_days, self.auth.store_exists)
 
     @contextlib.contextmanager
     def upload_slot(self, token_id: str):
@@ -309,7 +310,7 @@ class Handler(BaseHTTPRequestHandler):
         if method == "DELETE" and action is None:
             if job["state"] not in FINISHED:
                 raise ApiError(409, "cancel the job before removing it")
-            with self.server.blobs.lock(token_id):  # not while its files are being written
+            with self.server.blobs.lock(self.server.auth.store_of(token_id)):  # not while its files are being written
                 if not jobs.remove(job["id"]):
                     raise ApiError(500, "some files of this job could not be deleted on the "
                                         "worker; delete them there, then remove it again")
@@ -358,22 +359,29 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(self._length(MAX_JSON_BODY)))
             proof, nonce = str(body["proof"]), str(body["nonce"])
             label = str(body.get("label", ""))[:64]
+            identity = body.get("identity")
         except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
             raise ApiError(400, "malformed pairing request") from None
+        if identity is not None and not (isinstance(identity, str)
+                                         and re.fullmatch(r"[0-9a-f]{64}", identity)):
+            raise ApiError(400, "malformed pairing request")
         if not (re.fullmatch(r"[0-9a-f]{32}", nonce) and re.fullmatch(r"[0-9a-f]{64}", proof)):
             raise ApiError(400, "malformed pairing request")
         # Refusals are logged only while a code is open: otherwise anyone who reaches the
         # port could fill the log and push the history out.
         code_open = self.server.control.pairing() is not None
         try:
-            result = self.server.auth.redeem(proof, nonce, self.server.fingerprint, label)
+            result = self.server.auth.redeem(proof, nonce, self.server.fingerprint, label,
+                                             identity)
         except RunthereError as exc:
             self._event(f"pairing refused: {exc}")
             if code_open:
                 self.server.control.log("refused", address=self.client_address[0], reason=str(exc))
             raise ApiError(403, str(exc)) from None
         terms = access.terms(result["expires"], result["hard_expires"], result["window"])
-        self._event(f"paired new token {result['token_id']} ({label!r}); its access {terms}")
+        again = ("; it takes over the cache and uploads of an earlier pairing of that client"
+                 if result["resumed"] else "")
+        self._event(f"paired new token {result['token_id']} ({label!r}); its access {terms}{again}")
         self.server.control.log("paired", token=result["token_id"], label=label,
                                 address=self.client_address[0])
         self._json(result)
@@ -391,6 +399,7 @@ class Handler(BaseHTTPRequestHandler):
         jobs, store = self.server.jobs, self.server.blobs
         command, env, timeout = spec["command"], spec["env"], spec["timeout"]
         files, dirs = spec["files"], spec["dirs"]
+        key = self.server.auth.store_of(token_id)
         total = sum(entry[1] for entry in files)
         if total > self.server.max_upload:
             raise ApiError(413, f"the project is {total >> 20} MB, over the worker's "
@@ -404,9 +413,9 @@ class Handler(BaseHTTPRequestHandler):
         if problem:
             raise ApiError(400, problem)
         if spec["dry_run"]:
-            return self._json({"missing": store.missing(token_id, files)})
+            return self._json({"missing": store.missing(key, files)})
 
-        with store.lock(token_id):  # no eviction, and no second copy of this job, meanwhile
+        with store.lock(key):  # no eviction, and no second copy of this job, meanwhile
             job, answer = self._new_job(token_id, spec, total)
         if answer:  # sent without the lock: a slow reader must not hold up other uploads
             return self._json(answer)
@@ -421,6 +430,7 @@ class Handler(BaseHTTPRequestHandler):
         jobs, store = self.server.jobs, self.server.blobs
         command, env, timeout = spec["command"], spec["env"], spec["timeout"]
         files, dirs = spec["files"], spec["dirs"]
+        key = self.server.auth.store_of(token_id)
         digest = manifest.digest_of(files, dirs)
         job = jobs.submitted(token_id, spec["submit_id"])
         if job:  # the reply to this very request was lost: the job is still its own
@@ -440,13 +450,13 @@ class Handler(BaseHTTPRequestHandler):
         margin = max(FREE_SPACE_MARGIN, jobs.limits.min_free_mb << 20)
         if shutil.disk_usage(jobs.root).free < total + margin:
             raise ApiError(507, "the worker does not have enough free disk space")
-        missing = store.missing(token_id, files)
+        missing = store.missing(key, files)
         if missing:
             return None, {"missing": missing}
         try:
             job = jobs.create(token_id, command, env, timeout, spec["no_queue"],
                               submit_id=spec["submit_id"], digest=digest,
-                              project=spec["project"])
+                              project=spec["project"], store=key)
         except Busy as exc:
             raise ApiError(409, str(exc)) from None
         except OSError as exc:
@@ -455,7 +465,7 @@ class Handler(BaseHTTPRequestHandler):
             raise ApiError(507, "the worker's disk is full") from None
         directory = jobs.directory(job["id"])
         try:
-            record, bad = store.materialise(token_id, files, dirs, directory / "work")
+            record, bad = store.materialise(key, files, dirs, directory / "work")
             write_json(directory / "files.json", record)
         except OSError as exc:
             jobs.remove(job["id"])
@@ -466,7 +476,7 @@ class Handler(BaseHTTPRequestHandler):
             raise
         if bad:  # damaged in the store: ask for those again
             jobs.remove(job["id"])
-            return None, {"missing": store.missing(token_id, files)}
+            return None, {"missing": store.missing(key, files)}
         return job, None
 
     def _blobs(self, token_id: str) -> None:
@@ -476,7 +486,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             with self.server.upload_slot(token_id):
                 reply = self.server.blobs.receive(
-                    token_id, body, self.server.max_upload,
+                    self.server.auth.store_of(token_id), body, self.server.max_upload,
                     live=lambda: self.server.auth.is_active(token_id),
                 )
         except blobs.Revoked:
@@ -553,7 +563,7 @@ class Handler(BaseHTTPRequestHandler):
         store = self.server.blobs
 
         def copy_of(digest: str, size: int) -> blobs.Copy:
-            return store.copy_of(token_id, digest, size)
+            return store.copy_of(self.server.auth.store_of(token_id), digest, size)
 
         # No length is given: the frames say how much comes, and a file that is gone or
         # has changed ends the connection early.
