@@ -41,6 +41,9 @@ QUEUED_AFTER = 1.0  # seconds in the queue before that is mentioned
 TAIL = 40  # lines of output `wait` shows
 DOWNLOAD_SECONDS = 5  # the least time given to downloading, however late the job ended
 CANCEL_SECONDS = 10  # how long `cancel` waits to see the job stop
+# Added when the token in the environment is refused: pairing again would not replace it.
+FROM_ENVIRONMENT = ("This token is from RUNTHERE_TOKEN: unset it to use a saved worker, "
+                    "or set a new one.")
 FIRST_JOB = "mkdir -p ~/runthere-test && cd ~/runthere-test && runthere run -- uname -n"
 # One command to a line: Windows PowerShell has no && and no `mkdir -p`.
 FIRST_JOB_WINDOWS = "mkdir runthere-test\n    cd runthere-test\n    runthere run -- uname -n"
@@ -187,6 +190,9 @@ def announce(name: str) -> None:
     if default != name:
         say(f"The default is still '{default}'. Switch with: "
             + portable.join_command(["runthere", "use", name]))
+    if os.environ.get("RUNTHERE_TOKEN"):
+        say("runthere: note: RUNTHERE_TOKEN is set, so commands without --host still use it, "
+            "not a saved worker. Unset it to use the saved ones.")
 
 
 def require_host(config: dict, name: str | None) -> str:
@@ -238,7 +244,13 @@ def connect(args) -> Worker:
     # The address override is for the default worker or the token in the environment:
     # applied to a worker named with --host, it would reach the wrong certificate.
     if not args.host and os.environ.get("RUNTHERE_TOKEN"):
-        worker = Worker(os.environ["RUNTHERE_TOKEN"], os.environ.get("RUNTHERE_ADDRESS"))
+        try:
+            worker = Worker(os.environ["RUNTHERE_TOKEN"], os.environ.get("RUNTHERE_ADDRESS"))
+        except RunthereError as exc:
+            if exc.kind != "auth":  # it is the address that is wrong
+                raise
+            raise RunthereError(f"{exc}. {FROM_ENVIRONMENT}", "auth") from exc
+        worker.auth_hint = FROM_ENVIRONMENT
         worker.notice = lambda text: say(f"runthere: {text}")
         return worker
     config = load_hosts()
@@ -578,7 +590,9 @@ def cmd_pair(args) -> int:
             "there carry over.")
     announce(name)
     # Not printed: a terminal log, a recording or an agent reading this would keep it.
-    which = "" if load_hosts()["default"] == name else f" --host {shlex.quote(name)}"
+    # Without --host, `token` prints the one in the environment if there is one.
+    plain = load_hosts()["default"] == name and not os.environ.get("RUNTHERE_TOKEN")
+    which = "" if plain else f" --host {shlex.quote(name)}"
     say(f"Its token is saved on this computer. `runthere token{which}` prints it, should you need "
         "it elsewhere; keep it secret.")
     say(f"\nNext, try it from an empty folder:\n    {first_job()}")

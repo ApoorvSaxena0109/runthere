@@ -229,6 +229,7 @@ class Worker:
     deadline: float | None = None  # when the caller stops waiting (monotonic)
     contacted = False  # whether it has answered at all
     hint = ""  # what to add when none of its addresses answers
+    auth_hint = ""  # what to add when it refuses the token
     notice = None  # told in words when the connection is lost and when it is back
     dropped = False
 
@@ -343,6 +344,8 @@ class Worker:
         if response.status >= 300:
             error = _error_from(response)
             connection.close()
+            if self.auth_hint and error.kind == "auth":
+                error.args = (f"{error}. {self.auth_hint}",)
             raise error
         return connection, response
 
