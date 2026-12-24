@@ -2,14 +2,16 @@
 
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-from test_cli import environment
+from test_cli import environment, free_port
 from test_next import JsonCase
+from test_review_fixes import second_server
 
 from runthere import owner, security
 from runthere.client import Worker
@@ -110,6 +112,34 @@ class LostJobTests(JsonCase):
     def saved(self) -> Worker:
         hosts = json.loads((self.root / "home" / "hosts.json").read_text())["hosts"]
         return Worker(hosts["box"]["token"])
+
+
+@unittest.skipIf(os.name == "nt", "the worker needs Linux or macOS")
+class AddressOverrideHintTests(JsonCase):
+    def test_suggested_commands_keep_the_address_override(self):
+        self.login("gpu", second_server(self))
+        self.ok("address", "box", f"127.0.0.1:{free_port()}")
+        env = {"RUNTHERE_ADDRESS": f"127.0.0.1:{self.server.server_address[1]}"}
+
+        reply = self.json("run", "--json", "--max-wait", "4", "--", "sh", "-c",
+                          "sleep 6; echo finished", env=env)
+        job = reply["job"]["id"]
+        self.assertEqual(reply["exit_code"], 75, reply["error"])
+        while reply["next"]:
+            words = shlex.split(reply["next"])
+            self.assertNotIn("--host", words)
+            reply = self.json(*words[1:], env=env)
+        self.assertEqual((reply["exit_code"], reply["output_tail"]), (0, "finished\n"),
+                         reply["error"])
+
+        said = self.cli("run", "-d", "--", "true", env=env)
+        self.assertEqual(said.returncode, 0, said.stderr)
+        self.assertNotIn("--host", said.stderr.split("Follow it with: ")[1])
+        # A worker that was named stays named.
+        named = self.json("jobs", job, "--json", "--host", "box", env=env)
+        self.assertEqual(named["next"], "runthere check --json --host box")
+        other = self.cli("run", "-d", "--host", "gpu", "--", "true", env=env)
+        self.assertIn("--host gpu", other.stderr.split("Follow it with: ")[1])
 
 
 if __name__ == "__main__":

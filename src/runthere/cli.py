@@ -301,8 +301,15 @@ def hint_host(args, record: dict | None = None) -> str | None:
     if len(config["hosts"]) < 2:
         return None
     if record and record["host"] in config["hosts"]:
-        return record["host"]
-    return None if os.environ.get("RUNTHERE_TOKEN") else config["default"]
+        name = record["host"]
+    elif os.environ.get("RUNTHERE_TOKEN"):
+        return None
+    else:
+        name = config["default"]
+    # --host would turn RUNTHERE_ADDRESS off; without it the default is found all the same.
+    if name == config["default"] and os.environ.get("RUNTHERE_ADDRESS"):
+        return None
+    return name
 
 
 @contextlib.contextmanager
