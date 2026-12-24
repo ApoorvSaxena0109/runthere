@@ -101,5 +101,17 @@ class ClosedStderrTests(JsonCase):
             self.assertEqual(self.closed_stderr(*command), 141, command)
 
 
+@unittest.skipIf(os.name == "nt", "the worker needs Linux or macOS")
+class OutputEncodingTests(JsonCase):
+    def test_a_character_the_output_cannot_encode_does_not_fail_jobs(self):
+        self.ok("run", "--", "true", "\u4e2d")
+        job = json.loads(self.ok("jobs", "--json"))["data"]["jobs"][0]["id"]
+        for encoding in ("ascii", "latin-1"):
+            for command in (("jobs",), ("jobs", job)):
+                result = self.cli(*command, env={"PYTHONIOENCODING": encoding})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("true", result.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

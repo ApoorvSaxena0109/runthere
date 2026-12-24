@@ -1906,10 +1906,11 @@ def run_command(args) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     began = time.monotonic()
-    if portable.WINDOWS:  # a name outside the console's code page must not crash us
-        for stream in (sys.stdout, sys.stderr):
-            if hasattr(stream, "reconfigure"):
-                stream.reconfigure(errors="replace")
+    # A character that the output cannot encode, as in a job's command, must not crash us.
+    # Other error handlers stay: the C locale's passes on bytes of names as they are.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure") and (portable.WINDOWS or stream.errors == "strict"):
+            stream.reconfigure(errors="replace")
     argv = expand_short_form(sys.argv[1:] if argv is None else list(argv))
     if not argv:
         build_parser().print_help(sys.stderr)
