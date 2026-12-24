@@ -4,7 +4,9 @@
 </picture>
 
 [![CI](https://github.com/ApoorvSaxena0109/runthere/actions/workflows/ci.yml/badge.svg)](https://github.com/ApoorvSaxena0109/runthere/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/ApoorvSaxena0109/runthere/blob/main/LICENSE)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](https://github.com/ApoorvSaxena0109/runthere/blob/main/LICENSE)
+[![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://github.com/ApoorvSaxena0109/runthere/blob/main/pyproject.toml)
+[![Platforms: Linux, macOS, Windows client](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows%20client-blue.svg)](https://github.com/ApoorvSaxena0109/runthere#readme)
 
 runthere is a command-line tool that runs your commands on another machine you own: it sends your project folder there, runs the command, streams the output and brings the results back. You can type the commands yourself or let an AI coding agent do it, and the two machines talk directly over TLS, with no account and no hosted service.
 
@@ -186,4 +188,4 @@ If SSH and rsync already serve you well, keep using them: [when to use which](ht
 
 Bug reports and fixes are welcome: see [CONTRIBUTING.md](https://github.com/ApoorvSaxena0109/runthere/blob/main/CONTRIBUTING.md) and the [Code of Conduct](https://github.com/ApoorvSaxena0109/runthere/blob/main/CODE_OF_CONDUCT.md). Changes are listed in [CHANGELOG.md](https://github.com/ApoorvSaxena0109/runthere/blob/main/CHANGELOG.md).
 
-runthere is released under the [MIT License](https://github.com/ApoorvSaxena0109/runthere/blob/main/LICENSE). Its one direct dependency is [cryptography](https://github.com/pyca/cryptography), which your package manager installs.
+runthere is released under the [Apache License 2.0](https://github.com/ApoorvSaxena0109/runthere/blob/main/LICENSE). Its one direct dependency is [cryptography](https://github.com/pyca/cryptography), which your package manager installs.
