@@ -1,0 +1,66 @@
+name: Bug report
+description: Something does not work as documented.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Report security problems [privately](https://github.com/ApoorvSaxena0109/runthere/security/advisories/new), not here.
+
+        **Issues are public. Do not paste tokens (`rt_...`) or pairing codes (like `ABCD-2345`).** Commands such as `runthere pair`, `token` and `new-token` can print tokens, and `serve` and `code` print pairing codes. Check `--env` values too.
+  - type: input
+    id: version
+    attributes:
+      label: runthere version
+      description: The output of `runthere --version`. Give both if the two machines differ.
+      placeholder: runthere 0.1.0 on both
+    validations:
+      required: true
+  - type: input
+    id: client-os
+    attributes:
+      label: Operating system of the client
+      description: The machine you run commands from.
+      placeholder: Ubuntu 24.04, macOS 15
+    validations:
+      required: true
+  - type: input
+    id: worker-os
+    attributes:
+      label: Operating system of the worker
+      description: The machine that runs `runthere serve`.
+      placeholder: Ubuntu 24.04
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Failing command
+      description: The exact command you ran, with secrets removed.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: behaviour
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: What the client printed and, if it helps, what `runthere serve` printed. Remove secrets.
+      render: text
+  - type: textarea
+    id: setup
+    attributes:
+      label: Anything else
+      description: For example, how the machines are connected (same network, VPN, `runthere tunnel`) and whether the worker uses `--docker`.
+  - type: checkboxes
+    id: secrets
+    attributes:
+      label: Before you submit
+      options:
+        - label: I removed tokens, pairing codes and other secrets from everything above.
+          required: true

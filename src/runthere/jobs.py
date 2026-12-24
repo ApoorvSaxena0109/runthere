@@ -2,45 +2,129 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import queue
+import re
 import secrets
 import shutil
 import signal
+import stat
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
 
+from . import RunthereError, limits as bounds, owner, processes, results, system, workspace
 from .store import private_dir, read_json, write_json
 
 FINISHED = frozenset({"succeeded", "failed", "cancelled", "timeout", "lost"})
 
 # Jobs get a working environment, not the worker owner's API keys and secrets.
 ENV_NAMES = {"PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "TMPDIR", "TZ",
-             "LD_LIBRARY_PATH", "VIRTUAL_ENV", "HF_HOME"}
-ENV_PREFIXES = ("LC_", "CUDA_", "NVIDIA_", "CONDA_", "XDG_")
+             "LD_LIBRARY_PATH", "VIRTUAL_ENV", "HF_HOME",
+             "NVIDIA_VISIBLE_DEVICES", "NVIDIA_DRIVER_CAPABILITIES"}
+ENV_PREFIXES = ("LC_", "CUDA_", "CONDA_", "XDG_")
+SECRET_NAME = re.compile("KEY|TOKEN|SECRET|PASSW|CREDENTIAL|COOKIE", re.IGNORECASE)
+ENV_FILE = "docker.env"  # in the job folder, only while its container runs
+# What an owner may ask for with --docker-network. Only values that take access away:
+# nothing here can give a container more than Docker does by default.
+DOCKER_NETWORKS = ("none",)
+MAX_ENV_LINE = 65535  # bytes; `docker run --env-file` refuses longer lines
+SHUTDOWN_SECONDS = 20  # to stop every job: docker's grace period, then ours
+FREE_SECONDS = 2  # how often the free space is looked at while a job runs
+DISK_SECONDS = 5  # the least time between two measurements of a job's folder
 
 
 class Busy(Exception):
     pass
 
 
+def job_environment() -> dict:
+    """The part of this process's environment that jobs inherit."""
+    return {
+        key: value for key, value in os.environ.items()
+        if key in ENV_NAMES
+        or (key.startswith(ENV_PREFIXES) and not SECRET_NAME.search(key))
+    }
+
+
+def find_docker() -> str | None:
+    """The docker command, never one found relative to the current folder."""
+    entries = os.environ.get("PATH", os.defpath).split(os.pathsep)
+    safe = os.pathsep.join(entry for entry in entries if os.path.isabs(entry))
+    return shutil.which("docker", path=safe) if safe else None
+
+
+def _unlock(top: Path) -> None:
+    """Give the owner back the folders a job made read-only. Links are not followed:
+    chmod would change whatever they point to."""
+    pending = [str(top)]
+    while pending:
+        folder = pending.pop()
+        with contextlib.suppress(OSError):
+            mode = os.lstat(folder).st_mode
+            if not stat.S_ISDIR(mode):
+                continue
+            os.chmod(folder, stat.S_IMODE(mode) | stat.S_IRWXU)
+            with os.scandir(folder) as entries:
+                pending += [entry.path for entry in entries if entry.is_dir(follow_symlinks=False)]
+
+
+def _delete(path: Path) -> bool:
+    """Delete a file or folder a job wrote; False if something is left."""
+    _unlock(path)
+    if path.is_dir() and not path.is_symlink():
+        with contextlib.suppress(RecursionError):
+            shutil.rmtree(path, ignore_errors=True)
+    else:
+        with contextlib.suppress(OSError):
+            path.unlink()
+    return not os.path.lexists(path)
+
+
+def _readable(job, job_id: str) -> bool:
+    """Whether a job record read from disk is one we can work with."""
+    keys = ("id", "token_id", "command", "state", "created", "started", "finished",
+            "exit_code", "timeout")
+    return (isinstance(job, dict) and all(key in job for key in keys) and job["id"] == job_id
+            and isinstance(job["state"], str) and isinstance(job["created"], (int, float)))
+
+
 class JobManager:
     def __init__(self, root: Path, cache_root: Path, slots: int = 1,
                  docker_image: str | None = None, docker_gpus: bool = False,
-                 is_active=lambda token_id: True, exists=lambda token_id: True):
+                 is_active=lambda token_id: True, exists=lambda token_id: True,
+                 limits: bounds.Limits = bounds.Limits(), power: bounds.Power | None = None,
+                 store_of=None, keeps_cache=None, docker_network: str | None = None):
+        # Never run jobs as if their network were off when it is not.
+        if docker_network is not None and (docker_network not in DOCKER_NETWORKS
+                                           or not docker_image):
+            raise RunthereError("the container network can only be 'none', and only with a "
+                                "Docker image")
+        self.limits = limits
+        self.power = power or bounds.Power()
         self.root = private_dir(root)
         self.cache_root = private_dir(cache_root)
+        self.workspace_root = self.root.parent / "workspaces"
         self.slots = slots
         self.docker_image = docker_image
         self.docker_gpus = docker_gpus
+        self.docker_network = docker_network
+        self.docker = find_docker()
         self.is_active = is_active
         self.exists = exists
+        self.store_of = store_of or (lambda token_id: token_id)
+        self.keeps_cache = keeps_cache or is_active
         self.lock = threading.RLock()
         self.pending: queue.Queue = queue.Queue()
         self.cancel_requested: set[str] = set()
+        self.cancelled_by_owner: set[str] = set()
         self.closing = False
+        self.tools_lock = threading.Lock()
+        self.image_tools: tuple[str, dict] | None = None  # of the image with that ID
+        self.control = owner.Control(self.root.parent)  # the owner's pause and log
         self.jobs = self._load()
         self.threads = [threading.Thread(target=self._work, daemon=True) for _ in range(slots)]
         for thread in self.threads:
@@ -49,88 +133,268 @@ class JobManager:
     def _load(self) -> dict:
         jobs = {}
         for path in self.root.glob("*/job.json"):
-            job = read_json(path, None)
-            if job:
-                if job["state"] not in FINISHED:
-                    if job["state"] == "running" and shutil.which("docker"):
-                        # A container can outlive a crashed server.
-                        subprocess.run(["docker", "rm", "-f", f"runthere-{job['id']}"],
-                                       capture_output=True)
-                    job.update(state="lost", finished=time.time())
-                    write_json(path, job)
-                jobs[job["id"]] = job
+            job_id = path.parent.name
+            try:
+                job = read_json(path, None)
+            except (OSError, ValueError, RecursionError):
+                job = None
+            if not _readable(job, job_id):
+                self._stop_leftovers(job_id, {"state": "running"})
+                print(f"runthere: skipping a damaged job record: {path}", file=sys.stderr)
+                continue
+            if job["state"] not in FINISHED:
+                self._stop_leftovers(job_id, job)
+                with contextlib.suppress(OSError):
+                    self._park(job)
+                job.update(state="lost", finished=time.time())
+                owner.note_job_state(self.control, job, {"state": "lost"})
+                with contextlib.suppress(OSError):
+                    self._save(job)
+            jobs[job_id] = job
         return jobs
+
+    def _stop_leftovers(self, job_id: str, job: dict) -> None:
+        """Stop what a worker that crashed or was killed left running."""
+        pid = job.get("pid")
+        # The number may belong to another process by now.
+        same = type(pid) is int and pid > 1 and job.get("born") is not None
+        session = pid if same and processes.started(pid) == job["born"] else None
+        processes.kill_job(job_id, session)
+        if job["state"] == "running" and self.docker:
+            subprocess.run([self.docker, "rm", "-f", f"runthere-{job_id}"], capture_output=True)
+        with contextlib.suppress(OSError):
+            (self.directory(job_id) / ENV_FILE).unlink()
+
+    def _store(self, job: dict) -> str:
+        """Whose cache a job uses: its token's, or the one that token took over."""
+        return job.get("store") or self.store_of(job["token_id"])
 
     def directory(self, job_id: str) -> Path:
         return self.root / job_id
 
+    def _workspace(self, job: dict) -> Path:
+        return self.workspace_root / self._store(job) / job["workspace"]
+
+    def _prepare_workspace(self, job: dict) -> Path:
+        """The workspace, up to date with what this job uploaded."""
+        folder, taken = workspace.prepare(self._workspace(job), self.root, job["id"], _delete)
+        with self.lock:
+            earlier = self.jobs.get(taken)
+            if earlier:  # its files are no longer its own
+                self._update(earlier, taken_by=job["id"])
+        self._update(job, holds=True)
+        return folder
+
+    def _park(self, job: dict) -> None:
+        if job.get("workspace") and workspace.supported():
+            workspace.park(self._workspace(job), self.directory(job["id"]))
+
+    def keeps_workspace(self, job: dict) -> bool:
+        """Its folder holds a workspace that a later run may still want."""
+        return bool(job.get("holds") and not job.get("taken_by")
+                    and self.keeps_cache(self._store(job)))
+
+    def workspace_user(self, store: str, key: str) -> dict | None:
+        """The unfinished job that has this workspace, if any."""
+        with self.lock:
+            return next((job for job in self.jobs.values()
+                         if job["state"] not in FINISHED and job.get("workspace") == key
+                         and self._store(job) == store), None)
+
+    def _save(self, job: dict) -> None:
+        # --env values are often secrets, and only the queued job in memory needs them.
+        record = {key: value for key, value in job.items() if key != "env"}
+        write_json(self.directory(job["id"]) / "job.json", record)
+
     def _update(self, job: dict, **changes) -> None:
         with self.lock:
             job.update(changes)
-            write_json(self.directory(job["id"]) / "job.json", job)
+            owner.note_job_state(self.control, job, changes)
+            self._save(job)
 
     def active_count(self) -> int:
         with self.lock:
             return sum(1 for job in self.jobs.values() if job["state"] not in FINISHED)
 
-    def create(self, token_id: str, command: list[str], env: dict,
-               timeout: int | None, reject_if_busy: bool) -> dict:
+    def busy(self) -> bool:
+        return self.active_count() >= self.slots
+
+    def holding_for_power(self) -> bool:
+        """On battery, and the owner does not allow jobs to start then."""
+        return not self.limits.allow_battery and self.power.on_battery()
+
+    def disk_low(self) -> bool:
+        free = bounds.free_bytes(self.root)
+        return bool(self.limits.min_free_mb) and free is not None \
+            and free < self.limits.min_free_mb << 20
+
+    def waiting_and_running(self) -> tuple[int, int]:
         with self.lock:
-            if reject_if_busy and self.active_count() >= self.slots:
-                raise Busy("the worker is busy")
+            running = sum(1 for job in self.jobs.values() if job["state"] == "running")
+            return self.active_count() - running, running
+
+    def tools(self) -> dict:
+        """What a job would find installed."""
+        with self.tools_lock:  # one at a time: it starts a dozen programs
+            if not self.docker_image:
+                found, complete = system.tools(job_environment())
+                return {"tools": found, "complete": complete}
+            return self._image_tools()
+
+    def _image_tools(self) -> dict:
+        """The same inside the Docker image, which is never fetched for this."""
+        if not self.docker:
+            return {"tools": {}, "complete": False, "note": "the docker command is not installed"}
+        try:
+            inspected = subprocess.run(
+                [self.docker, "image", "inspect", "--format", "{{.Id}}", self.docker_image],
+                capture_output=True, text=True, timeout=10,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return {"tools": {}, "complete": False, "note": "docker does not answer"}
+        image = inspected.stdout.strip()
+        if inspected.returncode or not image:
+            return {"tools": {}, "complete": False,
+                    "note": "the image is not on this machine yet; the first job fetches it"}
+        if self.image_tools and self.image_tools[0] == image:
+            return {"tools": self.image_tools[1], "complete": True}
+        name = f"runthere-check-{secrets.token_hex(6)}"
+        command = [
+            self.docker, "run", "--rm", "--pull", "never", "--network", "none", "--name", name,
+            "--user", f"{os.getuid()}:{os.getgid()}",
+            "--security-opt", "no-new-privileges", "--cap-drop", "ALL",
+            "--tmpfs", "/runthere-check", "-w", "/runthere-check", "-e", "HOME=/tmp",
+            "--entrypoint", "/bin/sh", image, "-c", system.TOOLS_SCRIPT.read_text(),
+        ]
+        found, complete = system.run_tools(command, dict(os.environ), str(self.root),
+                                           system.TOOLS_SECONDS)
+        if complete and found:  # nothing at all may mean docker failed: ask again
+            self.image_tools = (image, found)
+        elif not complete:  # stopping the docker command does not stop its container
+            subprocess.run([self.docker, "rm", "-f", name], capture_output=True)
+        return {"tools": found, "complete": complete}
+
+    def submitted(self, token_id: str, submit_id: str) -> dict | None:
+        """The job this submission already made, if the reply to it was lost."""
+        return next((job for job in self.list(token_id) if job.get("submit_id") == submit_id), None)
+
+    def unfinished(self, token_id: str) -> list[dict]:
+        return [job for job in self.list(token_id) if job["state"] not in FINISHED]
+
+    def twin(self, token_id: str, command: list[str], env: dict, timeout: int | None,
+             digest: str, workspace_key: str | None = None) -> dict | None:
+        """An unfinished job that would do exactly the same."""
+        wanted = (command, env, timeout, digest, workspace_key)
+        for job in self.unfinished(token_id):
+            if (job["id"] not in self.cancel_requested
+                    and (job["command"], job.get("env"), job["timeout"],
+                         job.get("digest"), job.get("workspace")) == wanted):
+                return job
+        return None
+
+    def create(self, token_id: str, command: list[str], env: dict,
+               timeout: int | None, reject_if_busy: bool, **details) -> dict:
+        with self.lock:
+            if reject_if_busy and self.busy():
+                raise Busy("the worker is busy; without --no-queue the job waits in line")
             job = {
                 "id": secrets.token_hex(6), "token_id": token_id, "command": command,
                 "env": env, "timeout": timeout, "state": "uploading",
                 "created": time.time(), "started": None, "finished": None, "exit_code": None,
+                **details,
             }
-            private_dir(self.directory(job["id"]))
-            private_dir(self.directory(job["id"]) / "work")
-            (self.directory(job["id"]) / "output.log").touch()
+            try:
+                private_dir(self.directory(job["id"]))
+                private_dir(self.directory(job["id"]) / "work")
+                (self.directory(job["id"]) / "output.log").touch()
+                self._update(job)
+            except BaseException:  # a full disk, most likely: leave no half-made job
+                shutil.rmtree(self.directory(job["id"]), ignore_errors=True)
+                raise
             self.jobs[job["id"]] = job
-            self._update(job)
         return job
 
     def enqueue(self, job: dict) -> None:
         with self.lock:
             if job["state"] != "uploading":  # cancelled while the upload was arriving
                 return
-            self._update(job, state="queued")
+            with contextlib.suppress(OSError):  # disk full: run it anyway, from memory
+                self._update(job, state="queued")
         self.pending.put(job["id"])
 
-    def get(self, job_id: str, token_id: str) -> dict | None:
+    def get(self, job_id: str, token_id: str, earlier: frozenset = frozenset()) -> dict | None:
         job = self.jobs.get(job_id)
-        return job if job and job["token_id"] == token_id else None
+        return job if job and (job["token_id"] == token_id or job["token_id"] in earlier) else None
 
-    def list(self, token_id: str) -> list[dict]:
+    def list(self, token_id: str, earlier: frozenset = frozenset()) -> list[dict]:
         with self.lock:
-            mine = [job for job in self.jobs.values() if job["token_id"] == token_id]
+            mine = [job for job in self.jobs.values()
+                    if job["token_id"] == token_id or job["token_id"] in earlier]
         return sorted(mine, key=lambda job: job["created"])
 
-    def cancel(self, job: dict) -> None:
+    def cancel(self, job: dict, by_owner: bool = False) -> None:
         with self.lock:
             if job["state"] in FINISHED:
                 return
+            # Not an owner's cancel if the client had asked first: that was what ended it.
+            if by_owner and job["id"] not in self.cancel_requested:
+                self.cancelled_by_owner.add(job["id"])
             self.cancel_requested.add(job["id"])
             if job["state"] != "running":
+                if job["id"] in self.cancelled_by_owner:
+                    self._note(job, "cancelled by the worker's owner")
                 self._update(job, state="cancelled", finished=time.time())
 
-    def remove(self, job_id: str) -> None:
+    def cancel_inactive(self) -> None:
+        """Cancel the queued jobs of tokens that were revoked or ran out. A thread
+        would only find that out when it got to them."""
+        with self.lock:
+            for job in self.jobs.values():
+                if job["state"] == "queued" and not self.is_active(job["token_id"]):
+                    self._update(job, state="cancelled", finished=time.time())
+
+    def forget_deleted(self) -> None:
+        """Drop finished jobs whose files `worker clean` deleted."""
+        with self.lock:
+            for job_id, job in list(self.jobs.items()):
+                if job["state"] in FINISHED and not (self.directory(job_id) / "job.json").exists():
+                    del self.jobs[job_id]
+
+    def remove(self, job_id: str) -> bool:
+        """Delete a job and its files. False, keeping the record, if some would not go."""
+        directory = self.directory(job_id)
+        _unlock(directory)
+        # The record goes last: while anything is left the job stays known, to be retried.
+        if not _delete(directory / "work"):
+            return False
         with self.lock:
             self.jobs.pop(job_id, None)
-        shutil.rmtree(self.directory(job_id), ignore_errors=True)
+        shutil.rmtree(directory, ignore_errors=True)
+        return True
 
     def purge(self, older_than_days: float) -> None:
         cutoff = time.time() - older_than_days * 86400
         with self.lock:
             jobs = list(self.jobs.values())
         for job in jobs:
-            if job["state"] in FINISHED and (job["finished"] or job["created"]) < cutoff:
+            if (job["state"] in FINISHED and (job["finished"] or job["created"]) < cutoff
+                    and not self.keeps_workspace(job)):
                 self.remove(job["id"])
+        # Revoked and expired tokens cannot come back, so their cache goes, unless a
+        # client that pairs again could still take it over.
+        kept = [self.cache_root, self.workspace_root]
+        for cache in [found for root in kept if root.is_dir() for found in root.iterdir()]:
+            with self.lock:
+                busy = any(job["state"] not in FINISHED and self._store(job) == cache.name
+                           for job in self.jobs.values())
+            if not busy and not self.keeps_cache(cache.name):
+                _delete(cache)
 
     def shutdown(self) -> None:
         self.closing = True
+        deadline = time.monotonic() + SHUTDOWN_SECONDS
         for thread in self.threads:
-            thread.join(timeout=10)
+            thread.join(timeout=max(0, deadline - time.monotonic()))
 
     def _work(self) -> None:
         while not self.closing:
@@ -141,12 +405,27 @@ class JobManager:
             try:
                 self._process(job_id)
             except Exception as exc:  # a broken job must not take the queue down
-                self._fail(job_id, exc)
+                try:
+                    self._fail(job_id, exc)
+                except Exception:  # nothing about one job may end this thread
+                    job = self.jobs.get(job_id)
+                    if job:
+                        job.update(state="failed", exit_code=127, finished=time.time())
 
     def _process(self, job_id: str) -> None:
+        # While the owner has paused the worker, or it runs on a battery it must not use,
+        # this thread holds the job it took.
+        while True:
+            if not owner.wait_until_resumed(self.control, lambda: self.closing):
+                return  # still queued
+            if not self.holding_for_power():
+                break
+            if self.closing:
+                return
+            time.sleep(0.2)
         with self.lock:
             job = self.jobs.get(job_id)
-            if not job or job["state"] != "queued":
+            if self.closing or not job or job["state"] != "queued":
                 return
             if not self.is_active(job["token_id"]):
                 self._update(job, state="cancelled", finished=time.time())
@@ -159,59 +438,158 @@ class JobManager:
         if not job:
             return
         try:
-            with open(self.directory(job_id) / "output.log", "a") as log:
-                log.write(f"runthere: could not run the job: {exc}\n")
+            reason = str(exc)
+            if isinstance(exc, FileNotFoundError) and exc.filename == job["command"][0]:
+                reason = f"'{exc.filename}' was not found on the worker"
+                if exc.filename == "python":
+                    reason += " (try python3)"
+                elif len(job["command"]) == 1 and any(c in exc.filename for c in " |&;<>"):
+                    reason += " (for a shell line, use: -- sh -c '...')"
+            # A program's name need not be text that UTF-8 can hold.
+            with open(self.directory(job_id) / "output.log", "a", encoding="utf-8",
+                      errors="backslashreplace") as log:
+                log.write(f"runthere: could not run the job: {reason}\n")
             self._update(job, state="failed", exit_code=127, finished=time.time())
         except OSError:  # for example a full disk; keep the state right in memory
             job.update(state="failed", exit_code=127, finished=time.time())
+            owner.note_job_state(self.control, job, {"state": "failed"})
 
-    def _command(self, job: dict) -> tuple[list[str], dict]:
-        work = self.directory(job["id"]) / "work"
-        cache = private_dir(self.cache_root / job["token_id"])
-        environment = {
-            key: value for key, value in os.environ.items()
-            if key in ENV_NAMES or key.startswith(ENV_PREFIXES)
-        }
-        job_env = {"PYTHONUNBUFFERED": "1", "RUNTHERE_JOB_ID": job["id"], **job["env"]}
+    def _command(self, job: dict, work: Path) -> tuple[list[str], dict]:
+        directory = self.directory(job["id"])
+        cache = private_dir(self.cache_root / self._store(job))
+        environment = job_environment()
+        # The job's name comes last: it is how its processes are found again.
+        job_env = {"PYTHONUNBUFFERED": "1", **job["env"], "RUNTHERE_JOB_ID": job["id"]}
 
         if not self.docker_image:
             environment.update({"RUNTHERE_CACHE": str(cache), **job_env})
-            return job["command"], environment
+            if not (self.limits.memory_mb or self.limits.cpus):
+                return job["command"], environment
+            program = bounds.find_systemd_run()
+            if not program:  # never run a job without the limit that was asked for
+                raise RunthereError("systemd-run is gone, so the owner's limits cannot be applied")
+            bounds.check_program(job["command"][0], str(work), environment)
+            return bounds.scope(self.limits, program) + job["command"], environment
 
+        if not self.docker:
+            raise RunthereError("the docker command is not installed")
+        # A file, not -e options: every user of this machine can read a command line.
+        _write_env_file(directory / ENV_FILE,
+                        {"HOME": "/tmp", "RUNTHERE_CACHE": "/cache", **job_env})
         argv = [
-            "docker", "run", "--rm", "--init", "--name", f"runthere-{job['id']}",
+            self.docker, "run", "--rm", "--init", "--name", f"runthere-{job['id']}",
             "--user", f"{os.getuid()}:{os.getgid()}",
             "--security-opt", "no-new-privileges", "--cap-drop", "ALL",
             "-v", f"{work}:/work", "-w", "/work", "-v", f"{cache}:/cache",
-            "-e", "HOME=/tmp", "-e", "RUNTHERE_CACHE=/cache",
+            "--env-file", str(directory / ENV_FILE),
         ]
+        argv += bounds.docker_flags(self.limits)
         if self.docker_gpus:
             argv += ["--gpus", "all"]
-        for key, value in job_env.items():
-            argv += ["-e", f"{key}={value}"]
+        if self.docker_network:
+            argv += ["--network", self.docker_network]
         return argv + [self.docker_image, *job["command"]], dict(os.environ)
 
     def _run(self, job: dict) -> None:
-        argv, environment = self._command(job)
         directory = self.directory(job["id"])
-        with open(directory / "output.log", "ab") as log:
-            process = subprocess.Popen(
-                argv, cwd=directory / "work", env=environment, stdin=subprocess.DEVNULL,
-                stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
-            )
-
+        if self.disk_low():
+            self._say(job, f"not started: the worker's disk has less than "
+                           f"{self.limits.min_free_mb} MB free, which its owner keeps free")
+            self._update(job, state="failed", exit_code=125, finished=time.time())
+            return
+        stopped: list = []  # why a limit ended it, for the log
+        keeper = None
         try:
-            outcome = self._supervise(job, process)
+            work = directory / "work"
+            if job.get("workspace") and workspace.supported():
+                work = self._prepare_workspace(job)
+            argv, environment = self._command(job, work)
+            log_path = directory / "output.log"
+            with open(log_path, "ab") as log:
+                reading, writing = os.pipe() if self.limits.log_mb else (None, None)
+                try:
+                    process = subprocess.Popen(
+                        # The docker command must not start in the folder of uploaded files.
+                        argv, cwd=directory if self.docker_image else work,
+                        env=environment, stdin=subprocess.DEVNULL,
+                        stdout=log if writing is None else writing,
+                        stderr=subprocess.STDOUT, start_new_session=True,
+                    )
+                except BaseException:
+                    if reading is not None:
+                        os.close(reading)
+                    raise
+                finally:
+                    if writing is not None:
+                        os.close(writing)
+            try:
+                if reading is not None:
+                    keeper = bounds.LogKeeper(reading, log_path, self.limits.log_mb)
+                bounds.lower_priority(process.pid, self.limits.nice)
+                with contextlib.suppress(OSError):  # for finding it again after a crash
+                    self._update(job, pid=process.pid, born=processes.started(process.pid))
+                outcome = self._supervise(job, process, stopped, work)
+            finally:
+                try:
+                    self._clean_up(job, process)
+                finally:
+                    if keeper:
+                        keeper.finish()
         finally:
-            self._clean_up(job, process)
+            with contextlib.suppress(FileNotFoundError):
+                (directory / ENV_FILE).unlink()
+            self._park(job)  # before what the job changed is listed
         code = process.wait()
         state = outcome or ("succeeded" if code == 0 else "failed")
-        self._update(job, state=state, exit_code=code, finished=time.time())
+        if not outcome and self.limits.memory_mb and code in (-signal.SIGKILL, 128 + signal.SIGKILL):
+            stopped.append("the job was killed (SIGKILL). The worker's owner limits it to "
+                           f"{self.limits.memory_mb} MB of memory, which may be why")
+        for reason in stopped:
+            self._say(job, reason)
+        if state == "cancelled":  # say so if it was not the client, which would try again
+            if job["id"] in self.cancelled_by_owner:
+                self._note(job, "cancelled by the worker's owner")
+            elif job["id"] not in self.cancel_requested:
+                self._note(job, "cancelled because the worker was stopped")
+        # Listed before the job counts as finished, so a client never sees half a list.
+        changes = self._changes_made(job)
+        self._update(job, state=state, exit_code=code, finished=time.time(), changes=changes)
 
-    def _supervise(self, job: dict, process: subprocess.Popen) -> str | None:
-        """Wait for the job, stopping it if asked to. Returns why it was stopped."""
-        deadline = time.monotonic() + job["timeout"] if job["timeout"] else None
+    def _say(self, job: dict, text: str) -> None:
+        """A line of runthere's own in a job's output, and in the owner's log."""
+        self._note(job, text)
+        self.control.log("limit", job=job["id"], token=job["token_id"], reason=text)
+
+    def _note(self, job: dict, text: str) -> None:
+        """A line of runthere's own in a job's output."""
+        with contextlib.suppress(OSError):
+            with open(self.directory(job["id"]) / "output.log", "a", encoding="utf-8",
+                      errors="backslashreplace") as log:
+                log.write(f"runthere: {text}\n")
+
+    def _changes_made(self, job: dict) -> dict | None:
+        """The counts of what the job changed; None if they could not be worked out."""
+        already = job["id"] in self.cancel_requested  # that was what ended the job
+
+        def cancelled() -> bool:
+            return self.closing or (not already and job["id"] in self.cancel_requested)
+
+        try:
+            return results.counts(results.scan(self.directory(job["id"]), cancelled))
+        except Exception:  # whatever the job left behind, its outcome stands
+            return None
+
+    def _supervise(self, job: dict, process: subprocess.Popen, stopped: list,
+                   work: Path) -> str | None:
+        """Wait for the job, stopping it if asked to or past a limit. Returns why it
+        was stopped, and adds what to tell about a limit to `stopped`."""
+        allowed, most = job["timeout"], self.limits.max_timeout
+        capped = bool(most) and (not allowed or most < allowed)
+        allowed = most if capped else allowed
+        deadline = time.monotonic() + allowed if allowed else None
         check_revoked = time.monotonic() + 1
+        check_free = time.monotonic() + FREE_SECONDS
+        check_size = time.monotonic() + DISK_SECONDS
         while process.poll() is None:
             if time.monotonic() > check_revoked:
                 check_revoked = time.monotonic() + 1
@@ -223,6 +601,23 @@ class JobManager:
                 outcome = "cancelled"
             elif deadline and time.monotonic() > deadline:
                 outcome = "timeout"
+                if capped:
+                    stopped.append(f"stopped: the worker's owner allows a job at most {most} s")
+            if not outcome and time.monotonic() > check_free:
+                check_free = time.monotonic() + FREE_SECONDS
+                if self.disk_low():
+                    outcome = "failed"
+                    stopped.append(f"stopped: the worker's disk has less than "
+                                   f"{self.limits.min_free_mb} MB free, which its owner keeps free")
+            if not outcome and self.limits.job_disk_mb and time.monotonic() > check_size:
+                began = time.monotonic()
+                used = bounds.folder_bytes(work)
+                # A large tree takes long to measure: then look less often.
+                check_size = time.monotonic() + max(DISK_SECONDS, 20 * (time.monotonic() - began))
+                if used > self.limits.job_disk_mb << 20:
+                    outcome = "failed"
+                    stopped.append(f"stopped: the job's folder took {used >> 20} MB, over the "
+                                   f"{self.limits.job_disk_mb} MB the worker's owner allows")
             if outcome:
                 self._terminate(job, process)
                 return outcome
@@ -230,23 +625,41 @@ class JobManager:
         return None
 
     def _terminate(self, job: dict, process: subprocess.Popen) -> None:
-        if self.docker_image:
-            subprocess.run(["docker", "stop", "-t", "5", f"runthere-{job['id']}"], capture_output=True)
-        _signal_group(process, signal.SIGTERM)
-        try:
-            process.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            _signal_group(process, signal.SIGKILL)
+        """Ask everything the job started to end; `_clean_up` kills what does not."""
+        if self.docker_image and self.docker:
+            subprocess.run([self.docker, "stop", "-t", "5", f"runthere-{job['id']}"],
+                           capture_output=True)
+        processes.send(processes.of_job(job["id"], process.pid), signal.SIGTERM)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            if process.poll() is not None and not processes.of_job(job["id"], process.pid):
+                return
+            time.sleep(0.1)
 
     def _clean_up(self, job: dict, process: subprocess.Popen) -> None:
         # Stop anything the job left running in the background.
-        _signal_group(process, signal.SIGKILL)
-        if self.docker_image:
-            subprocess.run(["docker", "rm", "-f", f"runthere-{job['id']}"], capture_output=True)
+        processes.kill_job(job["id"], process.pid)
+        if self.docker_image and self.docker:
+            subprocess.run([self.docker, "rm", "-f", f"runthere-{job['id']}"], capture_output=True)
 
 
-def _signal_group(process: subprocess.Popen, signum: int) -> None:
-    try:
-        os.killpg(process.pid, signum)
-    except (ProcessLookupError, PermissionError):
-        pass
+def env_file_problem(settings: dict) -> str | None:
+    """Why these variables cannot be handed to Docker in a file, or None."""
+    for name, value in settings.items():
+        if "\n" in value or "\r" in value:
+            return f"with Docker, the value of {name} cannot contain a line break"
+        if len(f"{name}={value}".encode("utf-8", "surrogatepass")) > MAX_ENV_LINE:
+            return f"with Docker, the value of {name} is too long (the limit is 64 KB)"
+    return None
+
+
+def _write_env_file(path: Path, settings: dict) -> None:
+    """What `docker run --env-file` reads: one KEY=VALUE per line, taken literally."""
+    problem = env_file_problem(settings)
+    if problem:
+        raise RunthereError(problem)
+    text = "".join(f"{name}={value}\n" for name, value in settings.items())
+    with contextlib.suppress(FileNotFoundError):
+        path.unlink()
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as handle:
+        handle.write(text.encode("utf-8", "surrogateescape"))

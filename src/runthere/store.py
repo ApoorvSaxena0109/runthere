@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import json
 import os
 import tempfile
 from pathlib import Path
+
+from . import portable
 
 
 def home() -> Path:
@@ -27,21 +28,34 @@ def server_dir() -> Path:
 
 def read_json(path: Path, default):
     try:
-        return json.loads(path.read_text())
+        return json.loads(portable.retry(path.read_text))
     except FileNotFoundError:
         return default
 
 
-def write_json(path: Path, data) -> None:
-    """Replace the file in one step, readable by the owner only."""
+def write_json(path: Path, data, compact: bool = False) -> None:
+    """Replace the file in one step, readable by the owner only. `compact` is for
+    lists of many files, which take several times as long to write indented."""
     fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=".tmp-")
-    with os.fdopen(fd, "w") as handle:
-        json.dump(data, handle, indent=2)
-    os.replace(temporary, path)
+    try:
+        with os.fdopen(fd, "w") as handle:
+            if compact:
+                handle.write(json.dumps(data, separators=(",", ":")))
+            else:
+                json.dump(data, handle, indent=2)
+            handle.flush()
+            os.fsync(handle.fileno())  # or a crash can leave an empty file in its place
+        portable.replace(temporary, path)
+    except BaseException:
+        os.unlink(temporary)
+        raise
 
 
 @contextlib.contextmanager
 def locked(path: Path):
     with open(path, "a") as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX)
-        yield
+        portable.lock(handle)
+        try:
+            yield
+        finally:
+            portable.unlock(handle)

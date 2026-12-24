@@ -1,0 +1,99 @@
+"""What a release depends on: the version, the changelog entry, the package
+metadata, the page PyPI would show and the workflow that publishes.
+
+Python 3.9 has no tomllib, so pyproject.toml is read as text.
+"""
+
+import re
+import unittest
+from pathlib import Path
+
+from runthere import __version__
+
+ROOT = Path(__file__).resolve().parents[1]
+WORKFLOWS = ROOT / ".github" / "workflows"  # not part of the sdist
+SITE = "https://apoorvsaxena0109.github.io/runthere/"
+
+
+def read(*parts) -> str:
+    return ROOT.joinpath(*parts).read_text(encoding="utf-8")
+
+
+def changelog_entry() -> tuple:
+    """The heading of this version's section of CHANGELOG.md, and its text."""
+    found = re.search(rf"(?m)^## \[{re.escape(__version__)}\] - (.*)\n((?:(?!## |\[[^\]\n]*\]: ).*\n)*)",
+                      read("CHANGELOG.md"))
+    return (found[1], found[2]) if found else ("", "")
+
+
+class VersionTests(unittest.TestCase):
+    def test_the_two_version_numbers_agree(self):
+        declared = re.search(r'(?m)^version = "([^"]+)"$', read("pyproject.toml"))[1]
+        self.assertEqual(declared, __version__)
+
+    def test_the_changelog_has_a_dated_entry_for_this_version(self):
+        date, text = changelog_entry()
+        self.assertRegex(date, r"^\d{4}-\d{2}-\d{2}$")
+        self.assertTrue(text.strip())
+
+    def test_the_changelog_entry_works_as_release_notes(self):
+        # The entry is copied to the GitHub release, where a relative link leads nowhere.
+        links = re.findall(r"\]\(([^)\s]+)\)", changelog_entry()[1])
+        self.assertEqual([link for link in links if not link.startswith("https://")], [])
+
+
+class MetadataTests(unittest.TestCase):
+    def test_the_project_links_include_the_website(self):
+        text = read("pyproject.toml")
+        urls = dict(re.findall(r'(?m)^(\w+) = "(https://[^"]+)"$', text))
+        self.assertEqual(urls.get("Homepage"), SITE)
+        self.assertLessEqual({"Documentation", "Repository", "Issues", "Changelog"}, set(urls))
+
+    def test_the_classifiers_list_the_python_versions_ci_tests(self):
+        if not WORKFLOWS.is_dir():
+            self.skipTest("the workflows are not part of the source archive")
+        matrix = re.search(r"(?m)^ +python: \[(.+)\]$", read(".github", "workflows", "ci.yml"))[1]
+        tested = re.findall(r'"(3\.\d+)"', matrix)
+        listed = re.findall(r'"Programming Language :: Python :: (3\.\d+)"', read("pyproject.toml"))
+        self.assertEqual(listed, tested)
+
+
+class ReadmeAsPackagePageTests(unittest.TestCase):
+    """PyPI shows the README of the release, and it cannot be changed afterwards."""
+
+    def test_every_link_and_image_is_absolute(self):
+        text = read("README.md")
+        links = (re.findall(r"\]\(([^)\s]+)\)", text)
+                 + re.findall(r"""(?:src|srcset|href)=["']([^"']+)["']""", text))
+        self.assertEqual([link for link in links if not link.startswith(("https://", "#"))], [])
+
+    def test_it_does_not_say_that_there_is_no_release(self):
+        text = " ".join(read("README.md").lower().split())
+        for claim in ("no release", "not on pypi", "not yet on pypi", "unreleased"):
+            self.assertNotIn(claim, text)
+
+
+class WorkflowTests(unittest.TestCase):
+    def setUp(self):
+        if not WORKFLOWS.is_dir():
+            self.skipTest("the workflows are not part of the source archive")
+
+    def test_every_action_is_pinned_to_a_commit(self):
+        for workflow in sorted(WORKFLOWS.glob("*.yml")):
+            for used in re.findall(r"(?m)^\s*(?:- )?uses: (\S+)", workflow.read_text()):
+                if used.startswith("./"):
+                    continue
+                with self.subTest(workflow=workflow.name, action=used):
+                    self.assertRegex(used, r"@[0-9a-f]{40}$")
+
+    def test_publishing_to_pypi_is_opt_in_and_uses_no_stored_token(self):
+        text = read(".github", "workflows", "release.yml")
+        job = text[text.index("\n  pypi:\n"):]
+        self.assertIn("if: vars.PUBLISH_TO_PYPI == 'true'", job)
+        self.assertIn("id-token: write", job)
+        self.assertRegex(job, r"environment:\s+name: pypi\n")
+        self.assertNotRegex(text, r"secrets\.|password:|PYPI_API_TOKEN")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,7 +1,7 @@
+import errno
 import io
 import os
 import socket
-import tarfile
 import tempfile
 import threading
 import time
@@ -9,7 +9,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from runthere import RunthereError, archive, security, server as server_module, system
+from test_results import FakeWorker
+from workercase import sha
+
+from runthere import RunthereError, blobs, download, results, security
+from runthere import server as server_module, store, system
 from runthere.auth import WorkerAuth
 from runthere.client import Worker, pair
 from runthere.jobs import FINISHED, JobManager
@@ -22,45 +26,58 @@ def temporary_directory(case: unittest.TestCase) -> Path:
     return Path(temporary.name).resolve()
 
 
-class ArchiveRobustnessTests(unittest.TestCase):
+class ResultRobustnessTests(unittest.TestCase):
     def setUp(self):
         self.root = temporary_directory(self)
-        self.source = self.root / "source"
-        self.source.mkdir()
+        self.source = self.root / "job" / "work" / "results"
+        self.source.mkdir(parents=True)
+        (self.root / "job" / results.RECORD).write_text("[]")
+        self.out = self.root / "out"
+        self.out.mkdir()
+        patch = mock.patch.dict(os.environ, {"RUNTHERE_HOME": str(self.root / "home")})
+        patch.start()
+        self.addCleanup(patch.stop)
 
-    def pack(self) -> bytes:
-        bundle = io.BytesIO()
-        archive.pack_project(self.source, bundle)
-        return bundle.getvalue()
+    def round_trip(self) -> download.Report:
+        """Fetch the job's `results` folder through the listing and the frames."""
+        job = self.root / "job"
+
+        def fetch(job_id, entries):
+            stream = io.BytesIO()
+            for path, offset in entries:
+                results.send(job, path, offset, stream.write,
+                             lambda digest, size: mock.Mock())
+            stream.seek(0)
+            return mock.Mock(), stream
+
+        worker = mock.Mock(files=lambda job_id, request: results.describe(job, request),
+                           fetch=fetch)
+        return download.download(worker, "0" * 12, self.out, paths=["results"])
 
     def test_hard_linked_files_survive_the_round_trip(self):
         (self.source / "one").write_text("same")
         os.link(self.source / "one", self.source / "two")
-        archive.extract(io.BytesIO(self.pack()), self.root / "out")
-        self.assertEqual((self.root / "out" / "two").read_text(), "same")
+        self.round_trip()
+        self.assertEqual((self.out / "results" / "two").read_text(), "same")
 
-    def test_cut_archive_leaves_no_partial_file(self):
-        (self.source / "big").write_bytes(os.urandom(1 << 20))
-        data = self.pack()
-        with self.assertRaises((RunthereError, tarfile.TarError, EOFError, OSError)):
-            archive.extract(io.BytesIO(data[: len(data) // 2]), self.root / "out")
-        self.assertEqual(list((self.root / "out").iterdir()), [])
+    def test_a_cut_download_leaves_no_partial_file(self):
+        data = os.urandom(1 << 20)
+        worker = FakeWorker({"big": data})
+        worker.stream = blobs.header(sha(data), len(data), 0)
+        worker.stream += data[: len(data) // 2]
+        with mock.patch.object(download.time, "sleep"), self.assertRaises(RunthereError):
+            download.download(worker, "0" * 12, self.out, changed=True)
+        self.assertEqual([p for p in self.out.rglob("*") if not p.is_dir()], [])
 
     def test_only_the_requested_path_is_accepted(self):
-        (self.source / "wanted").write_text("x")
-        (self.source / "planted").write_text("x")
+        worker = FakeWorker({"results/wanted": b"x", "results/planted": b"x"})
         with self.assertRaisesRegex(RunthereError, "not asked for"):
-            archive.extract(io.BytesIO(self.pack()), self.root / "out", within="wanted")
+            download.download(worker, "0" * 12, self.out, paths=["results/wanted"])
 
     def test_unicode_names(self):
         (self.source / "données ü.txt").write_text("ok")
-        archive.extract(io.BytesIO(self.pack()), self.root / "out")
-        self.assertEqual((self.root / "out" / "données ü.txt").read_text(), "ok")
-
-    def test_unpacked_size_limit(self):
-        (self.source / "zeros").write_bytes(bytes(1 << 20))
-        with self.assertRaisesRegex(RunthereError, "too large"):
-            archive.extract(io.BytesIO(self.pack()), self.root / "out", max_bytes=1000)
+        self.round_trip()
+        self.assertEqual((self.out / "results" / "données ü.txt").read_text(), "ok")
 
 
 class StateTests(unittest.TestCase):
@@ -80,6 +97,16 @@ class StateTests(unittest.TestCase):
         token_id, _, expires = auth.issue("a\x1b[2Jb\n", token_days=0)
         self.assertEqual(auth.list_tokens()[token_id]["label"], "a[2Jb")
         self.assertIsNone(expires)
+
+    def test_a_failed_write_keeps_the_old_file_and_leaves_no_litter(self):
+        path = self.root / "state.json"
+        store.write_json(path, {"old": True})
+        full = OSError(errno.ENOSPC, "No space left on device")
+        with mock.patch.object(store.json, "dump", side_effect=full):
+            with self.assertRaises(OSError):
+                store.write_json(path, {"new": True})
+        self.assertEqual(store.read_json(path, None), {"old": True})
+        self.assertEqual([p.name for p in self.root.iterdir()], ["state.json"])
 
     def test_job_cancelled_during_upload_never_runs(self):
         jobs = JobManager(self.root / "jobs", self.root / "cache")
@@ -128,7 +155,7 @@ class ServerRobustnessTests(unittest.TestCase):
         self.project.mkdir()
         (root / "server").mkdir()
         self.server = WorkerServer(("127.0.0.1", 0), root / "server", max_upload_mb=1)
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        threading.Thread(target=self.server.serve_forever, args=(0.05,), daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
         self.port = self.server.server_address[1]
@@ -147,7 +174,7 @@ class ServerRobustnessTests(unittest.TestCase):
 
     def test_revoking_stops_a_running_job(self):
         worker = Worker(self.token())
-        job, _, _ = worker.submit(self.project, ["sleep", "60"])
+        job = worker.submit(self.project, ["sleep", "60"]).job
         self.state_of(job["id"], {"running"})
         for token_id in list(self.server.auth.list_tokens()):
             self.server.auth.revoke(token_id)
@@ -155,8 +182,8 @@ class ServerRobustnessTests(unittest.TestCase):
 
     def test_jobs_queue_for_a_free_slot(self):
         worker = Worker(self.token())
-        first, _, _ = worker.submit(self.project, ["sleep", "1"])
-        second, _, _ = worker.submit(self.project, ["true"])
+        first = worker.submit(self.project, ["sleep", "1"]).job
+        second = worker.submit(self.project, ["true"]).job
         self.state_of(first["id"], {"running"})
         self.assertEqual(self.server.jobs.jobs[second["id"]]["state"], "queued")
         self.assertEqual(self.state_of(second["id"], FINISHED), "succeeded")
@@ -164,13 +191,18 @@ class ServerRobustnessTests(unittest.TestCase):
     def test_queue_survives_an_unexpected_error(self):
         worker = Worker(self.token())
         with mock.patch.object(self.server.jobs, "_command", side_effect=RuntimeError("boom")):
-            broken, _, _ = worker.submit(self.project, ["true"])
+            broken = worker.submit(self.project, ["true"]).job
             self.assertEqual(self.state_of(broken["id"], FINISHED), "failed")
-        fine, _, _ = worker.submit(self.project, ["true"])
+        fine = worker.submit(self.project, ["true"]).job
         self.assertEqual(self.state_of(fine["id"], FINISHED), "succeeded")
 
     def test_upload_limit(self):
         (self.project / "data").write_bytes(os.urandom(2 << 20))
+        with self.assertRaisesRegex(RunthereError, "over the worker's"):
+            Worker(self.token()).submit(self.project, ["true"])
+
+    def test_upload_limit_counts_unpacked_bytes(self):
+        (self.project / "zeros").write_bytes(bytes(2 << 20))  # a few KB compressed
         with self.assertRaisesRegex(RunthereError, "over the worker's"):
             Worker(self.token()).submit(self.project, ["true"])
 

@@ -1,0 +1,382 @@
+# Getting started
+
+The [quick start](../README.md#quick-start) gets one job running. This page explains the rest.
+
+Two words are used throughout: the **worker** is the machine that does the work, the **client** is the machine you type on. One machine can be both.
+
+## Contents
+
+- [Before you start](#before-you-start)
+- [Install](#install)
+- [Windows](#windows)
+- [Pair the machines](#pair-the-machines)
+- [Connect with a token instead of a code](#connect-with-a-token-instead-of-a-code)
+- [What is sent to the worker](#what-is-sent-to-the-worker)
+- [Get results back](#get-results-back)
+- [Long jobs](#long-jobs)
+- [Dependencies and large data](#dependencies-and-large-data)
+- [Run jobs in Docker](#run-jobs-in-docker)
+- [When the client cannot reach the worker](#when-the-client-cannot-reach-the-worker)
+- [Several machines](#several-machines)
+- [Keep the worker running](#keep-the-worker-running)
+- [Stay in charge of the worker](#stay-in-charge-of-the-worker)
+- [Take access back](#take-access-back)
+- [Uninstall](#uninstall)
+- [runthere or plain SSH](#runthere-or-plain-ssh)
+
+## Before you start
+
+- Python 3.9 or newer on both machines.
+- The worker needs Linux or macOS. The client can be Linux, macOS or [Windows](#windows).
+- The client must be able to open a TCP connection to the worker, on port 7722 by default. Two machines on the same network or the same VPN (such as Tailscale or WireGuard) usually can. Otherwise see [the SSH tunnel](#when-the-client-cannot-reach-the-worker).
+- Optional, on the worker: Docker for isolation, and `nvidia-smi` for GPU reporting.
+
+## Install
+
+On both machines, use one of these. Both need git.
+
+```bash
+uv tool install git+https://github.com/ApoorvSaxena0109/runthere
+```
+
+```bash
+pipx install git+https://github.com/ApoorvSaxena0109/runthere
+```
+
+With uv already there, on Linux or macOS, one line does the same and also works without git. It saves the [install script](../install.sh) under its own name, where you can read it, and runs it:
+
+```bash
+curl -fsSLo runthere-install.sh https://raw.githubusercontent.com/ApoorvSaxena0109/runthere/main/install.sh && sh runthere-install.sh
+```
+
+The script runs `uv tool install` and nothing else that changes your machine: it does not install uv, start a worker, install a service or edit your shell's files. If uv is missing, it says where to get it and stops.
+
+Without git, install from the source archive:
+
+```bash
+uv tool install https://github.com/ApoorvSaxena0109/runthere/archive/refs/heads/main.tar.gz
+```
+
+```bash
+pipx install https://github.com/ApoorvSaxena0109/runthere/archive/refs/heads/main.tar.gz
+```
+
+On Debian and Ubuntu, pipx comes from `sudo apt install pipx`; other systems are covered in [the pipx instructions](https://pipx.pypa.io/). uv has [its own installer](https://docs.astral.sh/uv/getting-started/installation/).
+
+These commands install the newest code. The [releases page](https://github.com/ApoorvSaxena0109/runthere/releases) has the wheel of each version, which `uv tool install` and `pipx install` also accept, as a downloaded file or as its address.
+
+**Update** to the newest code, on both machines:
+
+```bash
+uv tool install --reinstall git+https://github.com/ApoorvSaxena0109/runthere
+```
+
+```bash
+pipx install --force git+https://github.com/ApoorvSaxena0109/runthere
+```
+
+Restart `runthere serve` afterwards. Commands may still change between versions, so install the same code on both machines.
+
+## Windows
+
+Windows can be the client: `pair`, `login`, `check`, `run`, `jobs`, `wait`, `logs`, `pull` and `agent install` run natively, in PowerShell, Command Prompt or Git Bash. It cannot be the worker. To lend a Windows PC's compute, install runthere inside [WSL2](https://learn.microsoft.com/windows/wsl/install) and start the worker there.
+
+For a worker inside WSL2:
+
+- Keep the window that runs `runthere serve` open. WSL shuts down when no Windows program is using it, and a [background service does not keep it running](https://learn.microsoft.com/windows/wsl/systemd).
+- From Windows on the same PC, pair with `runthere pair --ip 127.0.0.1`.
+- Another computer cannot reach the address `serve` prints in WSL's default network mode. See [WSL networking](https://learn.microsoft.com/windows/wsl/networking) for mirrored mode or port forwarding.
+
+With Python 3.9 or newer and [git](https://git-scm.com/download/win) installed, in PowerShell or Command Prompt:
+
+```powershell
+py -m pip install --user pipx
+py -m pipx ensurepath
+py -m pipx install git+https://github.com/ApoorvSaxena0109/runthere
+```
+
+Open a new terminal afterwards so that the `runthere` command is found. Windows PowerShell has no `&&`, so type the commands of the quick start one at a time.
+
+Your command runs on the worker, so write it for Linux or macOS:
+
+- Windows PowerShell 5.1 loses double quotes inside a command, as in `-- sh -c 'echo "$HOME dir"'`. Use PowerShell 7 or Git Bash, or put the command in a `.sh` file and run `-- sh that-file.sh`.
+- Git Bash rewrites an argument that starts with `/` into a Windows path, so `-- ls /etc/hostname` arrives as `C:/Program Files/Git/etc/hostname`. Put `MSYS_NO_PATHCONV=1` in front of the command to stop that.
+- Use `/` in paths inside the command: `python3 src/train.py`. In `-o` and `pull`, either slash works.
+- Save shell scripts with LF line endings. With git, add `*.sh text eol=lf` to `.gitattributes`.
+- Windows records no execute permission, so files that start with `#!` are uploaded as executable and other files are not.
+
+A result whose name Windows cannot hold (such as `run:1.log` or `nul`), or that differs from another only in capitals, is not written, and runthere says which. The other files are downloaded.
+
+Without Developer Mode, Windows may not allow links: `agent install` then writes a copy of the skill for Claude Code instead of linking it.
+
+## Pair the machines
+
+On the worker:
+
+```bash
+runthere serve
+```
+
+On the client, with the address it printed:
+
+```bash
+runthere pair --ip 192.168.1.42
+```
+
+Type the pairing code when asked. Capital letters and the dash do not matter.
+
+- The code works once, for 10 minutes, and is cancelled after 5 wrong attempts. For a new one, run `runthere code` on the worker.
+- Pairing creates a token. The client saves it and does not show it; `runthere token` prints it when you need it elsewhere. It stays valid while you use it: it ends after 30 days without use, and at the latest 180 days after pairing. `serve --token-days N` and `--max-days N` change the two numbers, and `--no-renew` gives a fixed end date instead. The worker shows these terms with every pairing code, and `runthere check` on the client shows your dates.
+- The worker is saved under its hostname. Choose a name with `--name`.
+- `runthere pair` without `--ip` asks for the address too. If the worker listens on another port, add `--port`.
+
+### Both ends at once, over SSH (experimental)
+
+If you already log in to the worker with SSH, one command on the client does the steps above:
+
+```bash
+runthere setup user@192.168.1.42
+```
+
+It looks at the other machine, lists what it is going to do and waits for you to type `yes`. Then it installs runthere there if it is missing (that machine needs uv or pipx), offers the [background service](#keep-the-worker-running), which lists what it writes and asks you again, opens a pairing code over SSH and pairs with it. No code or token is shown.
+
+On Linux, add `--boot` if the worker must keep running after you have logged out of it. With `--no-service` nothing is installed to run in the background: if `serve` is not already running there, start it yourself and pair as above.
+
+## Connect with a token instead of a code
+
+This suits a container, a CI-like set-up or an agent's environment. On the worker, while `runthere serve` runs:
+
+```bash
+runthere new-token --name my-agent --token-days 7
+```
+
+It prints an `rt_...` token once. On the client, either set it in the environment, which writes no file:
+
+```bash
+export RUNTHERE_TOKEN="rt_..."
+```
+
+or save it, pasting the token when asked:
+
+```bash
+runthere login
+```
+
+The token contains the worker's address. `new-token` uses the address of the worker's main network connection; give another, such as a VPN address, with `--ip`.
+
+## What is sent to the worker
+
+`runthere run` sends the current folder, or the one given with `--dir`. It refuses your home folder and `/`. After the first time, only contents the worker does not already hold are sent, and an interrupted upload continues on the next run.
+
+Never sent:
+
+- `.git`, `.DS_Store`, `node_modules`, `.venv`, `venv`
+- caches: `__pycache__`, `*.pyc`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`
+- files that usually hold secrets: `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`, `.ssh`, `.aws`, `.netrc`, `.npmrc`, `.pypirc`
+- runthere's own `.runthere` folder and partial downloads
+- symbolic links and special files
+
+Add your own patterns, one per line, to a file called `.runthereignore`, for example `data/` or `*.mp4`. The built-in list is a safety net, not a secret scanner: a password in an ordinary source file is sent with it.
+
+The command runs in a new folder that holds exactly these files. It is run directly, not through a shell: for `&&`, pipes or variables, use `-- sh -c '...'`. Jobs get no keyboard input.
+
+## Get results back
+
+Files a job writes stay on the worker until you ask for them.
+
+| You want | Type |
+|---|---|
+| One file or folder, when the job ends | `runthere run -o dist/ -- make release` |
+| Everything the job added or changed, if it succeeds | `runthere run --changed -- make` |
+| To see what a finished job changed | `runthere jobs <job-id>` |
+| A file from an earlier job | `runthere pull <job-id> path/to/file` |
+
+**Your work is not overwritten.** If a file differs locally from what the job started with, runthere keeps yours, says so, exits with 125 and prints a command that fetches the job's version into another folder. Files the job deleted are listed, never deleted locally. Dotfiles, agent instruction files such as `CLAUDE.md` and key files are written only when you name them, and nothing is ever written into `.git`. The [reference](reference.md#getting-results) has the exact rules.
+
+Treat what comes back as code from another machine.
+
+## Long jobs
+
+```bash
+runthere run --detach -- python3 train.py
+```
+
+It prints a job ID. Come back with:
+
+```bash
+runthere logs <job-id> --follow
+```
+
+```bash
+runthere wait <job-id> -o checkpoints/
+```
+
+Other things to know:
+
+- `runthere jobs` lists your jobs, `runthere cancel <job-id>` stops one and `runthere rm <job-id>` deletes a finished one from the worker.
+- A dropped connection does not stop a job. Ctrl+C in `runthere run` does.
+- Running the same command on the same files while a job is unfinished attaches to it. `--new` starts another.
+- One job runs at a time and others wait in a queue. `runthere serve --slots 2` runs two; `--no-queue` fails instead of waiting.
+- `--timeout SECONDS` stops a job that runs too long.
+- `--tail N` shows only the last N lines of output, at the end.
+- `--workspace` keeps the project's folder on the worker, so that a build continues from the last one. See [Keeping a workspace](reference.md#keeping-a-workspace).
+- The worker deletes finished jobs after 7 days (`serve --keep-days`). Fetch what you need before then.
+
+## Dependencies and large data
+
+runthere installs nothing. A job uses the programs on the worker, found through the `PATH` that `runthere serve` was started with. So activate a virtual or conda environment on the worker **before** starting `serve`, or use Docker.
+
+`$RUNTHERE_CACHE` is a folder on the worker that stays between your jobs. Keep datasets or environments there instead of sending them each time:
+
+```bash
+runthere run -- sh -c 'test -f "$RUNTHERE_CACHE/data.bin" || ./download.sh "$RUNTHERE_CACHE"; python3 train.py'
+```
+
+Jobs do not get the worker's other environment variables. Pass what a job needs with `--env NAME`, which copies `NAME` from your shell.
+
+## Run jobs in Docker
+
+By default a job runs as your user on the worker, as if you had typed it there. To run each job in a throwaway container:
+
+```bash
+runthere serve --docker python:3.12-slim
+```
+
+The container sees the job's project folder and your cache folder, and keeps network access unless you turn it off. The image's entrypoint applies, as with `docker run`. `runthere check` lists the tools inside the image once the image is on the worker.
+
+To give jobs no network at all:
+
+```bash
+runthere serve --docker python:3.12-slim --docker-network none
+```
+
+The container then has only its own loopback interface, so a job cannot reach the internet, your local network or the worker's other services through it. It cannot download anything either: what it needs has to be in the image, the project or `/cache`. The worker itself still receives the project and sends the results back.
+
+For GPU jobs, with the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) installed:
+
+```bash
+runthere serve --docker pytorch/pytorch:latest --docker-gpus
+```
+
+A container is containment, not a guarantee. See [the security model](security.md).
+
+## When the client cannot reach the worker
+
+A cloud or lab server usually cannot open a connection to a laptop behind a home router. If you can SSH **from the worker to the client machine**, let the worker open the path:
+
+| Step | Where | Command |
+|---|---|---|
+| 1 | Worker, terminal A | `runthere serve --bind 127.0.0.1` |
+| 2 | Worker, terminal B | `runthere tunnel you@server` |
+| 3 | Client (the server) | `runthere pair --ip 127.0.0.1` |
+
+`tunnel` runs `ssh -R`, so keys and jump hosts come from your `~/.ssh/config`. Keep it open and the worker awake. When it is closed, the client cannot reach the worker; jobs already there carry on, and `runthere wait` picks them up once the tunnel is back.
+
+Two workers that tunnel into the same server need different ports. Give the second one `runthere serve --bind 127.0.0.1 --port 7723` and `runthere tunnel you@server --port 7723`, and pair with `--port 7723`.
+
+With a VPN instead, run `runthere serve` as usual and pair with the worker's VPN address.
+
+## Several machines
+
+Pair each worker from the client and give it a name:
+
+```bash
+runthere pair --ip 192.168.1.42 --name laptop
+runthere pair --ip 192.168.1.50 --name desktop
+```
+
+| To | Type |
+|---|---|
+| See all of them: free or busy, CPU, memory, GPU | `runthere check` |
+| Compare one in detail, with link speed and upload size | `runthere check --host desktop` |
+| Run on one | `runthere run --host desktop -- make` |
+| Change the default | `runthere use desktop` |
+| List what is saved | `runthere hosts` |
+
+runthere never chooses a machine for you. A command that takes a job ID finds the right worker by itself on the client that submitted the job; `runthere jobs` lists the jobs of all workers.
+
+## Keep the worker running
+
+`runthere serve` runs until you press Ctrl+C or close its terminal; running jobs are then cancelled. To set the worker up once and leave it, run this there, after stopping any `serve` that is open:
+
+```bash
+runthere service install
+```
+
+It lists what it will write, the address it will listen on, who can reach it and how many tokens can run commands, and writes nothing until you type `yes`. It installs a systemd user service on Linux or a launch agent on macOS, never as root. No pairing code is left open: run `runthere code` when you want to pair a machine.
+
+| Option | What it adds |
+|---|---|
+| `--boot` | Linux only: run from startup, with nobody logged in (turns on lingering for your account) |
+| `--tunnel you@server` | Keep the SSH reverse tunnel open and reconnect it. Needs key login that works without typing anything |
+| `--stay-awake` | Do not sleep while on mains power, even when idle |
+
+```bash
+runthere service status    # is it running, and will it survive a logout or restart?
+runthere service remove    # stop it and delete its files; tokens and job files stay
+```
+
+What it cannot do: a closed lid, a flat battery, the desktop's own power settings or a person can still suspend the machine, and nothing can reach it then. Without `--stay-awake` an idle machine may also go to sleep. Without `--boot`, and always on macOS, it starts only once you log in. A machine that asks for a disk password at startup waits for someone to type it. After upgrading runthere, run `service install` again, with the same options.
+
+The service is new. Check `runthere service status` after the first restart and the first sleep of the worker.
+
+Without the service, start `serve` under tmux to keep it going after the terminal closes. The worker keeps its certificate and tokens in `~/.runthere`, so after a restart paired clients still work, unless the worker's address changed. After a new address, run `runthere find` on the client, or `runthere address NAME new-ip`; there is no need to pair again.
+
+## Stay in charge of the worker
+
+The owner of the worker decides what happens on it. Run these there, in any terminal:
+
+```bash
+runthere worker status          # is it shared, is a pairing code open, who holds a token, what runs
+runthere worker pause           # accept and start nothing new; running jobs carry on
+runthere worker pause --now     # the same, and cancel the running jobs
+runthere worker resume
+runthere worker cancel <job-id> # or --all
+runthere worker stop            # shut down without finding the window it runs in
+runthere worker log             # pairings, jobs, cancellations, pauses
+```
+
+A pause lasts until you resume, also across restarts. Jobs that are waiting stay waiting while `serve` runs; like all unfinished jobs they are marked lost if it stops. A client that asks for new work meanwhile is told that the owner has paused the worker.
+
+These commands are for you, not a fence against the jobs. Without `--docker` a job runs as you and can undo a pause or edit the log.
+
+## Take access back
+
+On the client, forget a worker:
+
+```bash
+runthere forget laptop
+```
+
+That only deletes the client's copy of the token. To end the access, on the worker:
+
+```bash
+runthere tokens
+```
+
+```bash
+runthere revoke <token-id>
+```
+
+Revoking refuses new requests and cancels that token's jobs. `runthere revoke --all` withdraws every token and cancels a pairing code that has not been used.
+
+## Uninstall
+
+1. If you installed the background service, run `runthere service remove` first: once runthere is gone, the command that removes it is gone too. Otherwise stop `runthere serve` with Ctrl+C. Uninstalling stops neither.
+2. Remove the program: `uv tool uninstall runthere` or `pipx uninstall runthere`.
+3. Delete `~/.runthere` (or your `RUNTHERE_HOME` folder). It holds the keys, tokens, job files and caches.
+4. If you installed the agent skill, delete `~/.agents/skills/runthere` and `~/.claude/skills/runthere` (under `CLAUDE_CONFIG_DIR` if you set it), and the same two folders in any project where you used `--project`.
+
+## runthere or plain SSH
+
+`ssh` and `rsync` can move a project, run it and copy results back. If that works well for you, keep using it: it is mature, probably installed already, and gives you an interactive shell.
+
+runthere is for when you want that as one command:
+
+- the worker needs no SSH server;
+- common secret files are left behind, and your local changes are not overwritten by results;
+- jobs queue, and keep running if the connection drops;
+- access is a token that expires and can be revoked, without editing `authorized_keys`;
+- exit codes and JSON output that a script or an agent can act on.
+
+It adds no sandbox: without Docker, a token has the same power as an SSH login. It is not a cluster scheduler and does not split one computation across machines.

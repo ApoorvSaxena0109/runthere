@@ -1,36 +1,22 @@
-# Security
-
-runthere exists to run commands sent from another machine. Treat a token like an SSH private key.
-
-## How access is protected
-
-| Risk | Protection |
-|---|---|
-| Eavesdropping | All traffic uses TLS 1.2 or newer. |
-| Impersonating the worker | The token carries the worker certificate's SHA-256 fingerprint. The client checks it before sending anything. |
-| Interception during pairing | The code is never sent. Each side proves it knows the code with a slow hash bound to the worker's certificate, so a relayed proof fails. |
-| Guessing the code | 8 characters from a 32-character alphabet, single use, 10-minute lifetime, cancelled after 5 wrong attempts. |
-| Stolen worker files | Only hashes of tokens are stored on the worker. |
-| Lost token | Tokens expire after 30 days by default. `runthere revoke` takes effect at once for new requests and queued jobs. |
-| Hostile archives | Links, special files, absolute paths and `..` are rejected in both directions. |
-| Leaking the owner's secrets to jobs | Jobs receive a short allowlist of environment variables. |
-
-## What is **not** protected
-
-- **Without `--docker`, there is no sandbox.** A job can read, change and delete anything your user can, including runthere's own files. Only give tokens to yourself or people you would let log in as you.
-- **Docker mode is containment, not a guarantee.** Containers share the host kernel and keep network access.
-- **Anyone who can run `docker` on the worker is effectively root there.** Jobs never get the Docker socket, but the worker's user holds that power.
-- **Revoking does not stop a job that is already running.** Cancel it, or stop `runthere serve`.
-- **Background processes** are stopped when a job ends, but in non-Docker mode a process that deliberately detaches into a new session can survive.
-- **Anyone who can reach the port can use up the 5 pairing attempts** and force you to create a new code.
-
-## Recommendations
-
-- Keep the port on a trusted network, a VPN or an SSH tunnel. Do not forward it from your router to the internet.
-- Use `--bind 127.0.0.1` when only the tunnel needs access.
-- Prefer `--docker` if anyone else, including an autonomous agent, holds a token.
-- Stop `runthere serve` when you are not using it.
+# Security policy
 
 ## Reporting a vulnerability
 
-Please [report it privately](https://github.com/ApoorvSaxena0109/runthere/security/advisories/new) rather than opening a public issue.
+Please [report it privately](https://github.com/ApoorvSaxena0109/runthere/security/advisories/new) (sign in to GitHub first), not in a public issue or pull request. Include the version (`runthere --version`), the operating systems, and the steps that show the problem. Remove real tokens and pairing codes.
+
+## Supported versions
+
+Only the newest version is supported. Fixes go into the `main` branch and the next release.
+
+## What to know before using it
+
+runthere exists to run commands sent from another machine.
+
+- **A token is permission to run code on the worker.** Treat it like an SSH private key.
+- **Without `serve --docker` there is no sandbox:** a job can do anything the worker's user can.
+- Traffic is encrypted with TLS, and the client accepts only the worker certificate named in its token.
+- The worker is made for a trusted network, a VPN or an SSH tunnel, not for the open internet.
+- The owner of the worker can see and stop what runs there with `runthere worker status`, `pause`, `cancel`, `stop` and `log`. Without `--docker`, a job can get round them.
+- Nothing keeps running unless the owner asks: `runthere service install` adds a background worker after a yes on that machine, and `runthere service remove` takes it away.
+
+The full account of what is protected, what is not, and what is stored where is in [docs/security.md](docs/security.md).

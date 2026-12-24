@@ -1,317 +1,207 @@
-# runthere
+<!-- i18n-languages:start -->
+English · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-TW.md) · [简体中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-CN.md) · [日本語](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ja.md) · [Español](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.es.md)
+<!-- i18n-languages:end -->
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ApoorvSaxena0109/runthere/main/docs/assets/logo-dark.svg">
+  <img alt="runthere" src="https://raw.githubusercontent.com/ApoorvSaxena0109/runthere/main/docs/assets/logo-light.svg" width="320">
+</picture>
 
 [![CI](https://github.com/ApoorvSaxena0109/runthere/actions/workflows/ci.yml/badge.svg)](https://github.com/ApoorvSaxena0109/runthere/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/ApoorvSaxena0109/runthere)](https://github.com/ApoorvSaxena0109/runthere/releases/latest)
+[![PyPI](https://img.shields.io/pypi/v/runthere)](https://pypi.org/project/runthere/)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](https://github.com/ApoorvSaxena0109/runthere/blob/main/LICENSE)
+[![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://github.com/ApoorvSaxena0109/runthere/blob/main/pyproject.toml)
+[![Platforms: Linux, macOS, Windows client](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows%20client-blue.svg)](https://github.com/ApoorvSaxena0109/runthere#readme)
 
-**Run heavy commands on another machine you own, from your terminal or from an AI coding agent.** Pair two machines once with an IP address and a code, get a token, and send work to the idle one.
+runthere is a command-line tool that runs your commands on another machine you own: it sends your project folder there, runs the command, streams the output and brings the results back. You can type the commands yourself or let an AI coding agent do it, and the two machines talk directly over TLS, with no account and no hosted service.
 
 ```bash
-runthere run -o model/ -- python train.py
+runthere run -o model/ -- python3 train.py
 ```
 
-> **Status: work in progress.** This is an early snapshot. Commands are still changing and a security review is under way, so do not rely on it yet. There is no release yet: the download links below do not work. To try the current code, run `pipx install git+https://github.com/ApoorvSaxena0109/runthere`.
+> **Status:** version 0.1.0; commands may still change. Runs on Linux and macOS, with a Windows client.
 
-## The problem
+![Two terminals: runthere serve on the desktop shows a pairing code; on the laptop, runthere pair takes it and runthere run runs the tests on the desktop and brings the report back.](https://raw.githubusercontent.com/ApoorvSaxena0109/runthere/main/docs/assets/demo.svg)
 
-AI coding agents run wherever you start them: often a small cloud VM, a shared lab server or a container reached over SSH. Everything the agent runs there, including builds, test suites, training and data processing, uses that machine's CPU and memory. Meanwhile the laptop on your desk, perhaps with more cores or an idle GPU, does little more than display text.
+*Real output, recorded between two containers named laptop and desktop on one computer. Lines are shortened with "..."; typing and pauses are paced for reading.*
 
-Using that spare machine by hand is awkward:
+## Contents
 
-- A server usually cannot open a connection to a laptop on home or campus Wi-Fi.
-- You have to copy the project over, keep secrets from going with it, and remember which results to copy back.
-- A dropped connection can take a long job with it.
-- An agent has no simple, predictable command to call, and no way to ask whether the other machine is free.
-
-## The idea
-
-Hosted services give you an API token, and with it you can send work to their hardware. `runthere` gives you the same convenience for hardware you already own.
-
-You start one command on the machine that has power to spare. You pair with it once, using its IP address and a one-time code, and receive a token. Anything holding that token, whether you or an agent, can send it work. There is no account, no hosted service and no third party between your two machines.
-
-## How it works
-
-```
-  Where you work                                  The machine lending compute
-  (SSH server, agent, VM)                         (laptop, desktop, GPU box)
-
-  runthere run -- python train.py
-    1. uploads the project        ── TLS ──▶      runthere serve
-    2. streams the output         ◀───────         runs the command
-    3. downloads the results      ◀───────         keeps the files until you fetch them
-```
-
-The computation is whatever command you give it. `runthere` moves the files and runs the command; it does not change your program or split it across machines.
-
-## Why not plain SSH?
-
-`ssh` and `rsync` can do this, and if that serves you well, keep using it. `runthere` adds:
-
-- one command that uploads (leaving common secret files behind), runs, streams and downloads;
-- jobs that keep running if the connection drops, with a queue and a free/busy status;
-- tokens you can hand to an agent, set to expire and revoke, without editing `authorized_keys`;
-- fixed exit codes and machine-readable output that an agent can act on.
-
-It does not add a sandbox. Unless you use [Docker isolation](#isolating-jobs), a token lets its holder run any command as your user, which is the same power as SSH access.
-
-## Requirements
-
-- Python 3.9 or newer on both machines
-- Linux or macOS (on Windows, use WSL2)
-- Optional, on the worker: Docker for isolation, `nvidia-smi` for GPU reporting
+- [Install](#install)
+- [Quick start](#quick-start)
+- [Everyday use](#everyday-use)
+- [Several machines](#several-machines)
+- [Use it from an AI agent](#use-it-from-an-ai-agent)
+- [Safety](#safety)
+- [Documentation](#documentation)
+- [Contributing and license](#contributing-and-license)
 
 ## Install
 
-Install on **both** machines, directly from the release:
+Install it on **both** machines. You need Python 3.9 or newer and git. The worker needs Linux or macOS; the client can also be [Windows](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#windows). Use either [uv](https://docs.astral.sh/uv/):
 
 ```bash
-pipx install https://github.com/ApoorvSaxena0109/runthere/releases/download/v0.1.0/runthere-0.1.0-py3-none-any.whl
+uv tool install git+https://github.com/ApoorvSaxena0109/runthere
 ```
 
-Or with [uv](https://docs.astral.sh/uv/):
+or [pipx](https://pipx.pypa.io/):
 
 ```bash
-uv tool install https://github.com/ApoorvSaxena0109/runthere/releases/download/v0.1.0/runthere-0.1.0-py3-none-any.whl
+pipx install git+https://github.com/ApoorvSaxena0109/runthere
 ```
 
-`pipx` is available as `sudo apt install pipx` on Debian and Ubuntu, and `brew install pipx` on macOS. If the `runthere` command is not found afterwards, run `pipx ensurepath` and open a new terminal. Inside a virtual environment, `pip install` with the same URL also works.
-
-runthere is distributed through GitHub releases only. It is not published on PyPI.
+Check it with `runthere --version`. If the command is not found, run `uv tool update-shell` or `pipx ensurepath` and open a new terminal. These install the newest code from GitHub. Each version also has a wheel and its checksums on the [releases page](https://github.com/ApoorvSaxena0109/runthere/releases). [Other ways to install](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#install).
 
 ## Quick start
 
-The **worker** is the machine that does the work. The **client** is the machine you work from.
+The **worker** is the machine that does the work. The **client** is the machine you type on. The client has to be able to reach the worker: same network, or a VPN. (If it cannot, but you can SSH from the worker to the client, use the [SSH tunnel](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#when-the-client-cannot-reach-the-worker).)
 
-### 1. On the worker
+### 1. On the worker: start sharing
 
 ```bash
 runthere serve
 ```
 
-```
+It prints its address and a one-time pairing code:
+
+```text
 runthere 0.1.0 is sharing this machine (laptop)
   address      192.168.1.42   port 7722
   isolation    none: jobs run as you
-  fingerprint  1b0a1c1f8f3e3d1b...
+  fingerprint  0e0f51542e74c985...
+  sleep        not held now; held while jobs run on mains power (sleep and idle)
+  limits       output 100 MB a job, nice 10, jobs stop under 1024 MB of free disk, no new jobs on battery
 
-    Pairing code:  K7QM-3XPD
+    Pairing code:  DTWJ-KXTH
 
     Works once, for 10 minutes. Get another with `runthere code`.
+    Whoever pairs with it gets access that ends after 30 days without use, at the latest 2027-06-22 08:02.
 
-  On the other machine:  runthere pair --ip 192.168.1.42
+  On the other machine (install runthere there first):  runthere pair --ip 192.168.1.42
+  If it cannot connect at all, allow TCP port 7722 through this machine's firewall.
 ```
 
-Leave it running.
+Leave it running, or later [set it up once as a background service](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#keep-the-worker-running).
 
-### 2. On the client
+### 2. On the client: pair
+
+Use the address your worker printed, and type the code when asked:
 
 ```bash
-runthere pair
+runthere pair --ip 192.168.1.42
 ```
 
-```
-IP address of the machine to use: 192.168.1.42
-Pairing code shown on that machine: K7QM-3XPD
+It answers `Paired.` and says until when the access lasts. The token is saved for you and not shown; `runthere token` prints it when you need it elsewhere, and it should be treated like a password.
 
-Paired. Token 73bd732b expires: 2027-01-22 20:59.
-Saved worker 'laptop'.
+If you already have SSH access to the worker, `runthere setup user@host` on the client does steps 1 and 2 after showing what it will do and asking. It is [experimental](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#both-ends-at-once-over-ssh-experimental).
 
-Your token (keep it secret; it can run commands on that machine):
-
-rt_eyJoIjoi...
-
-Try it:  runthere status
-```
-
-### 3. Send it work
+### 3. On the client: run your first job
 
 ```bash
-runthere status
+mkdir -p ~/runthere-test && cd ~/runthere-test
+runthere run -- uname -n
 ```
 
-```
-laptop  (Linux x86_64)  free: 0 job(s), 1 slot(s)
-  CPU     8 cores, load 0.75
-  Memory  2.8 GB free of 9.6 GB
-  GPU     none detected
-```
+The name it prints is the worker's, not this machine's. Now send a file, run it there and fetch what it wrote:
 
 ```bash
-runthere run -o model.txt -- python3 train.py
+echo 'open("result.txt", "w").write("made on the worker\n")' > job.py
+runthere run -o result.txt -- python3 job.py
+cat result.txt
 ```
 
-```
-runthere: uploaded project/ (1 KB compressed)
-runthere: job 1bc58572960c on 192.168.1.42: python3 train.py
-training...
-runthere: job 1bc58572960c succeeded
-runthere: downloaded model.txt (1 file(s))
-```
+## Everyday use
 
-## Using a token
+Run these on the client, inside your project folder.
 
-If you prefer to copy a token, as you would an API key, skip pairing. On the worker, with `runthere serve` running:
-
-```bash
-runthere new-token --name my-agent
-```
-
-It prints an `rt_...` token. On the client, either set it in the environment, which needs no configuration files:
-
-```bash
-export RUNTHERE_TOKEN="rt_..."
-```
-
-or save it, and paste the token at the prompt:
-
-```bash
-runthere login
-```
-
-The token contains the worker's address. `new-token` picks the worker's network address automatically; choose another, such as a VPN address, with `--ip`.
-
-## When the server cannot reach your laptop
-
-A cloud or lab server usually cannot connect to a laptop behind a home or campus router. If you can SSH **from the laptop to the server**, let the laptop open the path:
-
-| Step | Where | Command |
-|---|---|---|
-| 1 | Laptop, terminal A | `runthere serve --bind 127.0.0.1` |
-| 2 | Laptop, terminal B | `runthere tunnel you@server` |
-| 3 | Server | `runthere pair --ip 127.0.0.1` |
-
-Jobs started on the server now run on the laptop. Keep the tunnel open and the laptop awake.
-
-A mesh VPN such as Tailscale or WireGuard also works: run `runthere serve` normally and pair with the worker's VPN address.
-
-## For AI coding agents
-
-An agent offloads work only if it knows that it can. On the machine where the agent runs, install the bundled skill for Claude Code:
-
-```bash
-runthere skill --install
-```
-
-For other agents, `runthere skill` prints the same instructions; add them to the agent's instruction file.
-
-Agents can rely on this behaviour:
-
-- stdout carries only job output; messages from runthere go to stderr.
-- The exit code is the job's own, with reserved codes for runthere's failures.
-- `--max-wait` returns before the agent's own command timeout, exits `75` and prints how to resume.
-- `status --json` and `jobs --json` give machine-readable state.
-
-See [docs/agents.md](docs/agents.md) for the full guide.
-
-## Running jobs
-
-**What is uploaded.** The current directory, or `--dir`. These are always left out: `.git`, `node_modules`, virtual environments, `__pycache__`, and common secret files (`.env`, `*.pem`, `*.key`, SSH and cloud credentials). Add your own patterns, one per line, to `.runthereignore`. Symbolic links are not uploaded. The list is a safety net, not a secret scanner.
-
-**Results.** Files the job writes stay on the worker until you fetch them with `-o` or `runthere pull`. Finished jobs are deleted after 7 days.
-
-**Dependencies.** Jobs use the software already on the worker. Activate the right virtual or conda environment *before* starting `runthere serve`, or use Docker with an image that has what you need.
-
-**Large datasets.** Each job starts from a fresh copy of your project. Keep data in `$RUNTHERE_CACHE`, a folder on the worker that persists between your jobs:
-
-```bash
-runthere run -- sh -c 'test -f "$RUNTHERE_CACHE/data.bin" || ./download.sh "$RUNTHERE_CACHE"; python train.py'
-```
-
-**Long jobs.** Detach, then come back:
-
-```bash
-runthere run --detach -- python train.py
-```
-
-```bash
-runthere logs <job-id> --follow
-```
-
-```bash
-runthere wait <job-id> -o checkpoints/
-```
-
-**Interrupting.** Ctrl+C in `runthere run` cancels the job. A lost connection or a killed client does not.
-
-## Isolating jobs
-
-By default a job runs as your user on the worker, as if you had typed it there. To confine each job to a throwaway container:
-
-```bash
-runthere serve --docker python:3.12-slim
-```
-
-For GPU jobs, with the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) installed:
-
-```bash
-runthere serve --docker pytorch/pytorch:latest --docker-gpus
-```
-
-A container sees only the job's project folder and your cache folder. It keeps network access.
-
-## Commands
-
-| On the worker | |
+| To do this | Type |
 |---|---|
-| `runthere serve` | Share this machine |
-| `runthere code` | Show a new pairing code |
-| `runthere new-token` | Create a token to use elsewhere |
-| `runthere tokens` | List issued tokens |
-| `runthere revoke <id>` or `--all` | Withdraw access |
-| `runthere tunnel user@host` | Make this machine reachable from an SSH server |
+| Run a command and fetch a file or folder | `runthere run -o dist/ -- make release` |
+| Fetch everything the job added or changed | `runthere run --changed -- make` |
+| Use shell syntax such as `&&` or pipes | `runthere run -- sh -c 'make && make test'` |
+| Build again from where the last run stopped | `runthere run --workspace --tail 30 -- make` |
+| Start a long job and leave | `runthere run --detach -- python3 train.py` |
+| Come back for it (it prints the job ID) | `runthere wait <job-id> -o checkpoints/` |
+| Compare this machine with the worker | `runthere check` |
+| See your jobs | `runthere jobs` |
 
-| On the client | |
-|---|---|
-| `runthere pair` | Connect with IP and code |
-| `runthere login` | Save a token created elsewhere |
-| `runthere status` | CPU, memory, GPU, free or busy |
-| `runthere run -- <command>` | Run a command on the worker |
-| `runthere wait`, `jobs`, `logs`, `pull`, `cancel`, `rm` | Manage jobs |
-| `runthere hosts`, `use`, `forget`, `token` | Manage saved workers |
-| `runthere skill` | Print or install instructions for agents |
+- **What is sent:** the current folder; after the first time, only what changed. `.git`, `node_modules`, virtual environments, caches, `.env` files and private keys are left out. Add more patterns to a `.runthereignore` file.
+- **What comes back:** only what you ask for. A file you have changed yourself in the meantime is not overwritten.
+- **Software:** jobs use what is installed on the worker. Activate a virtual environment *before* `runthere serve`, or [use Docker](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#run-jobs-in-docker).
+- **Ctrl+C** cancels the job, and says so if the worker cannot be reached to do it. A lost connection does not.
+- **Your worker stays usable:** jobs run at low priority, their output is capped, and a laptop on battery takes no new ones (`serve --allow-battery` changes that). You can also [limit time, disk, memory and CPUs](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/reference.md#limits-on-jobs).
+- **A new IP address** does not need a new pairing: `runthere find` looks for the worker on the local network by its certificate, and `runthere address NAME new-ip` sets it.
 
-Every command accepts `--help`. All options, environment variables and exit codes are in [docs/reference.md](docs/reference.md).
+## Several machines
 
-## Security
-
-A token is permission to run code on your machine. Use runthere on a network you trust, a VPN or an SSH tunnel; do not expose its port to the internet. Read [SECURITY.md](SECURITY.md) before giving a token to anyone or anything else.
-
-## Troubleshooting
-
-| Problem | What to do |
-|---|---|
-| `cannot reach ...` | Check that `runthere serve` is running. Allow TCP port 7722 through the worker's firewall (for example `sudo ufw allow 7722/tcp`), or use `runthere tunnel`. |
-| `no active pairing code` | Codes work once and expire after 10 minutes. Run `runthere code` on the worker. |
-| `certificate does not match` | That address now belongs to another machine, or the connection is being intercepted. Check which, then pair again. |
-| `command not found` inside a job | Start `runthere serve` from a shell in which the command works. |
-| Worker under WSL2 is unreachable | WSL2 has its own network layer. Use `runthere tunnel` or a VPN. |
-| The worker's IP address changed | Set `RUNTHERE_ADDRESS=new-ip:7722`, or pair again. |
-
-## Status and limitations
-
-This is version 0.1.0.
-
-- The test suite covers pairing, tokens, job execution, transfers and failure handling. CI runs it on Linux and macOS.
-- Runs between two separate network hosts have been checked using a Linux machine and a Linux container, directly and through the SSH reverse tunnel.
-- GPU reporting and `--docker-gpus` have **not** been tried on real GPU hardware. Reports are welcome.
-- runthere is not a cluster scheduler. It does not split one computation across machines, redirect programs automatically, synchronise files incrementally or forward keyboard input to jobs.
-- Every job uploads the project again.
-
-## Uninstall
+Run `runthere serve` on each machine that should do work, then pair each from the client and give it a name:
 
 ```bash
-pipx uninstall runthere
+runthere pair --ip 192.168.1.42 --name laptop
+runthere pair --ip 192.168.1.50 --name desktop
 ```
 
-runthere keeps its tokens, certificate and job files in `~/.runthere`; delete that folder to remove them. If you installed the agent skill, delete `~/.claude/skills/runthere`.
+`runthere check` now shows one line for each, so you can pick. (This example comes from two workers on one test computer, so the figures match.)
 
-## Contributing
+```text
+* laptop   free (0 running, 0 queued)  Linux x86_64  8 CPUs, load 0.95  memory 3.5 GB free of 9.6 GB  GPU none detected
+  desktop  free (0 running, 0 queued)  Linux x86_64  8 CPUs, load 0.95  memory 3.5 GB free of 9.6 GB  GPU none detected
+  here                                 Linux x86_64  8 CPUs, load 0.95  memory 3.5 GB free of 9.6 GB  GPU none detected
+```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+```bash
+runthere run --host desktop -- uname -n
+```
 
-## License
+Without `--host`, the default is used (marked `*`; change it with `runthere use desktop`). runthere never picks a machine for you. A machine can be a worker and a client at the same time.
 
-runthere is released under the [MIT License](LICENSE).
+## Use it from an AI agent
 
-Its one direct dependency, [cryptography](https://github.com/pyca/cryptography) (Apache-2.0 or BSD-3-Clause), brings in cffi (MIT-0) and pycparser (BSD-3-Clause). Your package manager installs them; they are not bundled with runthere.
+1. Pair the two machines yourself, as above. An agent should not handle codes or tokens.
+2. On the machine where the agent runs, install the bundled instructions (a "skill"):
 
-Product names mentioned here belong to their owners. runthere is an independent project and is not affiliated with or endorsed by them.
+```bash
+runthere agent install
+```
+
+3. Ask it to run something there, for example by pasting this:
+
+```text
+Run `runthere check`. Then run this project's tests on my other machine with runthere and tell me the result.
+If this computer is not paired yet, stop and tell me. I will pair it myself.
+```
+
+The skill goes where Claude Code, Codex, Cursor and Gemini CLI look for skills; `runthere agent show` prints it for any other agent. For programs, `--json` gives one object with the outcome and the next command to run, and `--max-wait` returns before the agent's own command timeout. [Guide for agents](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/agents.md).
+
+## Safety
+
+- **A token lets its holder run any command on the worker, as your user.** That is the same power as an SSH login. Give one only to people and agents you would give that to.
+- **There is no sandbox** unless you start the worker with `runthere serve --docker IMAGE`, and a container is not a guarantee either.
+- **Keep the worker on a network you trust,** a VPN or an SSH tunnel. Do not open its port to the internet.
+- **Results are code from another machine.** Look before you run what a job changed.
+- **Take access back** on the worker: `runthere tokens` lists the tokens, `runthere revoke <token-id>` withdraws one. Access from pairing also ends by itself: after 30 days without use, and at the latest 180 days after pairing (`serve --no-renew` for a fixed 30 days).
+- **See and control what runs** on the worker: `runthere worker status` shows who has access and what is running, `runthere worker pause` holds new work, `cancel` stops a job and `log` shows what happened. `worker clean` frees disk space and `worker reset` revokes everyone and deletes all job data; both ask first.
+- **Stop sharing** with Ctrl+C in the terminal that runs `runthere serve`, or with `runthere worker stop`.
+- **Nothing runs in the background unless you ask.** `runthere service install` keeps a worker running without a terminal, after a yes from you; `runthere service remove` takes it away.
+
+[What is protected and what is not](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/security.md). Report vulnerabilities as described in [SECURITY.md](https://github.com/ApoorvSaxena0109/runthere/blob/main/SECURITY.md).
+
+## Documentation
+
+| Page | What it covers |
+|---|---|
+| [Getting started](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md) | Installing, pairing, results, long jobs, Docker, tunnels, uninstalling |
+| [Troubleshooting](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/troubleshooting.md) | Error messages and what to do about them |
+| [Command reference](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/reference.md) | Every command, option, exit code and environment variable |
+| [AI agents](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/agents.md) | Setting up an agent and limiting what it can do |
+| [Security model](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/security.md) | Protections, limits and what is stored where |
+| [Examples](https://github.com/ApoorvSaxena0109/runthere/tree/main/examples) | Scripts to run: tests from a laptop, a long job, agent code in a container without network |
+
+If SSH and rsync already serve you well, keep using them: [when to use which](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#runthere-or-plain-ssh).
+
+## Contributing and license
+
+Bug reports and fixes are welcome: see [CONTRIBUTING.md](https://github.com/ApoorvSaxena0109/runthere/blob/main/CONTRIBUTING.md) and the [Code of Conduct](https://github.com/ApoorvSaxena0109/runthere/blob/main/CODE_OF_CONDUCT.md). Changes are listed in [CHANGELOG.md](https://github.com/ApoorvSaxena0109/runthere/blob/main/CHANGELOG.md).
+
+runthere is released under the [Apache License 2.0](https://github.com/ApoorvSaxena0109/runthere/blob/main/LICENSE). Its one direct dependency is [cryptography](https://github.com/pyca/cryptography), which your package manager installs.

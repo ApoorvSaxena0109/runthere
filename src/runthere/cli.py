@@ -3,32 +3,57 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime
-import fcntl
+import errno
 import getpass
 import json
 import os
+import re
+import secrets
 import shlex
-import shutil
 import signal
 import socket
 import sys
-import tarfile
 import time
+import traceback
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import DEFAULT_PORT, RunthereError, __version__, archive, security, system
+from . import (DEFAULT_PORT, OutOfTime, RunthereError, __version__, access, agent, check,
+               download, limits, owner, portable, reach, records, report, security, service, system)
 from .auth import WorkerAuth
+from .awake import Keeper
 from .client import Unreachable, Worker, pair
-from .jobs import FINISHED
-from .store import home, private_dir, read_json, server_dir, write_json
+from .jobs import DOCKER_NETWORKS, FINISHED, SECRET_NAME, find_docker, job_environment
+from .store import home, locked, private_dir, read_json, server_dir, write_json
 
+EXIT_USAGE = 2
 EXIT_RUNTHERE_ERROR = 125
 EXIT_TIMEOUT = 124
 EXIT_INTERRUPTED = 130
 EXIT_STILL_RUNNING = 75
 LOG_CHUNK = 64 * 1024  # most the worker returns per log request
-SKILL_FILE = Path(__file__).with_name("SKILL.md")
+EXIT_PIPE_CLOSED = 141  # as a shell reports SIGPIPE
+INTERRUPT_SECONDS = 2.0  # Windows: how long a long poll may hold Ctrl+C up
+SHOWN = 20  # entries of a list of files
+QUEUED_AFTER = 1.0  # seconds in the queue before that is mentioned
+TAIL = 40  # lines of output `wait` shows
+DOWNLOAD_SECONDS = 5  # the least time given to downloading, however late the job ended
+CANCEL_SECONDS = 10  # how long `cancel` waits to see the job stop
+FIRST_JOB = "mkdir -p ~/runthere-test && cd ~/runthere-test && runthere run -- uname -n"
+# One command to a line: Windows PowerShell has no && and no `mkdir -p`.
+FIRST_JOB_WINDOWS = "mkdir runthere-test\n    cd runthere-test\n    runthere run -- uname -n"
+START_HERE = """Start here:
+  runthere serve                  on the machine that will do the work
+  runthere pair --ip <address>    on the machine you work on, with what serve prints
+  runthere run -- <command>       then, from a project folder
+Without a pairing code: `runthere new-token` there, `runthere login` here.
+With an SSH login to the worker: `runthere setup user@host` here (experimental)."""
+
+
+def first_job() -> str:
+    return FIRST_JOB_WINDOWS if portable.WINDOWS else FIRST_JOB
 
 
 def say(message: str = "") -> None:
@@ -42,7 +67,8 @@ def ask(prompt: str) -> str:
         return input().strip()
     except EOFError:
         say()
-        raise RunthereError("no input available; pass the values as options (see --help)") from None
+        raise RunthereError("no terminal input. Pairing is done by a person: run `runthere pair` "
+                            "in your own terminal and type the code when asked", "usage") from None
 
 
 def when(timestamp: float | None) -> str:
@@ -54,54 +80,256 @@ def when(timestamp: float | None) -> str:
 # --- saved workers ---------------------------------------------------------
 
 def load_hosts() -> dict:
-    return read_json(home() / "hosts.json", {"default": None, "hosts": {}})
+    path = home() / "hosts.json"
+    try:
+        config = read_json(path, {"default": None, "hosts": {}})
+        config["default"]  # and every entry has what the commands read
+        if all(isinstance(entry["token"], str) and reach.valid(entry.get("addresses", []))
+               for entry in config["hosts"].values()):
+            return config
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        pass
+    raise RunthereError(f"{path} is damaged. Move it away and pair again")
 
 
-def save_host(name: str, token: str, replace: bool = False) -> str:
-    """Save a token and return the name used; never silently displace another machine."""
+@contextlib.contextmanager
+def changing_hosts():
+    """The saved workers, to be changed and written back with nobody else at it."""
     private_dir(home())
-    config = load_hosts()
+    with locked(home() / "hosts.lock"):
+        config = load_hosts()
+        yield config
+        write_json(home() / "hosts.json", config)
+
+
+def save_host(name: str, token: str, replace: bool = False, hostname: str | None = None) -> str:
+    """Save a token and return the name used; never silently displace another machine."""
     fingerprint = security.decode_token(token)["fingerprint"]
-    base, number = name, 1
-    while not replace and name in config["hosts"]:
-        if security.decode_token(config["hosts"][name]["token"])["fingerprint"] == fingerprint:
-            break
-        number += 1
-        name = f"{base}-{number}"
-    config["hosts"][name] = {"token": token}
-    config["default"] = config["default"] or name
-    write_json(home() / "hosts.json", config)
+    with changing_hosts() as config:
+        base, number = name, 1
+        while not replace and name in config["hosts"]:
+            if security.decode_token(config["hosts"][name]["token"])["fingerprint"] == fingerprint:
+                break
+            number += 1
+            name = f"{base}-{number}"
+        entry = {"token": token,
+                 "addresses": [list(found) for found in reach.defaults(token, hostname)]}
+        if hostname:
+            entry["hostname"] = hostname
+        config["hosts"][name] = entry
+        config["default"] = config["default"] or name
     return name
+
+
+def put_first(name: str, address: tuple) -> None:
+    """Try `address` first for this saved worker from now on."""
+    with changing_hosts() as config:
+        entry = config["hosts"].get(name)
+        if entry:
+            others = [found for found in reach.saved(entry) if found != address]
+            entry["addresses"] = [list(found) for found in [address, *others]]
+
+
+def client_secret() -> str:
+    """A secret of this computer, made at its first pairing. A worker is told something
+    derived from it, so that pairing again gets the same cache there, whatever the
+    label says."""
+    path = home() / "identity.json"
+    private_dir(home())
+    with locked(home() / "hosts.lock"):
+        try:
+            found = read_json(path, None)
+            if found is None:
+                found = {"secret": secrets.token_hex(32)}
+                write_json(path, found)
+            if re.fullmatch(r"[0-9a-f]{64}", found["secret"]):
+                return found["secret"]
+        except (ValueError, KeyError, TypeError, RecursionError):
+            pass
+    raise RunthereError(f"{path} is damaged. Delete it and pair again; workers will then "
+                        "see this computer as a new one")
+
+
+def plain_name(hostname) -> str | None:
+    """A worker's own hostname as a name to save it under. The name goes into commands
+    that people and agents paste, so only plain characters of it are kept."""
+    if not isinstance(hostname, str) or not hostname:
+        return None
+    return re.sub(r"[^A-Za-z0-9._-]", "", hostname).lstrip("-")[:100] or "worker"
 
 
 def announce(name: str) -> None:
     say(f"Saved worker '{name}'.")
     default = load_hosts()["default"]
     if default != name:
-        say(f"The default is still '{default}'. Switch with: runthere use {name}")
+        say(f"The default is still '{default}'. Switch with: "
+            + portable.join_command(["runthere", "use", name]))
+
+
+def require_host(config: dict, name: str | None) -> str:
+    """The saved worker a command means: `name`, else the default."""
+    name = name or config["default"]
+    if not name:
+        error = RunthereError(
+            "this machine is not paired with another one yet. Run `runthere serve` on the "
+            "machine that will do the work, then run here the `runthere pair` command it prints "
+            "(or set RUNTHERE_TOKEN). Pairing is done by a person: a coding agent should ask "
+            "its user", "auth")
+        error.unpaired = True  # `check` would only say the same: nothing to suggest
+        raise error
+    if name not in config["hosts"]:
+        raise RunthereError(f"no saved worker called {name!r} (see `runthere hosts`)", "usage")
+    return name
 
 
 def resolve_token(name: str | None) -> str:
     if not name and os.environ.get("RUNTHERE_TOKEN"):
         return os.environ["RUNTHERE_TOKEN"]
     config = load_hosts()
-    name = name or config["default"]
-    if not name:
-        raise RunthereError("no worker yet. Run `runthere pair`, or set RUNTHERE_TOKEN")
-    if name not in config["hosts"]:
-        raise RunthereError(f"no saved worker called {name!r} (see `runthere hosts`)")
-    return config["hosts"][name]["token"]
+    return config["hosts"][require_host(config, name)]["token"]
+
+
+def saved_worker(config: dict, name: str, override: bool | None = None) -> Worker:
+    """The saved worker `name`, found at whichever of its addresses answers."""
+    entry = config["hosts"][name]
+    if override is None:  # the address override is for the default worker
+        override = name == config["default"]
+    address = os.environ.get("RUNTHERE_ADDRESS") if override else None
+
+    def moved(host: str, port: int) -> None:
+        say(f"runthere: {name} answers at {host}:{port} now; trying that first from here on")
+        with contextlib.suppress(OSError):  # only a convenience
+            put_first(name, (host, port))
+
+    worker = Worker(entry["token"], address, addresses=reach.saved(entry), on_move=moved,
+                    hint=f"If its address changed: `runthere find {shlex.quote(name)}` (searches "
+                         "the local network, so an agent asks its user first), or "
+                         f"`runthere address {shlex.quote(name)} <address>`.")
+    worker.notice = lambda text: say(f"runthere: {text}")
+    return worker
 
 
 def connect(args) -> Worker:
-    return Worker(resolve_token(args.host), os.environ.get("RUNTHERE_ADDRESS"))
+    # The address override is for the default worker or the token in the environment:
+    # applied to a worker named with --host, it would reach the wrong certificate.
+    if not args.host and os.environ.get("RUNTHERE_TOKEN"):
+        worker = Worker(os.environ["RUNTHERE_TOKEN"], os.environ.get("RUNTHERE_ADDRESS"))
+        worker.notice = lambda text: say(f"runthere: {text}")
+        return worker
+    config = load_hosts()
+    return saved_worker(config, require_host(config, args.host), override=not args.host)
+
+
+def several_workers(args, config: dict) -> bool:
+    """Whether a command given no --host should ask every saved worker."""
+    return (not args.host and len(config["hosts"]) > 1
+            and not os.environ.get("RUNTHERE_TOKEN"))
+
+
+def worker_name(host: str | None, token: str) -> str:
+    """What job records call the worker a command talks to."""
+    config = load_hosts()
+    if host:
+        return host
+    if not os.environ.get("RUNTHERE_TOKEN"):
+        return config["default"]
+    return next((name for name, entry in config["hosts"].items() if entry["token"] == token),
+                "@" + security.decode_token(token)["fingerprint"][:12])
+
+
+def connect_for(args, job_id: str) -> tuple[Worker, dict | None]:
+    """The worker a job is on, as far as this machine knows, and the job's record."""
+    record = records.find(download.check_job_id(job_id))
+    config = load_hosts()
+    if args.host or not record or record["host"] not in config["hosts"]:
+        return connect(args), record
+    return saved_worker(config, record["host"]), record
+
+
+def hint_host(args, record: dict | None = None) -> str | None:
+    """The --host to put into a suggested command: needed once there are several."""
+    if args.host:
+        return args.host
+    config = load_hosts()
+    if len(config["hosts"]) < 2:
+        return None
+    if record and record["host"] in config["hosts"]:
+        return record["host"]
+    return None if os.environ.get("RUNTHERE_TOKEN") else config["default"]
+
+
+@contextlib.contextmanager
+def known_job(args, job_id: str):
+    """When a job is not found and nothing says where it is, name the other machines."""
+    try:
+        yield
+    except RunthereError as exc:
+        config = load_hosts()
+        others = [name for name in config["hosts"] if name != config["default"]]
+        if getattr(exc, "status", None) == 404 and others and not args.host \
+                and not records.find(job_id):
+            raise RunthereError(
+                f"{exc}. This machine has no record of the job; if it is on another worker, "
+                f"add --host NAME ({', '.join(others)})", "not_found"
+            ) from None
+        raise
 
 
 # --- commands on the worker ------------------------------------------------
 
-def print_code(code: str, ttl: int) -> None:
+def print_code(code: str, ttl: int, terms: str) -> None:
     say(f"\n    Pairing code:  {code}\n")
-    say(f"    Works once, for {ttl // 60} minutes. Get another with `runthere code`.")
+    lasts = f"{ttl} seconds" if ttl < 120 else f"{ttl // 60} minutes"
+    say(f"    Works once, for {lasts}. Get another with `runthere code`.")
+    say(f"    Whoever pairs with it gets access that {terms}.")
+
+
+def open_pairing(auth: WorkerAuth, args) -> None:
+    """A new code, shown with what it grants before anybody uses it."""
+    renew = not args.no_renew
+    code = auth.create_code(args.code_ttl, args.token_days, args.max_days, renew)
+    made = access.new_fields("pair", args.token_days, args.max_days, renew, now=time.time())
+    print_code(code, args.code_ttl,
+               access.terms(made["expires"], made["hard_expires"], made["window"]))
+
+
+def serve_hints(bind: str, addresses: list, port: int, wsl: bool = False) -> list:
+    """What `serve` says to do next, under the pairing code."""
+    option = "" if port == DEFAULT_PORT else f" --port {port}"
+    if bind.startswith("127."):
+        return ["\n  Only this machine can connect. To let an SSH server in, run here, "
+                "in another terminal:",
+                f"      runthere tunnel user@that-machine{option}",
+                f"  then, on that machine:  runthere pair --ip 127.0.0.1{option}"]
+    if addresses[0].startswith("127."):
+        return ["\n  No network address was found. Connect to a network and start "
+                "`runthere serve` again."]
+    lines = ["\n  On the other machine (install runthere there first):  "
+             f"runthere pair --ip {addresses[0]}{option}"]
+    if len(addresses) > 1:
+        lines.append("  If that address does not connect, use another one listed above.")
+    lines.append(f"  If it cannot connect at all, allow TCP port {port} through this machine's "
+                 "firewall.")
+    if wsl:
+        lines.append(f"  This is WSL: from Windows on this PC use --ip 127.0.0.1{option}. Another "
+                     "computer may not reach the address above; see Windows in the guide.")
+    return lines
+
+
+def service_command(args) -> str:
+    """The `service install` that shares this machine the way `serve` was asked to."""
+    parts = ["runthere", "service", "install"]
+    if args.docker:
+        parts += ["--docker", args.docker]
+    if args.docker_gpus:
+        parts.append("--docker-gpus")
+    if args.docker_network:
+        parts += ["--docker-network", args.docker_network]
+    if args.slots != 1:
+        parts += ["--slots", str(args.slots)]
+    if args.stay_awake:
+        parts.append("--stay-awake")
+    return shlex.join(parts + limits.flags(limits.from_args(args)))
 
 
 def cmd_serve(args) -> int:
@@ -109,59 +337,97 @@ def cmd_serve(args) -> int:
 
     directory = server_dir()
     instance = open(directory / "serve.lock", "a")
-    try:
-        fcntl.flock(instance, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        raise RunthereError("`runthere serve` is already running on this machine") from None
+    if not owner.acquire_serve_lock(instance):  # retried: `worker status` probes it
+        raise RunthereError("`runthere serve` is already running on this machine (the "
+                            "background service, if `runthere service status` says so). For a "
+                            "new pairing code:  runthere code")
+    control = owner.Control(directory)
+    control.clear_stop()  # a request meant for an earlier server
+    control.clear_running()
 
-    if args.docker and not shutil.which("docker"):
-        raise RunthereError("--docker was given but the docker command is not installed")
+    if args.docker and not find_docker():
+        raise RunthereError("--docker was given but the docker command is not installed; "
+                            "install Docker or leave --docker out")
     if args.docker_gpus and not args.docker:
         raise RunthereError("--docker-gpus only makes sense together with --docker")
+    if args.docker_network and not args.docker:
+        raise RunthereError("--docker-network only makes sense together with --docker")
 
+    bounded = limits.from_args(args)
+    problem = limits.cannot_enforce(bounded, args.docker, job_environment())
+    if problem:  # never run jobs as if a limit held when it does not
+        raise RunthereError(problem)
+
+    keeper = None if args.no_keep_awake else Keeper(args.stay_awake)
     try:
         server = WorkerServer(
             (args.bind, args.port), directory, slots=args.slots, docker_image=args.docker,
             docker_gpus=args.docker_gpus, max_upload_mb=args.max_upload_mb,
-            keep_days=args.keep_days,
+            keep_days=args.keep_days, keeper=keeper, limits=bounded,
+            docker_network=args.docker_network,
         )
     except OSError as exc:
-        raise RunthereError(f"cannot listen on {args.bind}:{args.port}: {exc.strerror}") from exc
+        other = (f". Try another port:  runthere serve --port {args.port + 1}"
+                 if exc.errno == errno.EADDRINUSE else "")
+        raise RunthereError(f"cannot listen on {args.bind}:{args.port}: {exc.strerror}{other}") \
+            from exc
     write_json(directory / "listen.json", {"bind": args.bind, "port": args.port})
 
-    local_only = args.bind.startswith("127.")
     addresses = [args.bind] if args.bind != "0.0.0.0" else system.local_addresses()
     say(f"runthere {__version__} is sharing this machine ({socket.gethostname()})")
     say(f"  address      {', '.join(addresses)}   port {args.port}")
-    say(f"  isolation    {'Docker image ' + args.docker if args.docker else 'none: jobs run as ' + getpass.getuser()}")
+    offline = ", no network" if args.docker_network == "none" else ""
+    say(f"  isolation    {'Docker image ' + args.docker + offline if args.docker else 'none: jobs run as ' + getpass.getuser()}")
     say(f"  fingerprint  {server.fingerprint[:16]}...")
+    say(f"  sleep        {keeper.startup_line() if keeper else 'not managed (--no-keep-awake)'}")
+    say(f"  limits       {bounded.summary()}")
+    if server.jobs.holding_for_power():
+        say("  power        on battery: no new jobs until it is plugged in (--allow-battery)")
     if not args.no_code:
-        print_code(server.auth.create_code(args.code_ttl, args.token_days), args.code_ttl)
-        port = "" if args.port == DEFAULT_PORT else f" --port {args.port}"
-        say(f"\n  On the other machine:  runthere pair --ip {addresses[0]}{port}")
-        if local_only:
-            say(f"  and on this one:       runthere tunnel user@that-machine{port}")
+        open_pairing(server.auth, args)
+        wsl = "microsoft" in os.uname().release.lower()
+        for line in serve_hints(args.bind, addresses, args.port, wsl):
+            say(line)
     say("\n  Or create a token here and paste it there:  runthere new-token")
+    if sys.stderr.isatty():  # not when a service or a log file is reading
+        say("  To keep it running after you close this window: Ctrl+C, then "
+            + service_command(args))
     say("\nWaiting for jobs. Press Ctrl+C to stop.")
 
+    # One ignored from outside (nohup, a background shell) stays ignored.
+    stops = [signal.SIGTERM] + [s for s in (signal.SIGINT, signal.SIGHUP)
+                                if signal.getsignal(s) != signal.SIG_IGN]
+
     def stop(signum, frame):
+        # A second signal must not cut the clean-up short and leave jobs running. A handler
+        # that does nothing, not SIG_IGN, which a job starting just now would inherit.
+        for each in stops:
+            signal.signal(each, lambda *_: None)
         raise KeyboardInterrupt
 
-    signal.signal(signal.SIGTERM, stop)
-    if signal.getsignal(signal.SIGHUP) != signal.SIG_IGN:
-        signal.signal(signal.SIGHUP, stop)
+    for each in stops:
+        signal.signal(each, stop)
+    control.mark_running(args.bind, server.server_port, bounded.summary())
+    control.log("serve", bind=args.bind, port=server.server_port, pid=os.getpid())
     try:
         server.serve_forever()
+        # Only the owner's `worker stop` ends the loop. A signal must not cut the clean-up short.
+        for each in stops:
+            signal.signal(each, lambda *_: None)
+        with contextlib.suppress(OSError):
+            say("\nStopped by `runthere worker stop`; running jobs are being cancelled.")
     except KeyboardInterrupt:
-        say("\nStopping; running jobs are being cancelled.")
+        with contextlib.suppress(OSError):  # the terminal may be gone
+            say("\nStopping; running jobs are being cancelled.")
     finally:
         server.server_close()
+        control.clear_running()
+        control.log("stopped", pid=os.getpid())
     return 0
 
 
 def cmd_code(args) -> int:
-    auth = WorkerAuth(server_dir())
-    print_code(auth.create_code(args.code_ttl, args.token_days), args.code_ttl)
+    open_pairing(WorkerAuth(server_dir()), args)
     return 0
 
 
@@ -175,8 +441,10 @@ def cmd_new_token(args) -> int:
     fingerprint = security.ensure_certificate(directory)[2]
     label = args.name or "created on this machine"
     token_id, secret, expires = WorkerAuth(directory).issue(label, args.token_days)
+    owner.Control(directory).log("new-token", token=token_id, label=label)
 
-    say(f"Token {token_id} for {ip}:{port}, expires: {when(expires)}. It is shown only once.\n")
+    say(f"Token {token_id} for {ip}:{port}; it {access.terms(expires, None, None)}. "
+        "It is shown only once.\n")
     print(security.encode_token(ip, port, fingerprint, secret), flush=True)
     say("\nOn the machine that will use it:  runthere login    (then paste the token)")
     say("Keep `runthere serve` running here.")
@@ -188,28 +456,34 @@ def cmd_tokens(args) -> int:
     if not tokens:
         say("No tokens have been issued.")
         return 0
-    print(f"{'ID':<10}{'CREATED':<18}{'EXPIRES':<18}LABEL")
-    for token_id, entry in tokens.items():
-        print(f"{token_id:<10}{when(entry['created']):<18}{when(entry['expires']):<18}{entry['label']}")
+    print(access.table(tokens, time.time()))
     return 0
 
 
 def cmd_revoke(args) -> int:
     auth = WorkerAuth(server_dir())
     if bool(args.token_id) == args.all:
-        raise RunthereError("give one token ID, or --all")
+        raise RunthereError("give one token ID, or --all (`runthere tokens` lists them)")
+    if args.all:
+        auth.close_pairing()  # first, or a waiting code could issue a token just afterwards
     targets = list(auth.list_tokens()) if args.all else [args.token_id]
     for token_id in targets:
         if not auth.revoke(token_id):
-            raise RunthereError(f"no token with ID {token_id}")
+            raise RunthereError(f"no token with ID {token_id} (see `runthere tokens`)")
+        owner.Control(server_dir()).log("revoke", token=token_id)
         say(f"Revoked {token_id}.")
     return 0
 
 
 def cmd_tunnel(args) -> int:
     forward = f"127.0.0.1:{args.port}:127.0.0.1:{args.port}"
+    port = "" if args.port == DEFAULT_PORT else f" --port {args.port}"
     say(f"Forwarding port {args.port} on {args.target} back to this machine.")
-    say(f"On {args.target}, pair using the IP 127.0.0.1. Keep this running; Ctrl+C closes it.")
+    say(f"On {args.target}, run:  runthere pair --ip 127.0.0.1{port}")
+    say("A second machine that tunnels into the same server needs a different port, given to "
+        "both:\n  runthere serve --bind 127.0.0.1 --port 7723  and  "
+        f"runthere tunnel {shlex.quote(args.target)} --port 7723")
+    say("Keep this running; Ctrl+C closes it.")
     os.execvp("ssh", [
         "ssh", "-N", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=30",
         "-R", forward, "--", args.target,
@@ -218,25 +492,74 @@ def cmd_tunnel(args) -> int:
 
 # --- commands on the client ------------------------------------------------
 
+def warn_visible(advice: str) -> None:
+    say("runthere: note: command-line arguments are visible to other users of this machine. "
+        + advice)
+
+
+def split_address(text: str, port: int) -> tuple[str, int]:
+    """`serve` shows an address and a port; people also paste them as one, or as a URL."""
+    text = re.sub(r"^https?://", "", text.strip()).rstrip("/")
+    found = re.fullmatch(r"([^:]+):([0-9]+)", text)  # not an IPv6 address
+    if not found:
+        return text, port
+    if not 0 < int(found[2]) < 65536:
+        raise RunthereError(f"there is no port {found[2]}; a port is 1 to 65535", "usage")
+    return found[1], int(found[2])
+
+
+def pair_and_save(ip: str, port: int, code: str, label: str, secret: str,
+                  wanted: str | None) -> tuple[str, str, dict]:
+    """Trade a code for a token and save it: (saved name, token, the worker's answer)."""
+    token, result = pair(ip, port, code, label, secret)
+    try:
+        hostname = Worker(token).status().get("hostname")
+    except RunthereError:  # the code is used up: the token must not be lost
+        hostname = None
+    name = save_host(wanted or plain_name(hostname) or ip, token, replace=bool(wanted),
+                     hostname=hostname)
+    return name, token, result
+
+
 def cmd_pair(args) -> int:
+    load_hosts()  # a damaged file must be reported before the code is used up
+    secret = client_secret()
+    if args.code:
+        warn_visible("Leave out --code to be asked for it instead.")
     ip = args.ip or ask("IP address of the machine to use: ")
     code = args.code or ask("Pairing code shown on that machine: ")
     if not ip or not code:
-        raise RunthereError("both the IP address and the code are needed")
+        raise RunthereError("both the IP address and the code are needed; `runthere serve` on "
+                            "the other machine shows them")
+    ip, port = split_address(ip, args.port)
     label = f"{getpass.getuser()}@{socket.gethostname()}"
-    token, result = pair(ip, args.port, code, label)
-
-    name = save_host(args.name or Worker(token).status()["hostname"], token, replace=bool(args.name))
-    say(f"\nPaired. Token {result['token_id']} expires: {when(result['expires'])}.")
+    name, _, result = pair_and_save(ip, port, code, label, secret, args.name)
+    terms = access.terms(result.get("expires"), result.get("hard_expires"), result.get("window"))
+    say(f"\nPaired. Token {result['token_id']}: access {terms}.")
+    if result.get("resumed") is True:
+        say("The worker knows this computer from before: its cache, uploaded files and jobs "
+            "there carry over.")
     announce(name)
-    say("\nYour token (keep it secret; it can run commands on that machine):\n")
-    print(token, flush=True)
-    say("\nTry it:  runthere status")
+    # Not printed: a terminal log, a recording or an agent reading this would keep it.
+    which = "" if load_hosts()["default"] == name else f" --host {shlex.quote(name)}"
+    say(f"Its token is saved on this computer. `runthere token{which}` prints it, should you need "
+        "it elsewhere; keep it secret.")
+    say(f"\nNext, try it from an empty folder:\n    {first_job()}")
+    say("Compare the two machines:  runthere check")
+    say("So that coding agents here know about it:  runthere agent install")
     return 0
+
+
+def cmd_setup(args) -> int:
+    from . import remote  # which imports this module
+
+    return remote.setup(args)
 
 
 def cmd_login(args) -> int:
     token = args.token
+    if token:
+        warn_visible("Run `runthere login` alone to be asked for the token instead.")
     if not token:
         if sys.stdin.isatty():
             token = getpass.getpass("Paste the token: ")
@@ -244,21 +567,27 @@ def cmd_login(args) -> int:
             token = sys.stdin.readline()
     token = token.strip()
     worker = Worker(token, os.environ.get("RUNTHERE_ADDRESS"))
-    name = save_host(args.name or worker.status()["hostname"], token, replace=bool(args.name))
+    hostname = worker.status().get("hostname")
+    name = save_host(args.name or plain_name(hostname) or worker.host, token,
+                     replace=bool(args.name), hostname=hostname)
     announce(name)
     return 0
 
 
-def cmd_skill(args) -> int:
-    """Teach a coding agent to use runthere."""
-    text = SKILL_FILE.read_text()
-    if not args.install:
-        print(text, end="")
-        return 0
-    target = Path(args.dir).expanduser() / "runthere" / "SKILL.md"
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(text)
-    say(f"Installed the agent skill at {target}")
+def cmd_agent_install(args) -> int:
+    done = agent.install(Path.cwd() if args.project else None, args.dir)
+    args.out.data["installed"] = done
+    words = {"written": "written", "copy": "copied", "link": "linked",
+             "shared": "the same folder"}
+    for entry in done:
+        say(f"runthere: agent skill {words[entry['how']]}: {entry['path']}")
+    return 0
+
+
+def cmd_agent_show(args) -> int:
+    args.out.data["skill"] = agent.SKILL.read_text(encoding="utf-8")
+    if not args.json:
+        print(args.out.data["skill"], end="")
     return 0
 
 
@@ -269,56 +598,141 @@ def cmd_token(args) -> int:
 
 def cmd_hosts(args) -> int:
     config = load_hosts()
-    if not config["hosts"]:
-        say("No saved workers. Run `runthere pair`.")
-        return 0
+    found = []
     for name, entry in config["hosts"].items():
-        details = security.decode_token(entry["token"])
-        marker = "*" if name == config["default"] else " "
-        print(f"{marker} {name:<24}{details['host']}:{details['port']}")
+        addresses = reach.saved(entry)
+        found.append({"name": name, "host": addresses[0][0], "port": addresses[0][1],
+                      "addresses": [reach.text(address) for address in addresses],
+                      "default": name == config["default"]})
+    args.out.data["hosts"] = found
+    if args.json:
+        return 0
+    if not found:
+        say("No saved workers. Run `runthere pair`.")
+    for host in found:
+        marker = "*" if host["default"] else " "
+        print(f"{marker} {host['name']:<23} {host['host']}:{host['port']}")
     return 0
 
 
 def cmd_use(args) -> int:
-    config = load_hosts()
-    if args.name not in config["hosts"]:
-        raise RunthereError(f"no saved worker called {args.name!r}")
-    config["default"] = args.name
-    write_json(home() / "hosts.json", config)
+    with changing_hosts() as config:
+        if args.name not in config["hosts"]:
+            raise RunthereError(f"no saved worker called {args.name!r} (see `runthere hosts`)", "usage")
+        config["default"] = args.name
     say(f"Default worker is now '{args.name}'.")
     return 0
 
 
 def cmd_forget(args) -> int:
+    with changing_hosts() as config:
+        if config["hosts"].pop(args.name, None) is None:
+            raise RunthereError(f"no saved worker called {args.name!r} (see `runthere hosts`)", "usage")
+        if config["default"] == args.name:
+            config["default"] = next(iter(config["hosts"]), None)
+    label = f"{getpass.getuser()}@{socket.gethostname()}"
+    say(f"Forgot '{args.name}'. Its token stays valid until revoked. To end this machine's "
+        "access too, run on that machine:\n"
+        f"    runthere tokens         (if you paired by code, this one is {label})\n"
+        "    runthere revoke <ID>")
+    return 0
+
+
+def cmd_address(args) -> int:
+    """Show or set where a saved worker is."""
     config = load_hosts()
-    if config["hosts"].pop(args.name, None) is None:
-        raise RunthereError(f"no saved worker called {args.name!r}")
-    if config["default"] == args.name:
-        config["default"] = next(iter(config["hosts"]), None)
-    write_json(home() / "hosts.json", config)
-    say(f"Forgot '{args.name}'. The token stays valid until revoked on that machine.")
-    return 0
-
-
-def cmd_status(args) -> int:
-    info = connect(args).status()
-    if args.json:
-        print(json.dumps(info))
+    name = require_host(config, args.name)
+    entry = config["hosts"][name]
+    details = security.decode_token(entry["token"])
+    if args.reset and args.addresses:
+        raise RunthereError("give addresses or --reset, not both", "usage")
+    if not args.reset and not args.addresses:
+        for address in reach.saved(entry):
+            print(reach.text(address))
         return 0
-    memory = info["memory_gb"]
-    free = "" if memory["available"] is None else f"{memory['available']} GB free of "
-    state = "free" if info["active_jobs"] < info["slots"] else "busy"
-    print(f"{info['hostname']}  ({info['os']})  {state}: {info['active_jobs']} job(s), {info['slots']} slot(s)")
-    print(f"  CPU     {info['cpus']} cores, load {info['load']}")
-    print(f"  Memory  {free}{memory['total']} GB")
-    for gpu in info["gpus"]:
-        print(f"  GPU     {gpu['name']}, {gpu['memory_free_mb']} of {gpu['memory_total_mb']} MB free, "
-              f"{gpu['busy_percent']}% busy")
-    if not info["gpus"]:
-        print("  GPU     none detected")
-    if info["docker_image"]:
-        print(f"  Docker  jobs run in {info['docker_image']}")
+    wanted = []
+    for given in args.addresses:
+        address = split_address(given, details["port"])
+        if not address[0] or not address[0].isprintable() or set(address[0]) & set(" /@"):
+            raise RunthereError(f"not an address: {given!r}", "usage")
+        wanted.append(address)
+    wanted = list(dict.fromkeys(wanted)) or reach.defaults(entry["token"], entry.get("hostname"))
+    # Asked before anything is written; only the certificate is looked at.
+    answers = [(address, reach.probe(address, details["fingerprint"], timeout=5))
+               for address in wanted]
+    for address, answer in answers:
+        if answer == "other" and args.addresses:
+            raise RunthereError(
+                f"a different machine answers at {reach.text(address)} (its certificate is not "
+                f"that of '{name}'). Nothing was saved.", "certificate")
+    with changing_hosts() as config:
+        if name in config["hosts"]:
+            config["hosts"][name]["addresses"] = [list(address) for address in wanted]
+    say(f"'{name}' is now looked for at, in this order:")
+    words = {"yes": "the worker answers there",
+             "no": "no answer now; saved all the same",
+             "other": "a different machine answers there now"}
+    for address, answer in answers:
+        say(f"  {reach.text(address):<32}{words[answer]}")
     return 0
+
+
+def cmd_find(args) -> int:
+    """Look for a saved worker whose address changed, by its certificate."""
+    config = load_hosts()
+    name = require_host(config, args.name)
+    entry = config["hosts"][name]
+    fingerprint = security.decode_token(entry["token"])["fingerprint"]
+    addresses = reach.saved(entry)
+    given = [reach.network(text) for text in args.network]
+    found = None
+    if not given:  # a network that was asked for is searched, whatever else answers
+        found = next((address for address in addresses
+                      if reach.probe(address, fingerprint, timeout=5) == "yes"), None)
+    if not found:
+        ports = [args.port] if args.port else list(dict.fromkeys(p for _, p in addresses))[:2]
+        networks = given or reach.nearby(system.local_addresses() + [h for h, _ in addresses])
+        if not networks:
+            raise RunthereError("this computer has no private network address to search from; "
+                                "connect to the network, or give --network", "unreachable")
+        say(f"runthere: looking for '{name}' on {', '.join(map(str, networks))}, port "
+            f"{', '.join(map(str, ports))}. Each address gets a TLS greeting and nothing else.")
+        found = reach.search(fingerprint, ports, networks)
+    if not found:
+        raise RunthereError(
+            f"'{name}' was not found. Check that `runthere serve` is running there and listens "
+            "on the network (not only 127.0.0.1), and that its firewall lets this computer in. "
+            "On another network, give --network, or set the address: "
+            f"runthere address {shlex.quote(name)} <address>", "unreachable")
+    put_first(name, found)
+    say(f"'{name}' is at {reach.text(found)}; saved.")
+    return 0
+
+
+def cmd_check(args) -> int:
+    config = load_hosts()
+    if several_workers(args, config):
+        return check_all(args, config)
+    worker = connect(args)
+    name = worker_name(args.host, resolve_token(args.host))
+    args.out.data = check.detail(worker, name, Path.cwd())
+    if not args.json:
+        print("\n".join(check.render(args.out.data)))
+    return 0
+
+
+def check_all(args, config: dict) -> int:
+    workers = [(name, name == config["default"], lambda name=name: saved_worker(config, name))
+               for name in config["hosts"]]
+    data = args.out.data = check.overview(workers, Path.cwd())
+    if not args.json:
+        print("\n".join(check.render_overview(data)))
+    if any(not worker["error"] for worker in data["workers"]):
+        return 0
+    kind = "internal" if any(w["reachable"] for w in data["workers"]) else "unreachable"
+    args.out.fail(kind, "no saved worker could be asked")
+    say("runthere: no saved worker could be asked")
+    return EXIT_RUNTHERE_ERROR
 
 
 def exit_status(state: str, code: int | None) -> int:
@@ -334,323 +748,1038 @@ def exit_status(state: str, code: int | None) -> int:
     return code if code >= 0 else 128 - code
 
 
-def follow(worker: Worker, job_id: str, max_wait: float | None = None) -> int | None:
-    """Stream a job's output. Returns its exit status, or None if `max_wait` ran out."""
-    deadline = None if max_wait is None else time.monotonic() + max_wait
-    offset, failures = 0, 0
+def set_budget(args, worker: Worker) -> None:
+    """--max-wait is for the whole command, counted from its start."""
+    if args.max_wait is not None:
+        worker.deadline = args.began + args.max_wait
+
+
+def say_queued(job_id: str) -> bool:
+    say(f"runthere: job {job_id} is queued; waiting for the worker to start it")
+    return True
+
+
+def follow(worker: Worker, job_id: str, again: str,
+           start: int = 0) -> tuple[str | None, int | None]:
+    """Stream a job's output. Returns its state and exit status; the status is None
+    if the time ran out first. `again` is how to resume."""
+    offset, failures, state, said = start, 0, None, False
     while True:
-        remaining = None if deadline is None else max(0.0, deadline - time.monotonic())
+        remaining = worker.remaining()
+        pause = None if remaining is None else min(remaining, 20)
+        if portable.WINDOWS:  # Ctrl+C is not seen until a blocked read returns
+            pause = INTERRUPT_SECONDS if pause is None else min(pause, INTERRUPT_SECONDS)
+        if not said and state in (None, "queued"):  # soon know whether it has to wait
+            pause = QUEUED_AFTER if pause is None else min(pause, QUEUED_AFTER)
         try:
-            data, offset, state, code = worker.read_log(
-                job_id, offset, None if remaining is None else min(remaining, 20)
-            )
+            data, offset, state, code = worker.read_log(job_id, offset, pause)
             failures = 0
+        except OutOfTime:
+            return state, None
         except Unreachable as exc:
             failures += 1
-            if failures > 10 or remaining == 0:
-                raise RunthereError(
-                    f"{exc}\nThe job may still be running. Resume with: runthere logs {job_id} -f"
-                ) from exc
-            time.sleep(3)
+            if failures > 10:
+                raise Unreachable(f"{exc}\nThe job may still be running. "
+                                  f"Resume with: {again}") from exc
+            worker.retrying()
+            time.sleep(3 if remaining is None else min(3, remaining))
             continue
+        if state == "queued" and not said:
+            said = say_queued(job_id)
         if data:
             sys.stdout.buffer.write(data)
             sys.stdout.buffer.flush()
         if state in FINISHED:
             # The worker reads the state before the log, so a short chunk is the last one.
             if len(data) < LOG_CHUNK:
-                say(f"runthere: job {job_id} {state}")
-                return exit_status(state, code)
-        elif remaining == 0:
-            return None
+                say(f"runthere: job {job_id} {outcome(state, code)}")
+                return state, exit_status(state, code)
+        if worker.out_of_time():
+            return state, None
 
 
-def wait_command(job_id: str, host: str | None, outputs: list[str], into: str | None) -> str:
-    """The command that picks a job up again without losing any of the options."""
-    parts = ["runthere", "wait", job_id]
-    if host:
-        parts += ["--host", host]
-    for path in outputs:
-        parts += ["-o", path]
-    if outputs and into:
-        parts += ["--into", into]
-    return shlex.join(parts)
+def await_job(worker: Worker, job_id: str, job: dict | None = None) -> dict:
+    """The job once it has ended, or as it was when the time ran out. `job` is
+    what is known of it already."""
+    failures, pause, said = 0, 0.05, False
+    shown = time.monotonic() + QUEUED_AFTER
+    while True:
+        try:
+            job = worker.job(job_id)
+            failures = 0
+        except OutOfTime:
+            if job:
+                return job
+            raise
+        except Unreachable:
+            failures += 1
+            if worker.out_of_time() and worker.contacted and job:
+                return job
+            if failures > 10 or worker.out_of_time():
+                raise
+            worker.retrying()
+            time.sleep(min(3, worker.patience(3, 0)))
+            continue
+        if job["state"] in FINISHED or worker.out_of_time():
+            return job
+        if job["state"] == "queued" and not said and time.monotonic() >= shown:
+            said = say_queued(job_id)
+        time.sleep(worker.patience(pause, 0))
+        pause = min(1.0, pause * 2)
 
 
-def still_running(job_id: str, again: str) -> int:
-    say(f"runthere: job {job_id} is still running. Check again with: {again}")
+def add_tail(args, worker: Worker, job_id: str, state: str | None,
+             lines: int | None = None) -> None:
+    """The end of a job's output, for --json."""
+    finished = state in FINISHED
+    count = lines if lines is not None else (report.TAIL_LINES if finished
+                                             else report.RUNNING_LINES)
+    if not finished:
+        count, limit = min(count, report.RUNNING_LINES), report.RUNNING_BYTES
+    else:
+        limit = LOG_CHUNK if count > report.TAIL_LINES else report.TAIL_BYTES
+    data, end = worker.read_log(job_id, -LOG_CHUNK, wait=0)[:2]
+    args.out.output_tail, cut = report.tail_text(data, count, limit)
+    args.out.truncated = cut or end > len(data)
+
+
+def set_job(args, job: dict) -> None:
+    args.out.job = report.job_facts(job)
+    args.out.state = args.out.job["state"]
+
+
+def outcome(state: str, code: int | None) -> str:
+    """How a job ended, as a person reads it: a failure with its exit code."""
+    return f"{state} (exit {code})" if state == "failed" and type(code) is int else state
+
+
+def still_running(out, job_id: str, state: str | None, again: str) -> int:
+    out.unfinished = True
+    if state in FINISHED:
+        say(f"runthere: job {job_id} {state}, but the time ran out before all of its output "
+            f"was read. See it with: {again}")
+    else:
+        word = "queued" if state == "queued" else "running"
+        say(f"runthere: job {job_id} is still {word}. Check again with: {again}")
     return EXIT_STILL_RUNNING
 
 
-def download(worker: Worker, job_id: str, paths: list[str], into: Path, exit_code: int) -> int:
-    for path in paths:
-        try:
-            files = worker.pull(job_id, path, into)
-            say(f"runthere: downloaded {path} ({len(files)} file(s))")
-        except RunthereError as exc:
-            say(f"runthere: could not download {path}: {exc}")
-            exit_code = exit_code or EXIT_RUNTHERE_ERROR
-    return exit_code
+def say_list(heading: str, lines: list[str]) -> None:
+    say(f"runthere: {heading}")
+    for line in lines[:SHOWN]:
+        say(f"  {download.printable(line)}")
+    if len(lines) > SHOWN:
+        say(f"  ... and {len(lines) - SHOWN} more")
+
+
+def note(out: report.Outcome, found: download.Report | None) -> None:
+    """Record what a download did, as far as it got."""
+    if not found:
+        return
+    out.downloaded = sorted(found.written)
+    out.conflicts = [{"path": path, "reason": why} for path, why in found.conflicts]
+    out.skipped = [{"path": path, "reason": why}
+                   for path, why in [*found.skipped, *found.refused]]
+    out.unchanged = found.unchanged
+    out.data["into"] = str(found.into)
+    for key in ("deleted", "listed", "unmatched", "unreadable"):
+        if getattr(found, key):
+            out.data[key] = getattr(found, key)
+
+
+def note_problems(out: report.Outcome, found: download.Report) -> None:
+    """Why a download is not complete, as the error of --json."""
+    note(out, found)
+    if found.conflicts:
+        out.fail("conflict", f"{len(found.conflicts)} file(s) differ here and were not written")
+    if found.refused:
+        out.fail("conflict", f"{len(found.refused)} file(s) have names this computer cannot hold "
+                             "and were not written")
+    if found.unmatched:
+        out.fail("not_found", f"nothing in the job matches {', '.join(found.unmatched[:5])}")
+    if found.unreadable:
+        out.fail("not_found", "the worker cannot read (permissions): "
+                              + ", ".join(found.unreadable[:5]))
+    if found.too_large:
+        out.fail("too_large", found.too_large)
+
+
+def tell(report_: download.Report, job_id: str, host: str | None, outputs: list[str],
+         changed: bool) -> None:
+    """What was downloaded, and what was not and why."""
+    if report_.written:
+        say(f"runthere: downloaded {len(report_.written)} file(s) into {report_.into}")
+    if report_.unchanged:
+        say(f"runthere: {report_.unchanged} file(s) left as they are: identical already, "
+            "or not changed by the job")
+    if report_.conflicts:
+        say_list("NOT written, what is here is different:",
+                 [f"{path}: {why}" for path, why in report_.conflicts])
+        paths = [path for path, _ in report_.conflicts]
+        if len(paths) > SHOWN or not all(path.isprintable() for path in paths):
+            paths = outputs
+        else:
+            changed = False
+        elsewhere = str(report_.into.parent / f"{report_.into.name}-{job_id}")
+        say("  Fetch the job's versions somewhere else with: "
+            + report.pull_command(job_id, host, paths, changed, elsewhere))
+    if report_.skipped:
+        say_list("not written:", [f"{path}: {why}" for path, why in report_.skipped])
+        say(f"  To get a protected file, name it: {report.pull_command(job_id, host, [])} PATH")
+    if report_.listed:
+        say_list("the job did not succeed, so --changed wrote nothing. It changed:",
+                 report_.listed)
+        say(f"  Fetch what you want anyway with: {report.pull_command(job_id, host, [])} PATH")
+    if report_.refused:
+        say_list("not written, this computer cannot hold them:",
+                 [f"{path}: {why}" for path, why in report_.refused])
+    if report_.too_large:
+        say(f"runthere: {report_.too_large}")
+    if report_.deleted:
+        say_list("deleted by the job and kept here:", report_.deleted)
+    if report_.unreadable:
+        say_list("could not download, the worker cannot read these (permissions):",
+                 report_.unreadable)
+    if report_.unmatched:
+        say_list("could not download, nothing in the job matches:", report_.unmatched)
+        jobs = ["runthere", "jobs", job_id, *(["--host", host] if host else [])]
+        say(f"  See what the job changed: {portable.join_command(jobs)}")
+
+
+def fetch_results(args, worker: Worker, job_id: str, into: Path, outputs: list[str],
+                  exit_code: int, submitted: float | None, uploaded: dict | None) -> int:
+    out, late = args.out, False
+    if worker.deadline is not None:
+        now = time.monotonic()
+        late = worker.deadline - now < args.max_wait / 2  # most of the time went on the job
+        worker.deadline = max(worker.deadline, now + DOWNLOAD_SECONDS)
+    try:
+        found = download.download(worker, job_id, into, paths=outputs, changed=args.changed,
+                                  succeeded=exit_code == 0, submitted=submitted,
+                                  uploaded=uploaded, deadline=worker.deadline)
+    except OutOfTime as exc:
+        note(out, getattr(exc, "report", None))
+        if exc.progress or late:  # waiting again will have more of its time for this
+            say(f"runthere: --max-wait ran out while downloading; {len(out.downloaded)} file(s) "
+                "written so far. Get the rest with: "
+                + report.wait_command(job_id, out.host, outputs, out.into, args.changed))
+            out.unfinished = True
+            return EXIT_STILL_RUNNING
+        message = "nothing could be downloaded within --max-wait; raise it"
+        say(f"runthere: {message}")
+        out.fail("transfer", message)
+        return exit_code or EXIT_RUNTHERE_ERROR
+    except (RunthereError, OSError) as exc:
+        say(f"runthere: could not download the results: {exc}")
+        note(out, getattr(exc, "report", None))
+        out.progress = bool(out.downloaded)
+        out.fail(getattr(exc, "kind", "transfer"), str(exc))
+        return exit_code or EXIT_RUNTHERE_ERROR
+    tell(found, job_id, out.host, outputs, args.changed)
+    note_problems(out, found)
+    # A job that failed keeps its own exit code.
+    return exit_code if found.complete else exit_code or EXIT_RUNTHERE_ERROR
+
+
+def mention_changes(worker: Worker, job_id: str, host: str | None) -> None:
+    """Results that nobody asked for must not pass unnoticed."""
+    try:
+        job = worker.job(job_id)
+        found = job.get("changes")
+        added, modified, deleted = (int(found[key]) for key in ("added", "modified", "deleted"))
+    except (RunthereError, TypeError, KeyError, ValueError):
+        return
+    if added or modified or deleted:
+        fetch = report.pull_command(job_id, host, [], True)
+        if job.get("state") != "succeeded":  # --changed writes nothing then
+            fetch = f"{report.pull_command(job_id, host, [])} PATH"
+        again = f" Download: {fetch}" if added or modified else ""
+        say(f"runthere: on the worker the job added {added}, changed {modified} and deleted "
+            f"{deleted} file(s). See them: runthere jobs {job_id}.{again}")
 
 
 def parse_env(items: list[str]) -> dict:
     env = {}
     for item in items:
         key, separator, value = item.partition("=")
+        if not re.fullmatch(r"[A-Za-z_]\w*", key):  # the worker's rule
+            raise RunthereError(f"--env {key!r}: that is not a variable name", "usage")
         if not separator:
             if key not in os.environ:
-                raise RunthereError(f"--env {key}: that variable is not set here")
+                raise RunthereError(f"--env {key}: that variable is not set here; set it in this "
+                                     "shell first", "usage")
             value = os.environ[key]
+        elif SECRET_NAME.search(key):
+            warn_visible(f"If {key} is secret, set it in your shell and use `--env {key}`.")
         env[key] = value
     return env
 
 
+def note_windows_habits(directory: Path, command: list[str]) -> None:
+    """Point out what will not work once a Windows project runs on Linux or macOS."""
+    for word in command:
+        try:
+            local = directory / word
+            if not local.is_file():
+                continue
+            with open(local, "rb") as handle:
+                head = handle.read(4096)
+        except (OSError, ValueError):
+            continue
+        if "\\" in word:
+            say(f"runthere: note: the worker does not read \\ as a folder separator; "
+                f"write {portable.typed_path(word)}")
+        if (word.endswith(".sh") or head.startswith(b"#!")) and b"\r\n" in head:
+            say(f"runthere: note: {word} has Windows line endings, which shells on the worker "
+                "read as part of each line; save it with LF line endings")
+
+
+def left_out_text(paths: list, most: int = 6) -> str:
+    """A few of them, the ones nearest the top of the project first."""
+    ordered = sorted(paths, key=lambda path: (path.rstrip("/").count("/"), path))
+    shown = ", ".join(download.printable(path) for path in ordered[:most])
+    return shown + (f", and {len(paths) - most} more" if len(paths) > most else "")
+
+
+def cancel_interrupted(out: report.Outcome, worker: Worker, job_id: str) -> None:
+    """Ctrl+C in `run` cancels its job. When that cannot be done, say so."""
+    worker.deadline = None
+    say(f"\nrunthere: cancelling job {job_id} (Ctrl+C again to give up)")
+    try:
+        worker.cancel(job_id)
+    except (RunthereError, KeyboardInterrupt) as exc:
+        host = ["--host", out.host] if out.host else []
+        message = (f"job {job_id} was NOT cancelled and may still be running. When connected, "
+                   "run: " + portable.join_command(["runthere", "cancel", job_id, *host]))
+        if isinstance(exc, RunthereError):
+            say(f"runthere: {exc}")
+        say(f"runthere: {message}")
+        out.fail(getattr(exc, "kind", None) or "unreachable", message)
+    else:
+        out.state = "cancelled"
+        say(f"runthere: cancelled job {job_id}")
+
+
 def cmd_run(args) -> int:
+    out = args.out
+    out.state = "not_submitted"
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
-    if not command:
-        raise RunthereError("nothing to run. Example: runthere run -- python train.py")
+    if not command or not command[0]:
+        raise RunthereError("nothing to run. Example: runthere run -- python3 train.py", "usage")
+    resolve_token(args.host)  # not paired is the first thing to say, wherever this is run
     directory = Path(args.dir).resolve()
     if not directory.is_dir():
-        raise RunthereError(f"{directory} is not a directory")
+        raise RunthereError(f"{directory} is not a directory", "usage")
     if directory in (Path.home().resolve(), Path(directory.anchor)):
-        raise RunthereError("refusing to upload a whole home or root directory; cd into a project")
-    outputs = [archive.safe_relative(path) for path in args.output]
+        raise RunthereError("refusing to upload a whole home or root directory; cd into a "
+                            f"project, or try it:\n    {first_job()}", "usage")
+    outputs = [download.requested(path) for path in args.output]
+    for path in outputs:
+        if download.is_version_control(path):
+            raise RunthereError(f"-o {path}: results are never written into .git, .hg or .svn",
+                                "usage")
+    if portable.WINDOWS:
+        note_windows_habits(directory, command)
 
+    out.host = args.host
+    env = parse_env(args.env)
     worker = connect(args)
-    job, skipped, size = worker.submit(
-        directory, command, parse_env(args.env), args.timeout, args.no_wait
-    )
-    say(f"runthere: uploaded {directory.name}/ ({max(1, size >> 10)} KB compressed)")
-    if skipped:
-        say(f"runthere: not uploaded (links or special files): {', '.join(skipped[:5])}")
-    say(f"runthere: job {job['id']} on {worker.host}: {shlex.join(command)}")
-    into = None if directory == Path.cwd().resolve() else str(directory)
-    again = wait_command(job["id"], args.host, outputs, into)
+    name = worker_name(args.host, resolve_token(args.host))
+    out.host = hint_host(args, {"host": name})
+    set_budget(args, worker)
+    started = time.time()
+    sent = worker.submit(directory, command, env, args.timeout, args.no_queue, args.new,
+                         args.workspace)
+    job = sent.job
+    # Which folder went, for a caller that reads only the reply: the wrong one is easy to miss.
+    out.data["project"] = {"dir": str(directory), "files": sent.files}
+    job_id = download.check_job_id(job["id"])
+    set_job(args, job)
+    out.into = str(directory)
+    record = records.find(job_id)
+    saved = True
+    if not record:  # of a job that was there already, the time it was sent is unknown
+        record = {"host": name, "root": str(directory),
+                  "submitted": None if sent.existing else started}
+        saved = records.save(name, job_id, directory, record["submitted"], sent.manifest)
+    say(f"runthere: uploaded {directory.name}/: {sent.sent_files} of {sent.files} files "
+        f"({report.size_text(sent.sent_bytes)} sent)")
+    if sent.skipped:
+        say(f"runthere: not uploaded (links or special files): {', '.join(sent.skipped[:5])}")
+    if sent.left_out:
+        say(f"runthere: not uploaded (ignore rules): {left_out_text(sent.left_out)}")
+    if args.workspace and not job.get("workspace"):
+        say("runthere: this worker cannot keep a workspace; the job runs in a fresh folder")
+    if sent.existing:
+        say(f"runthere: job {job_id} already has this command and these files "
+            f"({job['state']}); attaching to it. Use --new to run another.")
+    say(f"runthere: job {job_id} on {worker.host}: {shlex.join(command)}")
+    # From the status that was asked for before the upload: no request of its own.
+    token = access.token_report({"token": sent.token}, time.time())
+    if token and token["warning"]:
+        say(f"runthere: {token['warning']}")
+        out.data["token"] = token
+    # Left out only if `wait`, run here, would find this folder by itself.
+    found = saved and record["root"] == str(directory)
+    into = None if found and directory == Path.cwd().resolve() else str(directory)
+    again = report.wait_command(job_id, out.host, outputs, into, args.changed)
     if args.detach:
-        print(job["id"])
+        if not args.json:
+            print(job_id)
         say(f"runthere: detached. Follow it with: {again}")
         return 0
+    say(f"runthere: if this is interrupted, pick the job up with: {again}")
 
     try:
-        exit_code = follow(worker, job["id"], args.max_wait)
+        if args.json or args.tail is not None:  # nothing is streamed
+            job = await_job(worker, job_id, job)
+            state = job["state"]
+            exit_code = exit_status(state, job["exit_code"]) if state in FINISHED else None
+            if exit_code is not None:
+                say(f"runthere: job {job_id} {outcome(state, job['exit_code'])}")
+        else:
+            state, exit_code = follow(worker, job_id, again)
     except KeyboardInterrupt:
-        worker.cancel(job["id"])
-        say(f"\nrunthere: cancelled job {job['id']}")
+        if sent.existing:  # another run started it and may still be waiting for it
+            say(f"\nrunthere: stopped watching. To stop the job: runthere cancel {job_id}")
+        else:
+            cancel_interrupted(out, worker, job_id)
         return EXIT_INTERRUPTED
 
+    if args.json:
+        set_job(args, job)
+        with contextlib.suppress(RunthereError):  # the job's outcome matters more
+            add_tail(args, worker, job_id, state, args.tail)
+    elif args.tail is not None:
+        with contextlib.suppress(RunthereError):
+            print_tail(worker, job_id, args.tail)
     if exit_code is None:
-        return still_running(job["id"], again)
-    return download(worker, job["id"], outputs, directory, exit_code)
+        return still_running(out, job_id, state, again)
+    if outputs or args.changed:
+        submitted = record["submitted"] if record["root"] == str(directory) else None
+        return fetch_results(args, worker, job_id, directory, outputs, exit_code,
+                             submitted, sent.manifest)
+    mention_changes(worker, job_id, out.host)
+    return exit_code
+
+
+def destination(args, record: dict | None) -> Path:
+    """Where `wait` and `pull` put files: --into, else the project the job came from."""
+    if args.into:
+        into = Path(args.into)
+    elif record:
+        into = Path(record["root"])
+        if not into.is_dir():
+            raise RunthereError(f"the project folder {into} is gone; give --into DIR", "usage")
+    elif args.changed:
+        raise RunthereError("this machine has no record of the job's project, so --changed "
+                            "needs --into DIR", "usage")
+    else:
+        into = Path(".")
+    if args.changed:
+        download.check_destination(into)
+    return into
+
+
+def submitted_to(into: Path, record: dict | None) -> float | None:
+    """When the job was sent, if `into` is the folder it was sent from. In any other
+    folder, an old file is not an earlier result of this project."""
+    if record and Path(into).resolve() == Path(record["root"]).resolve():
+        return record["submitted"]
+    return None
 
 
 def cmd_wait(args) -> int:
     """Block until a job ends, then show the end of its output and fetch results."""
-    outputs = [archive.safe_relative(path) for path in args.output]
-    worker = connect(args)
-    deadline = None if args.max_wait is None else time.monotonic() + args.max_wait
-    failures = 0
-    while True:
-        try:
-            job = worker.job(args.job_id)
-        except Unreachable:
-            failures += 1
-            if failures > 10:
-                raise
-            time.sleep(3)
-            continue
-        failures = 0
-        if job["state"] in FINISHED or (deadline is not None and time.monotonic() >= deadline):
-            break
-        time.sleep(1)
-    print_tail(worker, args.job_id, args.tail)
-    if job["state"] not in FINISHED:
-        into = None if args.into == "." else args.into
-        return still_running(args.job_id, wait_command(args.job_id, args.host, outputs, into))
-    say(f"runthere: job {args.job_id} {job['state']}")
-    code = exit_status(job["state"], job["exit_code"])
-    return download(worker, args.job_id, outputs, Path(args.into), code)
+    out = args.out
+    outputs = [download.requested(path) for path in args.output]
+    worker, record = connect_for(args, args.job_id)
+    out.host = hint_host(args, record)
+    wanted = bool(outputs or args.changed)
+    into = destination(args, record) if wanted else None
+    if wanted:
+        out.into = str(into.resolve())
+    set_budget(args, worker)
+    with known_job(args, args.job_id):
+        job = await_job(worker, args.job_id)
+    set_job(args, job)
+    state = job["state"]
+    with contextlib.suppress(RunthereError):
+        if args.json:
+            add_tail(args, worker, args.job_id, state, args.tail)
+        else:
+            print_tail(worker, args.job_id, TAIL if args.tail is None else args.tail)
+    if state not in FINISHED:
+        again = str(Path(args.into).resolve()) if args.into else None
+        return still_running(out, args.job_id, state, report.wait_command(
+            args.job_id, out.host, outputs, again, args.changed))
+    say(f"runthere: job {args.job_id} {outcome(state, job['exit_code'])}")
+    code = exit_status(state, job["exit_code"])
+    if not wanted:
+        mention_changes(worker, args.job_id, out.host)
+        return code
+    return fetch_results(args, worker, args.job_id, into, outputs, code,
+                         submitted_to(into, record), records.uploaded(args.job_id))
 
 
-def print_tail(worker: Worker, job_id: str, lines: int) -> None:
-    if lines <= 0:
-        return
-    data = worker.read_log(job_id, -LOG_CHUNK, wait=0)[0]
-    sys.stdout.buffer.write(b"".join(data.splitlines(keepends=True)[-lines:]))
-    sys.stdout.buffer.flush()
+def print_tail(worker: Worker, job_id: str, lines: int) -> int:
+    """Print the last `lines` lines. Returns where in the output they end."""
+    data, end = worker.read_log(job_id, -LOG_CHUNK, wait=0)[:2]
+    if lines > 0:
+        sys.stdout.buffer.write(b"".join(data.splitlines(keepends=True)[-lines:]))
+        sys.stdout.buffer.flush()
+    return end
+
+
+def command_text(job: dict) -> str:
+    return download.printable(shlex.join(job["command"]))
 
 
 def cmd_jobs(args) -> int:
+    if args.job_id:
+        return show_job(args)
+    config = load_hosts()
+    if several_workers(args, config):
+        return all_jobs(args, config)
     jobs = connect(args).jobs()
+    args.out.data["jobs"] = [report.job_facts(job) for job in jobs]
     if args.json:
-        print(json.dumps(jobs))
         return 0
     if not jobs:
         say("No jobs.")
         return 0
     print(f"{'ID':<14}{'STATE':<11}{'CREATED':<18}COMMAND")
     for job in jobs:
-        print(f"{job['id']:<14}{job['state']:<11}{when(job['created']):<18}{shlex.join(job['command'])[:60]}")
+        print(f"{job['id']:<14}{job['state']:<11}{when(job['created']):<18}{command_text(job)[:60]}")
+    return 0
+
+
+def all_jobs(args, config: dict) -> int:
+    """The jobs on every saved worker; one that cannot be asked is noted and left out."""
+    def ask_worker(name: str):
+        try:
+            return saved_worker(config, name).jobs(), None
+        except RunthereError as exc:
+            return [], exc
+
+    names = list(config["hosts"])
+    with ThreadPoolExecutor(max_workers=min(8, len(names))) as pool:
+        answers = list(pool.map(ask_worker, names))
+    for name, (_, error) in zip(names, answers):
+        if error:
+            say(f"runthere: skipped {name}: {error}")
+    jobs = [{"worker": name, **job} for name, (found, _) in zip(names, answers) for job in found]
+    jobs.sort(key=lambda job: job["created"] or 0)
+    args.out.data["jobs"] = [report.job_facts(job) for job in jobs]
+    args.out.data["skipped_workers"] = [{"name": name, "error": str(error)}
+                                        for name, (_, error) in zip(names, answers) if error]
+    if all(error for _, error in answers):
+        args.out.fail(answers[0][1].kind, "no saved worker could be asked")
+        return EXIT_RUNTHERE_ERROR
+    if args.json:
+        return 0
+    if not jobs:
+        say("No jobs.")
+        return 0
+    width = max(8, *(len(name) + 2 for name in names))
+    print(f"{'WORKER':<{width}}{'ID':<14}{'STATE':<11}{'CREATED':<18}COMMAND")
+    for job in jobs:
+        print(f"{job['worker']:<{width}}{job['id']:<14}{job['state']:<11}"
+              f"{when(job['created']):<18}{command_text(job)[:60]}")
+    return 0
+
+
+def show_job(args) -> int:
+    """One job and what it changed."""
+    worker, record = connect_for(args, args.job_id)
+    args.out.host = hint_host(args, record)
+    with known_job(args, args.job_id):
+        job = worker.job(args.job_id)
+    set_job(args, job)
+    finished = job["state"] in FINISHED
+    if not args.json:
+        code = "" if job["exit_code"] is None else f" (exit {job['exit_code']})"
+        print(f"job {args.job_id}: {job['state']}{code}")
+        print(f"  command  {command_text(job)}")
+        print(f"  created  {when(job['created'])}")
+    if not finished:
+        if not args.json:
+            say("Changed files are listed once the job has ended.")
+        return 0
+    files, deleted = download.changes(worker, args.job_id)
+    args.out.data.update(files=files, deleted=deleted)
+    if args.json:
+        return 0
+    if not files and not deleted:
+        print("The job changed no files.")
+    else:
+        print("changed files:")
+        for entry in files:
+            print(f"  {entry['status']:<10}{download.printable(entry['path'])}  "
+                  f"({report.size_text(entry['size'])})")
+        for path in deleted:
+            print(f"  {'deleted':<10}{download.printable(path)}")
     return 0
 
 
 def cmd_logs(args) -> int:
-    worker = connect(args)
-    if args.follow:
-        try:
-            return follow(worker, args.job_id)
-        except KeyboardInterrupt:
-            return EXIT_INTERRUPTED
-    if args.tail is not None:
-        print_tail(worker, args.job_id, args.tail)
-        return 0
-    offset = 0
-    while True:
-        data, offset, state, _ = worker.read_log(args.job_id, offset, wait=0)
-        sys.stdout.buffer.write(data)
-        # A short read means we have caught up with a job that is still writing.
-        if len(data) < LOG_CHUNK:
+    worker, record = connect_for(args, args.job_id)
+    args.out.host = hint_host(args, record)
+    with known_job(args, args.job_id):
+        if args.json:
+            job = worker.job(args.job_id)
+            set_job(args, job)
+            add_tail(args, worker, args.job_id, job["state"], args.tail)
             return 0
+        if args.follow:
+            host = ["--host", args.out.host] if args.out.host else []
+            again = portable.join_command(["runthere", "logs", args.job_id, *host, "-f"])
+            try:
+                start = 0
+                if args.tail is not None:
+                    start = print_tail(worker, args.job_id, args.tail)
+                return follow(worker, args.job_id, again, start)[1]
+            except KeyboardInterrupt:
+                return EXIT_INTERRUPTED
+        if args.tail is not None:
+            print_tail(worker, args.job_id, args.tail)
+            return 0
+        offset = 0
+        while True:
+            data, offset, state, _ = worker.read_log(args.job_id, offset, wait=0)
+            sys.stdout.buffer.write(data)
+            # A short read means we have caught up with a job that is still writing.
+            if len(data) < LOG_CHUNK:
+                return 0
 
 
 def cmd_pull(args) -> int:
-    worker = connect(args)
-    for path in args.paths:
-        files = worker.pull(args.job_id, path, Path(args.into))
-        say(f"Downloaded {path} ({len(files)} file(s)) into {args.into}")
-    return 0
+    out = args.out
+    outputs = [download.requested(path) for path in args.paths]
+    if not outputs and not args.changed:
+        raise RunthereError("name the files or folders to download, or use --changed", "usage")
+    worker, record = connect_for(args, args.job_id)
+    out.host = hint_host(args, record)
+    into = destination(args, record)
+    out.into = str(into.resolve())
+    with known_job(args, args.job_id):
+        job = worker.job(args.job_id)
+    set_job(args, job)
+    if job["state"] not in FINISHED:
+        raise RunthereError(f"job {args.job_id} is still running; "
+                            f"use `runthere wait {args.job_id}`", "busy")
+    found = download.download(worker, args.job_id, into, paths=outputs, changed=args.changed,
+                              succeeded=job["state"] == "succeeded",
+                              submitted=submitted_to(into, record),
+                              uploaded=records.uploaded(args.job_id))
+    tell(found, args.job_id, out.host, outputs, args.changed)
+    note_problems(out, found)
+    if found.listed:
+        out.fail("conflict", "the job did not succeed, so --changed wrote nothing")
+    return 0 if found.complete and not found.listed else EXIT_RUNTHERE_ERROR
 
 
 def cmd_cancel(args) -> int:
-    connect(args).cancel(args.job_id)
-    say(f"Cancel requested for {args.job_id}.")
+    worker, _ = connect_for(args, args.job_id)
+    with known_job(args, args.job_id):
+        job = worker.cancel(args.job_id)
+    if job["state"] in FINISHED - {"cancelled"}:
+        say(f"Job {args.job_id} had already finished ({job['state']}); there is nothing to cancel.")
+    else:
+        if job["state"] not in FINISHED:  # "running" in the reply would read as not cancelled
+            worker.deadline = time.monotonic() + CANCEL_SECONDS
+            with contextlib.suppress(RunthereError):  # the request itself got through
+                job = await_job(worker, args.job_id, job)
+        say(f"Cancelled {args.job_id}." if job["state"] in FINISHED
+            else f"Cancel requested for {args.job_id}; it is still stopping.")
+    set_job(args, job)
     return 0
 
 
 def cmd_rm(args) -> int:
-    connect(args).remove(args.job_id)
+    worker, _ = connect_for(args, args.job_id)
+    with known_job(args, args.job_id):
+        worker.remove(args.job_id)
+    records.forget(args.job_id)
+    args.out.data["removed"] = args.job_id
     say(f"Removed {args.job_id} from the worker.")
     return 0
 
 
+WORKER_COMMANDS = (cmd_serve, cmd_code, cmd_new_token, cmd_tokens, cmd_revoke, cmd_tunnel,
+                   *owner.COMMANDS, *service.COMMANDS)
+
+
+def refuse_on_windows(args) -> None:
+    if portable.WINDOWS and args.handler in WORKER_COMMANDS:
+        raise RunthereError(
+            f"`runthere {args.action}` is for the worker, and the worker needs Linux or macOS. "
+            "To share this PC's compute, install runthere inside WSL2 and run it there. "
+            "Windows itself can be the client: pair, login, run, wait, logs, pull.",
+            "usage",
+        )
+
+
 # --- parser -----------------------------------------------------------------
 
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+class UsageExit(Exception):
+    """The command line could not be understood."""
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message: str):
+        self.print_usage(sys.stderr)
+        say(f"{self.prog}: error: {message}")
+        raise UsageExit(message)
+
+
+def number(kind: type, low: float, high: float, wanted: str):
+    """An argparse type that accepts only numbers that can work."""
+    def parse_number(text: str):
+        try:
+            value = kind(text)
+        except ValueError:
+            value = None
+        if value is None or not low <= value <= high:  # NaN fails both comparisons
+            raise argparse.ArgumentTypeError(f"give {wanted}")
+        return value
+    return parse_number
+
+
+LARGEST = 10 ** 9  # more seconds, days or jobs than anyone means; infinity is refused
+seconds = number(float, 0, LARGEST, "a number of seconds, 0 or more")
+port_number = number(int, 1, 65535, "a port from 1 to 65535")
+token_days = number(float, 0, 100_000, "a number of days; 0 means no expiry")
+max_days = number(float, 0.001, 100_000, "a number of days above 0")  # renewal cannot be endless
+line_count = number(int, 0, LARGEST, "a number of lines, 0 or more")
+
+
+def json_option(sub) -> None:
+    sub.add_argument("--json", action="store_true",
+                     help="print one JSON object on stdout, with the next command to run")
+
+
+JOB_ID = "the ID `run` printed (`runthere jobs` lists them)"
+
+
+def build_parser() -> Parser:
+    parser = Parser(
         prog="runthere",
         description="Run heavy commands on another machine you own.",
+        epilog=START_HERE,
+        formatter_class=lambda prog: argparse.RawDescriptionHelpFormatter(
+            prog, max_help_position=22),  # or `check (status)` takes a line of its own
     )
     parser.add_argument("--version", action="version", version=f"runthere {__version__}")
     commands = parser.add_subparsers(dest="action", required=True, metavar="command")
 
-    def command(name: str, handler, help_text: str) -> argparse.ArgumentParser:
-        sub = commands.add_parser(name, help=help_text, description=help_text)
-        sub.set_defaults(handler=handler)
+    def command(name: str, handler, help_text: str,
+                aliases: tuple = ()) -> argparse.ArgumentParser:
+        sub = commands.add_parser(name, help=help_text, description=help_text,
+                                  aliases=list(aliases))
+        sub.set_defaults(handler=handler, command_name=name)
         return sub
 
     def code_options(sub) -> None:
-        sub.add_argument("--code-ttl", type=int, default=600, help="seconds the code stays valid (default 600)")
-        sub.add_argument("--token-days", type=float, default=30, help="token lifetime; 0 means no expiry (default 30)")
+        sub.add_argument("--code-ttl", type=number(int, 1, LARGEST, "a number of seconds, 1 or more"),
+                         default=600, help="seconds the code stays valid (default 600)")
+        sub.add_argument("--token-days", type=token_days, default=access.DEFAULT_TOKEN_DAYS,
+                         help="a paired token ends after this many days without use; "
+                              "0 means no expiry (default 30)")
+        sub.add_argument("--max-days", type=max_days, default=access.DEFAULT_MAX_DAYS,
+                         help="however much it is used, it ends this many days after pairing "
+                              "(default 180)")
+        sub.add_argument("--no-renew", action="store_true",
+                         help="fixed end date: using the token does not extend it")
 
-    def remote(name: str, handler, help_text: str) -> argparse.ArgumentParser:
-        sub = command(name, handler, help_text)
+    def remote(name: str, handler, help_text: str,
+               aliases: tuple = ()) -> argparse.ArgumentParser:
+        sub = command(name, handler, help_text, aliases)
         sub.add_argument("--host", help="saved worker to use instead of the default")
         return sub
 
     sub = command("serve", cmd_serve, "[worker] share this machine's compute")
     sub.add_argument("--bind", default="0.0.0.0", help="address to listen on (127.0.0.1 for tunnel only)")
-    sub.add_argument("--port", type=int, default=DEFAULT_PORT)
-    sub.add_argument("--slots", type=int, default=1, help="jobs to run at once (default 1)")
+    sub.add_argument("--port", type=port_number, default=DEFAULT_PORT,
+                     help=f"TCP port to listen on (default {DEFAULT_PORT})")
+    sub.add_argument("--slots", type=number(int, 1, 1000, "a number of jobs, 1 or more"), default=1,
+                     help="jobs to run at once (default 1)")
     sub.add_argument("--docker", metavar="IMAGE", help="run every job inside this container image")
     sub.add_argument("--docker-gpus", action="store_true", help="give containers the GPUs")
-    sub.add_argument("--max-upload-mb", type=int, default=2048)
-    sub.add_argument("--keep-days", type=float, default=7, help="delete finished jobs after this long (default 7)")
+    sub.add_argument("--docker-network", choices=DOCKER_NETWORKS,
+                     help="none: containers get no network")
+    sub.add_argument("--max-upload-mb", default=4096,
+                     type=number(int, 1, LARGEST, "a number of megabytes, 1 or more"),
+                     help="largest project accepted (default 4096)")
+    sub.add_argument("--keep-days", type=number(float, 0, 100_000, "a number of days, 0 or more"),
+                     default=7, help="delete finished jobs after this long (default 7)")
     sub.add_argument("--no-code", action="store_true", help="do not open pairing on start")
+    awake = sub.add_mutually_exclusive_group()
+    awake.add_argument("--stay-awake", action="store_true",
+                       help="do not sleep while on mains power, even when idle")
+    awake.add_argument("--no-keep-awake", action="store_true",
+                       help="leave sleep alone, even while a job runs")
     code_options(sub)
+    limits.add_options(sub)
 
     code_options(command("code", cmd_code, "[worker] show a new pairing code"))
     sub = command("new-token", cmd_new_token, "[worker] create a token to paste on another machine")
     sub.add_argument("--name", help="what the token is for, shown by `runthere tokens`")
     sub.add_argument("--ip", help="address the other machine will use (default: detected)")
-    sub.add_argument("--port", type=int, help="default: the port `runthere serve` uses")
-    sub.add_argument("--token-days", type=float, default=30, help="token lifetime; 0 means no expiry (default 30)")
+    sub.add_argument("--port", type=port_number, help="default: the port `runthere serve` uses")
+    sub.add_argument("--token-days", type=token_days, default=access.DEFAULT_TOKEN_DAYS,
+                     help="fixed lifetime; 0 means no expiry (default 30)")
     command("tokens", cmd_tokens, "[worker] list issued tokens")
     sub = command("revoke", cmd_revoke, "[worker] revoke a token")
-    sub.add_argument("token_id", nargs="?")
-    sub.add_argument("--all", action="store_true")
+    sub.add_argument("token_id", nargs="?", help="as `runthere tokens` shows it")
+    sub.add_argument("--all", action="store_true",
+                     help="every token, and close an open pairing code")
+    owner.add_parser(commands)
+    background = "[worker] keep the worker running in the background (opt-in)"
+    sub = commands.add_parser("service", help=background, description=background)
+    sub.set_defaults(command_name="service")
+    service.add_arguments(sub)
     sub = command("tunnel", cmd_tunnel, "[worker] let an SSH server reach this machine")
     sub.add_argument("target", help="user@server, as you would give it to ssh")
-    sub.add_argument("--port", type=int, default=DEFAULT_PORT)
+    sub.add_argument("--port", type=port_number, default=DEFAULT_PORT,
+                     help=f"port `runthere serve` listens on here (default {DEFAULT_PORT})")
 
     sub = command("pair", cmd_pair, "connect to a worker with its IP and pairing code")
-    sub.add_argument("--ip")
-    sub.add_argument("--port", type=int, default=DEFAULT_PORT)
-    sub.add_argument("--code")
+    sub.add_argument("--ip", help="address that `runthere serve` showed (asked for if left out)")
+    sub.add_argument("--port", type=port_number, default=DEFAULT_PORT, help="port, if `serve` showed one")
+    sub.add_argument("--code", help="pairing code; visible to other users of this machine, "
+                                    "so leave it out to be asked")
     sub.add_argument("--name", help="what to call this worker (default: its hostname)")
+    sub = command("setup", cmd_setup, "(experimental) set up a worker over your SSH login, "
+                                      "and pair with it; asks first")
+    sub.add_argument("target", help="user@host, as you would give it to ssh")
+    sub.add_argument("--name", help="what to call this worker (default: its hostname)")
+    sub.add_argument("--ip", help="address to reach the worker at (default: the one ssh uses)")
+    sub.add_argument("--port", type=port_number, help="port for a new background service")
+    sub.add_argument("--boot", action="store_true",
+                     help="Linux: the service also runs from boot and after logout")
+    sub.add_argument("--docker", metavar="IMAGE", help="the service runs every job in this image")
+    sub.add_argument("--no-service", action="store_true",
+                     help="do not install a background service there")
+    sub.add_argument("--source", metavar="SPEC",
+                     help="what uv or pipx installs there if runthere is missing "
+                          "(default: its repository on GitHub)")
     sub = command("login", cmd_login, "save a token obtained elsewhere")
-    sub.add_argument("token", nargs="?")
-    sub.add_argument("--name")
+    sub.add_argument("token", nargs="?", help="visible to other users of this machine as an "
+                                             "argument, so leave it out to be asked")
+    sub.add_argument("--name", help="what to call this worker (default: its hostname)")
     remote("token", cmd_token, "print a saved token")
-    command("hosts", cmd_hosts, "list saved workers")
-    command("use", cmd_use, "choose the default worker").add_argument("name")
-    command("forget", cmd_forget, "delete a saved worker").add_argument("name")
+    json_option(command("hosts", cmd_hosts, "list saved workers"))
+    command("use", cmd_use, "choose the default worker").add_argument(
+        "name", help="saved worker (see `runthere hosts`)")
+    command("forget", cmd_forget, "delete a saved worker").add_argument(
+        "name", help="saved worker (see `runthere hosts`)")
+    sub = command("address", cmd_address, "show or set where a saved worker is")
+    sub.add_argument("name", help="saved worker (see `runthere hosts`)")
+    sub.add_argument("addresses", nargs="*", metavar="address",
+                     help="host or host:port, the first tried first; replaces the saved ones")
+    sub.add_argument("--reset", action="store_true",
+                     help="go back to the address it was paired with, and its .local name")
+    sub = command("find", cmd_find, "look on the local network for a worker whose address changed")
+    sub.add_argument("name", nargs="?", help="saved worker (default: the default one)")
+    sub.add_argument("--network", action="append", default=[], metavar="CIDR",
+                     help="private network to search, such as 192.168.5.0/24; repeatable "
+                          "(default: the /24 around this computer and the saved addresses)")
+    sub.add_argument("--port", type=port_number, help="default: the saved one")
 
-    sub = command("skill", cmd_skill, "print or install instructions for AI coding agents")
-    sub.add_argument("--install", action="store_true", help="install as a Claude Code skill")
-    sub.add_argument("--dir", default="~/.claude/skills", help="skills folder (default: ~/.claude/skills)")
+    help_text = "teach AI coding agents to use runthere"
+    sub = commands.add_parser("agent", help=help_text, description=help_text)
+    sub.set_defaults(command_name="agent")
+    actions = sub.add_subparsers(dest="agent_action", required=True, metavar="action")
+    for name, handler, help_text in (("install", cmd_agent_install, "install the agent skill"),
+                                     ("show", cmd_agent_show, "print the agent skill")):
+        sub = actions.add_parser(name, help=help_text, description=help_text)
+        sub.set_defaults(handler=handler)
+        json_option(sub)
+    where = actions.choices["install"].add_mutually_exclusive_group()
+    where.add_argument("--project", action="store_true",
+                       help="for agents working in the current directory, not for all of yours")
+    where.add_argument("--dir", help="write one copy into this skills folder")
 
-    sub = remote("status", cmd_status, "show what the worker has and whether it is free")
-    sub.add_argument("--json", action="store_true", help="machine-readable output")
+    sub = remote("check", cmd_check, "compare this machine with the worker (alias: status)",
+                 aliases=("status",))
+    json_option(sub)
     sub = remote("run", cmd_run, "run a command on the worker")
     sub.add_argument("--dir", default=".", help="project to upload (default: current directory)")
     sub.add_argument("-o", "--output", action="append", default=[], metavar="PATH",
                      help="file or folder to download afterwards; repeatable")
     sub.add_argument("--env", action="append", default=[], metavar="KEY[=VALUE]",
-                     help="set a variable for the job; repeatable")
-    sub.add_argument("--timeout", type=int, help="stop the job after this many seconds")
+                     help="set a variable for the job; repeatable. KEY=VALUE is visible to "
+                          "other users of this machine, so use KEY alone for secrets")
+    sub.add_argument("--changed", action="store_true",
+                     help="download everything the job added or modified, if it succeeds")
+    sub.add_argument("--timeout", type=number(int, 1, LARGEST, "a number of seconds, 1 or more"),
+                     help="stop the job after this many seconds")
     sub.add_argument("-d", "--detach", action="store_true", help="submit, print the job ID and return")
-    sub.add_argument("--no-wait", action="store_true", help="fail instead of queueing if busy")
-    sub.add_argument("--max-wait", type=float, metavar="SECONDS",
-                     help="stop watching after this long and exit 75; the job keeps running")
+    sub.add_argument("--no-queue", action="store_true", help="fail instead of queueing if busy")
+    sub.add_argument("--new", action="store_true",
+                     help="start another job even if the same one is unfinished")
+    sub.add_argument("--workspace", action="store_true",
+                     help="keep this project's folder on the worker from run to run")
+    sub.add_argument("--tail", type=line_count, metavar="N",
+                     help="do not stream the output; show its last N lines at the end")
+    sub.add_argument("--max-wait", type=seconds, metavar="SECONDS",
+                     help="return after this long in all (upload, watching and download) with "
+                          "exit 75; the job keeps running")
+    json_option(sub)
     sub.add_argument("command", nargs=argparse.REMAINDER, help="-- command and arguments")
 
-    sub = remote("jobs", cmd_jobs, "list your jobs")
-    sub.add_argument("--json", action="store_true", help="machine-readable output")
+    sub = remote("jobs", cmd_jobs, "list your jobs, or show one and what it changed")
+    sub.add_argument("job_id", nargs="?", help="one job (default: list them)")
+    json_option(sub)
     sub = remote("wait", cmd_wait, "wait for a detached job and fetch its results")
-    sub.add_argument("job_id")
-    sub.add_argument("--max-wait", type=float, metavar="SECONDS", help="give up after this long and exit 75")
-    sub.add_argument("--tail", type=int, default=40, help="lines of output to show (default 40)")
+    sub.add_argument("job_id", help=JOB_ID)
+    sub.add_argument("--max-wait", type=seconds, metavar="SECONDS",
+                     help="return after this long in all with exit 75")
+    sub.add_argument("--tail", type=line_count, help="lines of output to show (default 40; "
+                                              "with --json 100)")
+    json_option(sub)
     sub.add_argument("-o", "--output", action="append", default=[], metavar="PATH",
                      help="file or folder to download; repeatable")
-    sub.add_argument("--into", default=".")
+    sub.add_argument("--changed", action="store_true",
+                     help="download everything the job added or modified, if it succeeded")
+    sub.add_argument("--into", metavar="DIR",
+                     help="where to download to (default: the project the job came from)")
     sub = remote("logs", cmd_logs, "print a job's output")
-    sub.add_argument("job_id")
-    sub.add_argument("-f", "--follow", action="store_true")
-    sub.add_argument("--tail", type=int, metavar="N", help="only the last N lines")
+    sub.add_argument("job_id", help=JOB_ID)
+    sub.add_argument("-f", "--follow", action="store_true",
+                     help="keep printing until the job ends")
+    sub.add_argument("--tail", type=line_count, metavar="N", help="only the last N lines")
+    json_option(sub)
     sub = remote("pull", cmd_pull, "download results from a finished job")
-    sub.add_argument("job_id")
-    sub.add_argument("paths", nargs="+")
-    sub.add_argument("--into", default=".")
-    remote("cancel", cmd_cancel, "stop a job").add_argument("job_id")
-    remote("rm", cmd_rm, "delete a finished job from the worker").add_argument("job_id")
+    sub.add_argument("job_id", help=JOB_ID)
+    sub.add_argument("paths", nargs="*", metavar="path", help="file or folder to download")
+    sub.add_argument("--changed", action="store_true",
+                     help="download everything the job added or modified")
+    sub.add_argument("--into", metavar="DIR",
+                     help="where to download to (default: the project the job came from)")
+    json_option(sub)
+    for name, handler, help_text in (("cancel", cmd_cancel, "stop a job"),
+                                     ("rm", cmd_rm, "delete a finished job from the worker")):
+        sub = remote(name, handler, help_text)
+        sub.add_argument("job_id", help=JOB_ID)
+        json_option(sub)
+    parser.commands = commands.choices
     return parser
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+def expand_short_form(argv: list[str]) -> list[str]:
+    """`runthere [run options] -- cmd` is `runthere run [run options] -- cmd`."""
+    if "--" not in argv:
+        return argv
+    options = set(build_parser().commands["run"]._option_string_actions) - {"-h", "--help"}
+    first = argv[0]
+    short = first == "--" or first.split("=")[0] in options or first[:2] == "-o"
+    return ["run", *argv] if short else argv
+
+
+def parse(argv: list[str]) -> argparse.Namespace:
+    parser = build_parser()
+    if argv and not argv[0].startswith("-") and argv[0] not in parser.commands:
+        parser.error(f"{argv[0]!r} is not a runthere command. To run a program on the worker: "
+                     "runthere run -- PROGRAM ARGS (see runthere --help)")
+    args, extra = parser.parse_known_args(argv)
+    # argparse takes the paths of `pull` in one run only: also accept them after an option.
+    if extra and args.command_name == "pull" and not any(word.startswith("-") for word in extra):
+        args.paths += extra
+    elif extra:
+        parser.error(f"unrecognized arguments: {' '.join(extra)}")
+    if args.command_name == "logs" and args.follow and args.json:
+        parser.error("--json prints one object at the end; leave out --follow")
+    return args
+
+
+def usage_error(argv: list[str], message: str) -> int:
+    """With --json, an unusable command line is answered with an object too."""
+    words = argv[:argv.index("--")] if "--" in argv else argv
+    if "--json" in words:
+        name = words[0] if words and words[0] in build_parser().commands else None
+        out = report.Outcome("check" if name == "status" else name)
+        out.fail("usage", message)
+        print(json.dumps(out.envelope(EXIT_USAGE)))
+    return EXIT_USAGE
+
+
+def ran_out(args, exc: OutOfTime) -> int:
+    """--max-wait ran out before there was a job to wait for."""
+    out = args.out
+    if exc.progress:
+        if out.job is None:
+            out.state = "uploading"
+        out.unfinished = True
+        again = report.next_command(args, out, EXIT_STILL_RUNNING)
+        say("runthere: --max-wait ran out before the job was submitted."
+            + (f" Continue with: {again}" if again else ""))
+        return EXIT_STILL_RUNNING
+    message = "nothing got further within --max-wait; raise it"
+    say(f"runthere: {message}")
+    out.fail("transfer", message)
+    return EXIT_RUNTHERE_ERROR
+
+
+def run_command(args) -> int:
+    out = args.out
     try:
-        code = args.handler(args)
-        sys.stdout.flush()  # surface a closed pipe here, not during interpreter exit
-        return code
+        refuse_on_windows(args)
+        return args.handler(args)
+    except OutOfTime as exc:
+        return ran_out(args, exc)
     except RunthereError as exc:
         say(f"runthere: {exc}")
+        note(out, getattr(exc, "report", None))
+        out.progress = getattr(exc, "progress", False) or bool(out.downloaded)
+        out.unpaired = getattr(exc, "unpaired", False)
+        out.fail(exc.kind, str(exc))
         return EXIT_RUNTHERE_ERROR
     except (KeyboardInterrupt, EOFError):
         say()
         return EXIT_INTERRUPTED
-    except BrokenPipeError:  # for example `runthere logs ID | head`
-        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
-        return 128 + signal.SIGPIPE
-    except (OSError, tarfile.TarError) as exc:
+    except OSError as exc:
+        if portable.closed_pipe(exc):  # `main` deals with it
+            raise
         # Never exit 1 here: that would look like the job itself failing.
         say(f"runthere: {exc}")
+        out.fail("internal", str(exc))
         return EXIT_RUNTHERE_ERROR
+    except Exception as exc:  # a fault of runthere's own
+        traceback.print_exc()
+        say("runthere: internal error. Please report it, with the lines above and no secrets: "
+            "https://github.com/ApoorvSaxena0109/runthere/issues")
+        out.fail("internal", f"{type(exc).__name__}: {exc}")
+        return EXIT_RUNTHERE_ERROR
+
+
+def main(argv: list[str] | None = None) -> int:
+    began = time.monotonic()
+    if portable.WINDOWS:  # a name outside the console's code page must not crash us
+        for stream in (sys.stdout, sys.stderr):
+            if hasattr(stream, "reconfigure"):
+                stream.reconfigure(errors="replace")
+    argv = expand_short_form(sys.argv[1:] if argv is None else list(argv))
+    if not argv:
+        build_parser().print_help(sys.stderr)
+        return EXIT_USAGE
+    try:
+        args = parse(argv)
+    except UsageExit as exc:
+        return usage_error(argv, str(exc))
+    args.began = began
+    args.out = report.Outcome(args.command_name)
+    try:
+        code = run_command(args)
+        if getattr(args, "json", False):
+            print(json.dumps(args.out.envelope(
+                code, report.next_command(args, args.out, code))))
+        sys.stdout.flush()  # surface a closed pipe here, not during interpreter exit
+        return code
+    except OSError as exc:
+        if not portable.closed_pipe(exc):
+            raise
+        # For example `runthere logs ID | head`.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return EXIT_PIPE_CLOSED

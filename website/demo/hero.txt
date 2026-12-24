@@ -1,0 +1,11 @@
+% title: On your laptop, in your project folder
+$ runthere run -o model.txt -- python3 train.py
+runthere: uploaded myproject/: 1 of 1 files (1 KB sent)
+runthere: job 8539b17eeb7e on 192.168.1.42: python3 train.py
+runthere: if this is interrupted, pick the job up with: runthere wait 8539b17eeb7e -o model.txt
+step 1/3  loss 0.500
+step 2/3  loss 0.333
+step 3/3  loss 0.250
+saved model.txt
+runthere: job 8539b17eeb7e succeeded
+runthere: downloaded 1 file(s) into /srv/you/myproject

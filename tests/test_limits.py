@@ -1,0 +1,327 @@
+"""The limits the owner puts on jobs. Loopback only; systemd is a stand-in."""
+
+import contextlib
+import io
+import os
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from workercase import WorkerCase
+
+from runthere import RunthereError, check, cli, jobs, limits, service
+from runthere.client import Worker
+from runthere.limits import Limits
+
+PYTHON = sys.executable
+
+
+def stand_in(case: unittest.TestCase, script: str) -> Path:
+    """A `systemd-run` of our own at the front of PATH."""
+    temporary = tempfile.TemporaryDirectory()
+    case.addCleanup(temporary.cleanup)
+    folder = Path(temporary.name)
+    program = folder / "systemd-run"
+    program.write_text("#!/bin/sh\n" + script)
+    program.chmod(0o755)
+    patch = mock.patch.dict(os.environ, {"PATH": f"{folder}{os.pathsep}{os.environ['PATH']}"})
+    patch.start()
+    case.addCleanup(patch.stop)
+    return folder
+
+
+class JobCase(WorkerCase):
+    def run_job(self, command: list, **options) -> tuple:
+        """The finished job and what its log holds."""
+        worker = self.worker()
+        job = worker.submit(self.project, command, **options).job
+        job = self.wait(worker, job["id"])
+        return job, self.log(job)
+
+    def log(self, job: dict) -> bytes:
+        return (self.server.jobs.directory(job["id"]) / "output.log").read_bytes()
+
+
+class OutputTests(JobCase):
+    server_options = {"limits": Limits(log_mb=1)}
+
+    def test_the_start_and_the_end_of_long_output_are_kept(self):
+        code = ("import sys\nfor n in range(3 * 1024): sys.stdout.write('x' * 1023 + '\\n')\n"
+                "print('THE END')")
+        job, log = self.run_job([PYTHON, "-c", code])
+        self.assertEqual(job["state"], "succeeded")
+        self.assertLess(len(log), (1 << 20) + limits.TAIL_BYTES + 1024)
+        self.assertIn(b"keeps 1 MB", log)
+        self.assertIn(b"bytes left out", log)
+        self.assertTrue(log.endswith(b"THE END\n"))
+        self.assertTrue(log.startswith(b"x" * 1023 + b"\n"))
+
+    def test_output_just_past_the_limit_loses_nothing(self):
+        code = "import sys; sys.stdout.write('a' * (1 << 20)); sys.stdout.write('tail')"
+        log = self.run_job([PYTHON, "-c", code])[1]
+        self.assertNotIn(b"bytes left out", log)
+        self.assertTrue(log.endswith(b"tail"))
+
+    def test_short_output_is_as_it_was(self):
+        job, log = self.run_job(["sh", "-c", "echo one; echo two >&2"])
+        self.assertEqual((job["state"], log), ("succeeded", b"one\ntwo\n"))
+
+    def test_output_shows_while_the_job_runs(self):
+        worker = self.worker()
+        job = worker.submit(self.project, ["sh", "-c", "echo early; sleep 30"]).job
+        deadline = time.monotonic() + 10
+        while worker.read_log(job["id"], 0, wait=1)[0] != b"early\n":
+            self.assertLess(time.monotonic(), deadline)
+        worker.cancel(job["id"])
+        self.wait(worker, job["id"])
+
+    def test_what_a_job_leaves_behind_does_not_hold_it_open(self):
+        began = time.monotonic()
+        job, log = self.run_job(["sh", "-c", "sleep 30 & echo done"])
+        self.assertEqual((job["state"], log), ("succeeded", b"done\n"))
+        self.assertLess(time.monotonic() - began, 15)
+
+
+class PriorityTests(JobCase):
+    def test_jobs_run_at_a_lower_priority(self):
+        wanted = max(10, os.getpriority(os.PRIO_PROCESS, 0))
+        code = "import os, time; time.sleep(0.5); print(os.getpriority(os.PRIO_PROCESS, 0))"
+        self.assertEqual(self.run_job([PYTHON, "-c", code])[1].strip(), str(wanted).encode())
+
+    @unittest.skipUnless(os.path.exists("/proc/self/autogroup"), "no scheduler autogroups")
+    def test_the_session_of_a_job_is_lowered_as_a_whole(self):
+        log = self.run_job(["sh", "-c", "sleep 0.5; cat /proc/self/autogroup"])[1]
+        self.assertTrue(log.strip().endswith(b"nice 10"), log)
+
+
+class TimeTests(JobCase):
+    server_options = {"limits": Limits(max_timeout=1)}
+
+    def test_the_owner_caps_the_time_of_a_job(self):
+        for timeout in (None, 600):
+            job, log = self.run_job(["sleep", str(30 + bool(timeout))], timeout=timeout)
+            self.assertEqual(job["state"], "timeout")
+            self.assertIn(b"allows a job at most 1 s", log)
+
+
+class ShortTimeoutTests(JobCase):
+    server_options = {"limits": Limits(max_timeout=600)}
+
+    def test_a_shorter_time_of_the_client_is_its_own(self):
+        job, log = self.run_job(["sleep", "30"], timeout=1)
+        self.assertEqual((job["state"], log), ("timeout", b""))
+
+
+class DiskTests(JobCase):
+    server_options = {"limits": Limits(job_disk_mb=2, min_free_mb=1)}
+
+    def setUp(self):
+        super().setUp()
+        for name in ("DISK_SECONDS", "FREE_SECONDS"):
+            patch = mock.patch.object(jobs, name, 0.1)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_a_job_that_writes_too_much_is_stopped(self):
+        code = "open('big', 'wb').write(b'x' * (4 << 20)); import time; time.sleep(30)"
+        job, log = self.run_job([PYTHON, "-c", code])
+        self.assertEqual(job["state"], "failed")
+        self.assertIn(b"over the 2 MB", log)
+
+    def test_a_running_job_is_stopped_when_the_disk_fills(self):
+        worker = self.worker()
+        job = worker.submit(self.project, ["sleep", "30"]).job
+        # "running" is shown before the command is started, and a full disk would then
+        # keep it from starting. Wait for its process.
+        deadline = time.monotonic() + 20
+        while not self.server.jobs.jobs[job["id"]].get("pid"):
+            self.assertLess(time.monotonic(), deadline, "the job never started")
+            time.sleep(0.02)
+        with mock.patch.object(limits, "free_bytes", return_value=1000):
+            job = self.wait(worker, job["id"])
+        self.assertEqual(job["state"], "failed")
+        self.assertIn(b"stopped: the worker's disk has less than 1 MB free", self.log(job))
+
+    def test_no_job_starts_on_a_full_disk(self):
+        with mock.patch.object(limits, "free_bytes", return_value=1000):
+            job, log = self.run_job(["true"])
+        self.assertEqual((job["state"], job["exit_code"]), ("failed", 125))
+        self.assertIn(b"not started", log)
+
+    def test_the_size_of_a_folder(self):
+        folder = self.root / "tree"
+        (folder / "a").mkdir(parents=True)
+        (folder / "a" / "one").write_bytes(b"x" * 100_000)
+        os.link(folder / "a" / "one", folder / "two")
+        (folder / "link").symlink_to("/usr")
+        self.assertTrue(100_000 <= limits.folder_bytes(folder) < 200_000)
+
+
+class BatteryTests(JobCase):
+    def setUp(self):
+        self.source = "mains"
+        power = limits.Power(lambda: self.source)
+        self.server_options = {"limits": Limits(allow_battery=False), "power": power}
+        patch = mock.patch.object(limits, "BATTERY_SECONDS", 0)
+        patch.start()
+        self.addCleanup(patch.stop)
+        super().setUp()
+
+    def test_no_new_job_on_battery(self):
+        worker = self.worker()
+        self.source = "battery"
+        with self.assertRaises(RunthereError) as caught:
+            worker.submit(self.project, ["true"])
+        self.assertEqual(caught.exception.kind, "busy")
+        self.assertIn("on battery", str(caught.exception))
+        data = check.detail(worker, "box", self.project)
+        self.assertIn("on battery, takes no new jobs", check.render(data)[0])
+
+    def test_a_waiting_job_starts_once_plugged_in(self):
+        worker = self.worker()
+        first = worker.submit(self.project, ["sleep", "1"]).job
+        second = worker.submit(self.project, ["true"]).job
+        self.wait(worker, first["id"], {"running"})
+        self.source = "battery"
+        self.assertEqual(self.wait(worker, first["id"])["state"], "succeeded")  # runs on
+        time.sleep(0.6)
+        self.assertEqual(worker.job(second["id"])["state"], "queued")
+        self.source = "mains"
+        self.assertEqual(self.wait(worker, second["id"])["state"], "succeeded")
+
+    def test_allowed_by_the_owner_and_unknown_power_sources(self):
+        def broken():
+            raise OSError
+
+        self.assertFalse(limits.Power(lambda: None).on_battery())
+        self.assertFalse(limits.Power(broken).on_battery())
+
+
+class ScopeTests(JobCase):
+    server_options = {"limits": Limits(memory_mb=200, cpus=1.5)}
+
+    def setUp(self):
+        super().setUp()
+        self.record = self.root / "scope-args"
+        stand_in(self, f'echo "$@" >> {self.record}\n'
+                       'while [ "$1" != "--" ]; do shift; done; shift; exec "$@"\n')
+
+    def test_a_job_is_started_inside_a_scope(self):
+        job, log = self.run_job(["sh", "-c", "echo inside"])
+        self.assertEqual((job["state"], log), ("succeeded", b"inside\n"))
+        args = self.record.read_text()
+        for part in ("--user --scope", "MemoryMax=200M", "MemorySwapMax=0", "CPUQuota=150%"):
+            self.assertIn(part, args)
+
+    def test_a_missing_command_is_still_said_to_be_missing(self):
+        job, log = self.run_job(["no-such-program"])
+        self.assertEqual((job["state"], job["exit_code"]), ("failed", 127))
+        self.assertIn(b"was not found on the worker", log)
+
+    def test_a_project_script_is_found(self):
+        script = self.project / "go.sh"
+        script.write_text("#!/bin/sh\necho ran\n")
+        script.chmod(0o755)
+        self.assertEqual(self.run_job(["./go.sh"])[1], b"ran\n")
+
+    def test_a_killed_job_is_told_about_the_memory_limit(self):
+        log = self.run_job(["sh", "-c", "kill -9 $$"])[1]
+        self.assertIn(b"limits it to 200 MB of memory", log)
+
+    def test_without_systemd_run_the_job_does_not_run_unlimited(self):
+        with mock.patch.object(limits, "find_systemd_run", return_value=None):
+            job, log = self.run_job(["sh", "-c", "echo unlimited"])
+        self.assertEqual(job["state"], "failed")
+        self.assertNotIn(b"unlimited\n", log)
+
+
+class EnforceTests(unittest.TestCase):
+    both = Limits(memory_mb=100, cpus=2)
+
+    def problem(self, script: str, wanted: Limits = both, platform: str = "linux"):
+        stand_in(self, script)
+        cgroup = tempfile.TemporaryDirectory()
+        self.addCleanup(cgroup.cleanup)
+        (Path(cgroup.name) / "cgroup.controllers").write_text("memory cpu\n")
+        with mock.patch.object(limits, "CGROUP_ROOT", Path(cgroup.name)):
+            return limits.cannot_enforce(wanted, None, dict(os.environ), platform)
+
+    def test_a_limit_that_is_applied(self):
+        self.assertIsNone(self.problem("echo memory=104857600; echo 'cpu=200000 100000'\n"))
+
+    def test_a_limit_that_systemd_ignores_is_not_pretended(self):
+        said = self.problem("echo memory=104857600; echo cpu=\n")
+        self.assertIn("does not apply it", said)
+        self.assertIn("--max-cpus", said)
+        self.assertNotIn("--max-memory-mb", said)
+        self.assertIn("--max-memory-mb", self.problem("echo memory=max\n",
+                                                      Limits(memory_mb=100)))
+
+    def test_systemd_that_does_not_answer(self):
+        said = self.problem("echo 'Failed to connect to bus' >&2; exit 1\n")
+        self.assertIn("Failed to connect to bus", said)
+
+    def test_other_systems(self):
+        said = self.problem("exit 0\n", platform="darwin")
+        self.assertIn("no way to hold a job", said)
+        self.assertIn("--docker", said)
+
+    def test_nothing_to_check(self):
+        self.assertIsNone(limits.cannot_enforce(Limits(), None, {}, "darwin"))
+        self.assertIsNone(limits.cannot_enforce(self.both, "image", {}, "darwin"))
+
+    def test_serve_does_not_start_with_a_limit_that_would_not_hold(self):
+        with tempfile.TemporaryDirectory() as home, \
+                mock.patch.dict(os.environ, {"RUNTHERE_HOME": home}), \
+                mock.patch.object(limits, "cannot_enforce", return_value="NOT HERE"):
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                code = cli.main(["serve", "--bind", "127.0.0.1", "--max-cpus", "1"])
+        self.assertEqual(code, cli.EXIT_RUNTHERE_ERROR)
+        self.assertIn("NOT HERE", err.getvalue())
+
+
+class OptionTests(unittest.TestCase):
+    def limits_of(self, *argv: str) -> Limits:
+        return limits.from_args(cli.parse(["serve", *argv]))
+
+    def test_what_serve_does_by_itself(self):
+        self.assertEqual(self.limits_of(), Limits(allow_battery=False))
+        self.assertEqual(limits.flags(self.limits_of()), [])
+        self.assertIn("no new jobs on battery", self.limits_of().summary())
+
+    def test_options_survive_being_written_out(self):
+        argv = ["--max-log-mb", "0", "--nice", "0", "--max-timeout", "60", "--max-job-disk-mb",
+                "5", "--min-free-mb", "0", "--max-memory-mb", "512", "--max-cpus", "0.5",
+                "--allow-battery"]
+        given = self.limits_of(*argv)
+        self.assertEqual(limits.flags(given), argv)
+        self.assertIn(" ".join(argv), cli.service_command(cli.parse(["serve", *argv])))
+
+    def test_nonsense_is_refused(self):
+        for argv in (["--nice", "20"], ["--nice", "-1"], ["--max-timeout", "0"],
+                     ["--max-cpus", "0"], ["--max-cpus", "nan"], ["--max-log-mb", "-1"]):
+            with self.subTest(argv=argv), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(cli.UsageExit):
+                    cli.parse(["serve", *argv])
+
+    def test_docker_is_given_the_limits(self):
+        self.assertEqual(limits.docker_flags(Limits(memory_mb=10, cpus=2, nice=10)),
+                         ["--memory", "10m", "--memory-swap", "10m", "--cpus", "2",
+                          "--cpu-shares", "110"])
+        self.assertEqual(limits.docker_flags(Limits(nice=0)), [])
+
+    def test_the_service_keeps_the_limits(self):
+        wanted = Limits(max_timeout=60, allow_battery=False)
+        args = cli.parse(["service", "install", "--max-timeout", "60"])
+        self.assertEqual(limits.from_args(args), wanted)
+        plan = service.Plan(Path("/h"), "0.0.0.0", 7722, 1, None, False, False, False, None,
+                            None, "/usr/bin/python3", {}, 0, wanted)
+        self.assertEqual(plan.serve_argv()[-2:], ["--max-timeout", "60"])
+
+
+if __name__ == "__main__":
+    unittest.main()

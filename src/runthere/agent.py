@@ -1,0 +1,82 @@
+"""Teaching coding agents to use runthere: one skill file, where they look for skills.
+
+Codex, Cursor and Gemini CLI read `.agents/skills/`, Claude Code reads `.claude/skills/`,
+both under the home directory and under a project. No instruction file of the user's
+is edited.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import os
+import tempfile
+from pathlib import Path
+
+from . import RunthereError, portable
+
+SKILL = Path(__file__).with_name("SKILL.md")
+NAME = "runthere"
+
+
+def _write(folder: Path) -> None:
+    """Put the skill in `folder`, replacing what is there without writing through a link."""
+    folder.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(dir=folder, prefix=".tmp-")
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(SKILL.read_bytes())
+        os.chmod(temporary, 0o644)
+        portable.replace(temporary, folder / "SKILL.md")
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(temporary)
+
+
+def _link(folder: Path, shared: Path) -> str:
+    """Make `folder` show the skill in `shared`; how it was done."""
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    if portable.is_link(folder):  # a junction is not a symlink, and is not followed either
+        folder.unlink()  # ours by its name, wherever it pointed
+    elif folder.is_dir():
+        if folder.samefile(shared):  # the two skills folders are one already
+            return "shared"
+        _write(folder)
+        return "written"
+    elif folder.exists():
+        raise RunthereError(f"{folder} is a file; remove it and try again", "usage")
+    try:
+        os.symlink(os.path.relpath(os.path.realpath(shared), os.path.realpath(folder.parent)),
+                   folder, target_is_directory=True)
+    except (OSError, ValueError):  # no right to make links (Windows), or another drive
+        _write(folder)
+        return "copy"
+    return "link"
+
+
+def _inside(root: Path, targets: list) -> None:
+    """A project may hold links made by others: nothing of it may lead outside."""
+    real = Path(os.path.realpath(root))
+    for target in targets:
+        for path in (target, target / "SKILL.md"):
+            if not Path(os.path.realpath(path)).is_relative_to(real):
+                raise RunthereError(f"{path} leads outside the project; nothing was written",
+                                    "usage")
+
+
+def install(project: Path | None = None, directory: str | None = None) -> list[dict]:
+    """Install for every agent of this user, for a project's, or into one skills
+    folder. Returns `{"path", "how"}` for each folder."""
+    if directory is not None:
+        folder = Path(directory).expanduser() / NAME
+        _write(folder)
+        return [{"path": str(folder), "how": "written"}]
+    base = project or Path.home()
+    claude = base / ".claude"
+    if project is None and os.environ.get("CLAUDE_CONFIG_DIR"):
+        claude = Path(os.environ["CLAUDE_CONFIG_DIR"])
+    shared, linked = base / ".agents" / "skills" / NAME, claude / "skills" / NAME
+    if project is not None:
+        _inside(project, [shared, linked])
+    _write(shared)
+    return [{"path": str(shared), "how": "written"},
+            {"path": str(linked), "how": _link(linked, shared)}]

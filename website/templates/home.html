@@ -1,0 +1,189 @@
+<section class="hero">
+  <div class="wrap">
+    <img class="hero-mark" src="assets/icon.svg" alt="runthere logo" width="88" height="88">
+    <h1>Run heavy commands on another machine you own</h1>
+    <p class="lead">Pair two computers once. Then send a build, a test run or a training job from the one you work on to the one that is free. The output streams back to your terminal.</p>
+    <div class="install">
+      {{install}}
+      <p class="small">Install on both machines. <a href="{{quick_link}}#install">Install help</a></p>
+    </div>
+    <p class="actions">
+      <a class="button primary" href="{{quick_link}}">Quick start</a>
+      <a class="button" href="https://github.com/ApoorvSaxena0109/runthere">View on GitHub</a>
+    </p>
+    <ul class="facts">
+      <li>Python 3.9+</li>
+      <li>Linux and macOS, Windows as client</li>
+      <li>Apache 2.0 license</li>
+      <li>No account, no hosted service</li>
+    </ul>
+    {{status}}
+    <div class="hero-demo">
+      {{demo-hero}}
+    </div>
+  </div>
+</section>
+
+<section id="how" class="band" aria-labelledby="how-title">
+  <div class="wrap">
+    <h2 id="how-title">How it works</h2>
+    <figure class="diagram">
+      <svg class="wide" viewBox="0 0 920 300" role="img" aria-labelledby="dw-title dw-desc">
+        <title id="dw-title">How runthere works</title>
+        <desc id="dw-desc">The machine where you work sends changed files to the idle machine, which runs the command. The output streams back and the results can be downloaded. The connection uses TLS and the worker's certificate is pinned.</desc>
+        <rect class="d-box" x="2" y="12" width="290" height="236" rx="14"/>
+        <rect class="d-box worker" x="628" y="12" width="290" height="236" rx="14"/>
+        <text class="d-title" x="147" y="58" text-anchor="middle">Where you work</text>
+        <text class="d-muted" x="147" y="86" text-anchor="middle">Laptop, server or VM</text>
+        <rect class="d-chip" x="26" y="118" width="242" height="44" rx="8"/>
+        <text class="d-code" x="147" y="146" text-anchor="middle">runthere run -- &#8230;</text>
+        <text class="d-muted" x="147" y="208" text-anchor="middle">You or your coding agent</text>
+        <text class="d-title" x="773" y="58" text-anchor="middle">The idle machine</text>
+        <text class="d-muted" x="773" y="86" text-anchor="middle">Desktop, spare laptop, GPU box</text>
+        <rect class="d-chip" x="652" y="118" width="242" height="44" rx="8"/>
+        <text class="d-code" x="773" y="146" text-anchor="middle">runthere serve</text>
+        <text class="d-muted" x="773" y="208" text-anchor="middle">Queues and runs the job</text>
+        <path class="d-arrow" d="M306 68H610"/>
+        <path class="d-head" d="M614 68l-14-7v14z"/>
+        <text class="d-label" x="460" y="54" text-anchor="middle">1. Changed files are sent</text>
+        <path class="d-arrow" d="M614 138H310"/>
+        <path class="d-head" d="M306 138l14-7v14z"/>
+        <text class="d-label" x="460" y="124" text-anchor="middle">2. Output streams back</text>
+        <path class="d-arrow" d="M614 208H310"/>
+        <path class="d-head" d="M306 208l14-7v14z"/>
+        <text class="d-label" x="460" y="194" text-anchor="middle">3. Results come back</text>
+        <text class="d-muted" x="460" y="286" text-anchor="middle">Encrypted with TLS. Your machine checks the worker's certificate.</text>
+      </svg>
+      <svg class="tall" viewBox="0 0 340 510" role="img" aria-labelledby="dt-title dt-desc">
+        <title id="dt-title">How runthere works</title>
+        <desc id="dt-desc">The machine where you work sends changed files to the idle machine, which runs the command. The output streams back and the results can be downloaded. The connection uses TLS and the worker's certificate is pinned.</desc>
+        <rect class="d-box" x="2" y="2" width="336" height="132" rx="14"/>
+        <text class="d-title" x="170" y="34" text-anchor="middle">Where you work</text>
+        <text class="d-muted" x="170" y="58" text-anchor="middle">Laptop, server or VM</text>
+        <rect class="d-chip" x="49" y="76" width="242" height="40" rx="8"/>
+        <text class="d-code" x="170" y="102" text-anchor="middle">runthere run -- &#8230;</text>
+        <path class="d-arrow" d="M36 150V196"/>
+        <path class="d-head" d="M36 202l-7-13h14z"/>
+        <text class="d-label" x="62" y="181">1. Changed files are sent</text>
+        <path class="d-arrow" d="M36 270V224"/>
+        <path class="d-head" d="M36 218l-7 13h14z"/>
+        <text class="d-label" x="62" y="249">2. Output streams back</text>
+        <path class="d-arrow" d="M36 338V292"/>
+        <path class="d-head" d="M36 286l-7 13h14z"/>
+        <text class="d-label" x="62" y="317">3. Results come back</text>
+        <rect class="d-box worker" x="2" y="354" width="336" height="132" rx="14"/>
+        <text class="d-title" x="170" y="386" text-anchor="middle">The idle machine</text>
+        <text class="d-muted" x="170" y="410" text-anchor="middle">Desktop, spare laptop, GPU box</text>
+        <rect class="d-chip" x="49" y="428" width="242" height="40" rx="8"/>
+        <text class="d-code" x="170" y="454" text-anchor="middle">runthere serve</text>
+        <text class="d-muted" x="170" y="506" text-anchor="middle">Encrypted with TLS</text>
+      </svg>
+    </figure>
+    <p class="center">Use the machine you already own: nothing to copy by hand, and no SSH server to set up on it. runthere moves the files and runs the command. It does not change your program or split it across machines.</p>
+  </div>
+</section>
+
+<section id="first-job" aria-labelledby="first-job-title">
+  <div class="wrap narrow">
+    <h2 id="first-job-title">Your first job in three steps</h2>
+    <ol class="steps">
+      <li>
+        <h3>Share the idle machine</h3>
+        <p>Start runthere there. It prints an address and a one-time pairing code. Leave it running.</p>
+        {{demo-serve}}
+      </li>
+      <li>
+        <h3>Pair once</h3>
+        <p>On your machine, use the address it printed and type the code. You get a token, and it is saved for you.</p>
+        {{demo-pair}}
+      </li>
+      <li>
+        <h3>Run something</h3>
+        <p><code>runthere run</code> uploads the folder you are in. Start in a project folder, or try an empty one. The command below prints the name of the other machine.</p>
+        {{demo-first-job}}
+      </li>
+    </ol>
+    <p class="more"><a href="{{quick_link}}">The full quick start</a></p>
+    <p class="note">The two machines must be able to reach each other, for example on the same network or over a VPN. If they cannot, there is <a href="{{tunnel_link}}">an SSH tunnel command</a>.</p>
+  </div>
+</section>
+
+<section id="everyday" class="band" aria-labelledby="everyday-title">
+  <div class="wrap narrow prose-block">
+    <h2 id="everyday-title">Everyday use</h2>
+    {{everyday}}
+  </div>
+</section>
+
+<section id="agents" aria-labelledby="agents-title">
+  <div class="wrap">
+    <div class="split">
+    <div>
+      <h2 id="agents-title">Made for AI coding agents</h2>
+      <p>Let your agent send the heavy work to your other machine and read a clear answer back.</p>
+      <div class="code" data-copy><pre tabindex="0"><code>runthere agent install</code></pre></div>
+      <p><a class="button" href="{{agents_link}}">Guide for coding agents</a></p>
+    </div>
+      <ul class="ticks">
+        <li>One command puts the instructions where Claude Code, Codex, Cursor and Gemini CLI read them. It does not edit your own instruction files.</li>
+        <li>After pairing, commands do not stop to ask questions.</li>
+        <li><code>--json</code> returns one object with the state, the exit code and the next command to run.</li>
+        <li><code>--max-wait</code> returns before the agent's own command timeout. Exit code 75 means the job is not finished yet.</li>
+        <li>You do the pairing. The instructions tell the agent not to pair or handle tokens.</li>
+      </ul>
+    </div>
+    <div class="wide-demo">
+      {{demo-agent}}
+    </div>
+  </div>
+</section>
+
+<section id="several" class="band" aria-labelledby="several-title">
+  <div class="wrap">
+      <div class="column">
+        <h2 id="several-title">Several machines</h2>
+        <p>You may own more than one machine that can help: a desktop, a spare laptop, a server with a GPU. Pair each one once, and it is saved under its name.</p>
+        <ul class="ticks">
+          <li><code>runthere check</code> shows one line per machine, then this one: free or busy, system, CPU, memory and GPU.</li>
+          <li><code>--host NAME</code> sends a command to the machine you pick. runthere does not pick for you.</li>
+          <li>Each job runs on one machine. runthere does not split a job between them.</li>
+          <li>A machine can lend its power and send work to others.</li>
+        </ul>
+        <p><a class="button" href="{{several_link}}">Using several machines</a></p>
+      </div>
+    <div class="wide-demo">
+      {{demo-several}}
+    </div>
+  </div>
+</section>
+
+<section id="safety" aria-labelledby="safety-title">
+  <div class="wrap narrow prose-block">
+    <h2 id="safety-title">Know what you are sharing</h2>
+    {{safety}}
+  </div>
+</section>
+
+<section id="compare" class="band" aria-labelledby="compare-title">
+  <div class="wrap narrow prose-block">
+    <h2 id="compare-title">runthere or plain SSH</h2>
+    {{plain_ssh}}
+  </div>
+</section>
+
+<section id="documentation" aria-labelledby="documentation-title">
+  <div class="wrap">
+    <h2 id="documentation-title">Documentation</h2>
+    {{doc_cards}}
+  </div>
+</section>
+
+<section class="cta" aria-labelledby="cta-title">
+  <div class="wrap">
+    <h2 id="cta-title">Try it on your own machines</h2>
+    <p class="actions">
+      <a class="button primary" href="{{quick_link}}">Quick start</a>
+      <a class="button" href="https://github.com/ApoorvSaxena0109/runthere">View on GitHub</a>
+    </p>
+  </div>
+</section>

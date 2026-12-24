@@ -1,4 +1,12 @@
 # The sdist carries the whole test suite. By default setuptools takes only
 # tests/test*.py and would leave out the helper modules they import.
 graft tests
+# The examples the tests run.
+graft examples
+# The documents that README.md links to.
+include CHANGELOG.md CODE_OF_CONDUCT.md CONTRIBUTING.md SECURITY.md
+recursive-include docs *.md *.svg
+include install.sh
+# The translations of README.md, their checker (tests/test_i18n.py runs it).
+recursive-include i18n *.md *.py
 global-exclude *.py[cod]

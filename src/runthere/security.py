@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import datetime
 import hashlib
+import hmac
 import json
 import os
 import secrets
@@ -45,6 +46,16 @@ def pairing_proof(role: str, code: str, fingerprint: str, nonce: str) -> str:
     return Scrypt(salt=salt, length=32, n=2**14, r=8, p=1).derive(normalize_code(code).encode()).hex()
 
 
+def client_identity(secret: str, fingerprint: str) -> str:
+    """What a client tells one worker, so that it is known again when it pairs again.
+
+    Bound to the worker's certificate: what one worker (or somebody posing as it
+    during pairing) is told is of no use with any other.
+    """
+    message = f"runthere-client|{fingerprint}".encode()
+    return hmac.new(bytes.fromhex(secret), message, hashlib.sha256).hexdigest()
+
+
 def hash_secret(secret: str) -> str:
     return hashlib.sha256(secret.encode()).hexdigest()
 
@@ -61,7 +72,8 @@ def encode_token(host: str, port: int, fingerprint: str, secret: str) -> str:
 def decode_token(token: str) -> dict:
     token = token.strip()
     if not token.startswith(TOKEN_PREFIX):
-        raise RunthereError(f"not a runthere token (it should start with {TOKEN_PREFIX})")
+        raise RunthereError(f"not a runthere token (it should start with {TOKEN_PREFIX}); "
+                            "`runthere new-token` on the worker makes one", "auth")
     body = token[len(TOKEN_PREFIX):]
     try:
         data = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
@@ -72,7 +84,7 @@ def decode_token(token: str) -> dict:
             "secret": str(data["s"]),
         }
     except (ValueError, KeyError, TypeError) as exc:
-        raise RunthereError("the token is damaged; copy it again in full") from exc
+        raise RunthereError("the token is damaged; copy it again in full", "auth") from exc
 
 
 def ensure_certificate(directory: Path) -> tuple[Path, Path, str]:
