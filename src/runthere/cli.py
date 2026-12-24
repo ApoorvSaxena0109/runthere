@@ -148,11 +148,20 @@ def client_secret() -> str:
                         "see this computer as a new one")
 
 
+def plain_name(hostname) -> str | None:
+    """A worker's own hostname as a name to save it under. The name goes into commands
+    that people and agents paste, so only plain characters of it are kept."""
+    if not isinstance(hostname, str) or not hostname:
+        return None
+    return re.sub(r"[^A-Za-z0-9._-]", "", hostname).lstrip("-")[:100] or "worker"
+
+
 def announce(name: str) -> None:
     say(f"Saved worker '{name}'.")
     default = load_hosts()["default"]
     if default != name:
-        say(f"The default is still '{default}'. Switch with: runthere use {name}")
+        say(f"The default is still '{default}'. Switch with: "
+            + portable.join_command(["runthere", "use", name]))
 
 
 def require_host(config: dict, name: str | None) -> str:
@@ -488,7 +497,8 @@ def pair_and_save(ip: str, port: int, code: str, label: str, secret: str,
         hostname = Worker(token).status().get("hostname")
     except RunthereError:  # the code is used up: the token must not be lost
         hostname = None
-    name = save_host(wanted or hostname or ip, token, replace=bool(wanted), hostname=hostname)
+    name = save_host(wanted or plain_name(hostname) or ip, token, replace=bool(wanted),
+                     hostname=hostname)
     return name, token, result
 
 
@@ -538,8 +548,9 @@ def cmd_login(args) -> int:
             token = sys.stdin.readline()
     token = token.strip()
     worker = Worker(token, os.environ.get("RUNTHERE_ADDRESS"))
-    hostname = worker.status()["hostname"]
-    name = save_host(args.name or hostname, token, replace=bool(args.name), hostname=hostname)
+    hostname = worker.status().get("hostname")
+    name = save_host(args.name or plain_name(hostname) or worker.host, token,
+                     replace=bool(args.name), hostname=hostname)
     announce(name)
     return 0
 
