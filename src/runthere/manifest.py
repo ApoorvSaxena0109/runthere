@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fnmatch
+import functools
 import hashlib
 import json
 import os
@@ -52,20 +53,45 @@ def load_ignores(root: Path) -> list[str]:
     return patterns
 
 
-def _matches(relative: str, pattern: str) -> bool:
-    if pattern.startswith("/"):  # from the top of the project only; `*` stays within a name
-        parts, wanted = relative.split("/"), pattern[1:].split("/")
-        return len(parts) == len(wanted) and all(map(fnmatch.fnmatch, parts, wanted))
-    name = relative.rsplit("/", 1)[-1]
-    if pattern.startswith("**/"):  # in any folder, the top one included
-        pattern = pattern[3:]
-        if fnmatch.fnmatch(relative, "*/" + pattern):
-            return True
-    return fnmatch.fnmatch(name, pattern) or fnmatch.fnmatch(relative, pattern)
+def _rooted(relative: str, pattern: str) -> bool:
+    """A pattern with a leading slash: from the top of the project only; `*` stays
+    within a name."""
+    parts, wanted = relative.split("/"), pattern[1:].split("/")
+    return len(parts) == len(wanted) and all(map(fnmatch.fnmatch, parts, wanted))
+
+
+@functools.lru_cache(maxsize=8)
+def _compiled(patterns: tuple[str, ...]):
+    """The patterns as two expressions and a list, so that a large project is not
+    matched against them one at a time: those for a name or a whole path, those
+    after `**/` for any folder below the top, and those that start at the top."""
+    anywhere, below, rooted = [], [], []
+    for pattern in patterns:
+        if pattern.startswith("/"):
+            rooted.append(pattern)
+            continue
+        if pattern.startswith("**/"):  # in any folder, the top one included
+            pattern = pattern[3:]
+            below.append("*/" + pattern)
+        anywhere.append(pattern)
+
+    def one_of(globs: list):
+        if not globs:
+            return None
+        return re.compile("|".join(fnmatch.translate(os.path.normcase(g)) for g in globs)).match
+
+    return one_of(anywhere), one_of(below), tuple(rooted)
 
 
 def ignored(relative: str, patterns: list[str]) -> bool:
-    return any(_matches(relative, pattern) for pattern in patterns)
+    anywhere, below, rooted = _compiled(tuple(patterns))
+    path = os.path.normcase(relative)  # as `fnmatch.fnmatch` compares them
+    name = os.path.normcase(relative.rsplit("/", 1)[-1])
+    if anywhere and (anywhere(name) or anywhere(path)):
+        return True
+    if below and below(path):
+        return True
+    return bool(rooted) and any(_rooted(relative, pattern) for pattern in rooted)
 
 
 def check_path(path) -> str:

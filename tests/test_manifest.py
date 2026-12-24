@@ -252,6 +252,14 @@ class AnchoredIgnoreTests(unittest.TestCase):
         self.assertEqual(self.scan("**/secret.txt\n**/data/big.csv\n**/b/notes.md\n"),
                          ["keep.py", "notes.md", "out/x.log"])
 
+    def test_patterns_matched_together_each_still_count(self):
+        patterns = ["a*b*c", "d*e*f", "[gh].log", "src/*.tmp", "**/out/*", "/top"]
+        for path in ("aXbYc", "deep/dXeYf", "h.log", "src/x/y.tmp", "out/x", "a/out/x", "top"):
+            self.assertTrue(manifest.ignored(path, patterns), path)
+        for path in ("aXc", "i.log", "lib/x.tmp", "outx", "a/top"):
+            self.assertFalse(manifest.ignored(path, patterns), path)
+        self.assertFalse(manifest.ignored("anything", []))
+
 
 if __name__ == "__main__":
     unittest.main()
