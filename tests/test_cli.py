@@ -1,5 +1,7 @@
 """Drive the real `runthere` command against a real `runthere serve` process."""
 
+import contextlib
+import io
 import json
 import os
 import re
@@ -11,9 +13,10 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import runthere
-from runthere import security
+from runthere import cli, security
 from runthere.cli import load_hosts, save_host
 
 PACKAGE_PARENT = str(Path(runthere.__file__).resolve().parents[1])
@@ -246,6 +249,18 @@ class SavedWorkerTests(unittest.TestCase):
                     del os.environ["RUNTHERE_HOME"]
                 else:
                     os.environ["RUNTHERE_HOME"] = previous
+
+
+class HostListTests(unittest.TestCase):
+    def test_a_long_name_stays_apart_from_its_address(self):
+        name = "a" * 40
+        config = {"default": name, "hosts": {name: {}}}
+        out = io.StringIO()
+        with mock.patch.object(cli, "load_hosts", return_value=config), \
+                mock.patch.object(cli.reach, "saved", return_value=[("10.0.0.1", 7722)]), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(cli.main(["hosts"]), 0)
+        self.assertEqual(out.getvalue(), f"* {name} 10.0.0.1:7722\n")
 
 
 if __name__ == "__main__":

@@ -597,7 +597,7 @@ def cmd_hosts(args) -> int:
         say("No saved workers. Run `runthere pair`.")
     for host in found:
         marker = "*" if host["default"] else " "
-        print(f"{marker} {host['name']:<24}{host['host']}:{host['port']}")
+        print(f"{marker} {host['name']:<23} {host['host']}:{host['port']}")
     return 0
 
 
@@ -1011,7 +1011,7 @@ def note_windows_habits(directory: Path, command: list[str]) -> None:
                 f"write {portable.typed_path(word)}")
         if (word.endswith(".sh") or head.startswith(b"#!")) and b"\r\n" in head:
             say(f"runthere: note: {word} has Windows line endings, which shells on the worker "
-                "cannot run; save it with LF line endings")
+                "read as part of each line; save it with LF line endings")
 
 
 def left_out_text(paths: list, most: int = 6) -> str:
