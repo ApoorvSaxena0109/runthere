@@ -1,6 +1,6 @@
 # Contributing to runthere
 
-Bug reports, fixes and documentation improvements are welcome. For anything larger than a small fix, open an issue first so that we can agree on the approach before you write it. By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md). Contributions are released under the project's [MIT license](LICENSE).
+Bug reports, fixes and documentation improvements are welcome. For anything larger than a small fix, open an issue first so that we can agree on the approach before you write it. By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md). Contributions are released under the project's [Apache License 2.0](LICENSE).
 
 Do not report security problems in an issue or a pull request. See [Reporting security problems](#reporting-security-problems).
 

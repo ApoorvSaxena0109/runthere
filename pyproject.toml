@@ -7,8 +7,8 @@ name = "runthere"
 version = "0.1.0"
 description = "Run heavy commands on another machine you own, paired with an IP and a one-time code."
 readme = "README.md"
-license = "MIT"
-license-files = ["LICENSE"]
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "Apoorv Saxena" }]
 requires-python = ">=3.9"
 dependencies = ["cryptography>=3.4"]

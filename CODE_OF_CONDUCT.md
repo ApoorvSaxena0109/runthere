@@ -84,7 +84,7 @@ This Code of Conduct applies within all community spaces, and also applies when 
 
 This Code of Conduct is adapted from the Contributor Covenant, version 3.0, permanently available at [https://www.contributor-covenant.org/version/3/0/](https://www.contributor-covenant.org/version/3/0/).
 
-Changes made for this project: the way to report was filled in, and the template's notes to adopters were removed. This adapted version is licensed under CC BY-SA 4.0, not under the MIT license that covers the rest of the repository.
+Changes made for this project: the way to report was filled in, and the template's notes to adopters were removed. This adapted version is licensed under CC BY-SA 4.0, not under the Apache License 2.0 that covers the rest of the repository.
 
 Contributor Covenant is stewarded by the Organization for Ethical Source and licensed under CC BY-SA 4.0. To view a copy of this license, visit [https://creativecommons.org/licenses/by-sa/4.0/](https://creativecommons.org/licenses/by-sa/4.0/)
 
