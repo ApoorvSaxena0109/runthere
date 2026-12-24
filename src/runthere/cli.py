@@ -1088,7 +1088,8 @@ def tell(report_: download.Report, job_id: str, host: str | None, outputs: list[
 
 
 def fetch_results(args, worker: Worker, job_id: str, into: Path, outputs: list[str],
-                  exit_code: int, submitted: float | None, uploaded: dict | None) -> int:
+                  exit_code: int, submitted: float | None, uploaded: dict | None,
+                  lost: bool) -> int:
     out, late = args.out, False
     if worker.deadline is not None:
         now = time.monotonic()
@@ -1097,7 +1098,7 @@ def fetch_results(args, worker: Worker, job_id: str, into: Path, outputs: list[s
     try:
         found = download.download(worker, job_id, into, paths=outputs, changed=args.changed,
                                   succeeded=exit_code == 0, submitted=submitted,
-                                  uploaded=uploaded, deadline=worker.deadline)
+                                  uploaded=uploaded, deadline=worker.deadline, lost=lost)
     except OutOfTime as exc:
         note(out, getattr(exc, "report", None))
         if exc.progress or late:  # waiting again will have more of its time for this
@@ -1355,7 +1356,7 @@ def cmd_run(args) -> int:
     if outputs or args.changed:
         submitted = record["submitted"] if record["root"] == str(directory) else None
         return fetch_results(args, worker, job_id, directory, outputs, exit_code,
-                             submitted, sent.manifest)
+                             submitted, sent.manifest, state == "lost")
     mention_changes(worker, job_id, out.host)
     return exit_code
 
@@ -1426,7 +1427,7 @@ def cmd_wait(args) -> int:
         mention_changes(worker, args.job_id, out.host)
         return code
     return fetch_results(args, worker, args.job_id, into, outputs, code,
-                         submitted_to(into, record), records.uploaded(args.job_id))
+                         submitted_to(into, record), records.uploaded(args.job_id), state == "lost")
 
 
 def print_tail(worker: Worker, job_id: str, lines: int) -> int:
@@ -1611,7 +1612,7 @@ def cmd_pull(args) -> int:
     found = download.download(worker, args.job_id, into, paths=outputs, changed=args.changed,
                               succeeded=job["state"] == "succeeded",
                               submitted=submitted_to(into, record),
-                              uploaded=records.uploaded(args.job_id))
+                              uploaded=records.uploaded(args.job_id), lost=job["state"] == "lost")
     tell(found, args.job_id, out.host, outputs, args.changed)
     say_unlisted(job)
     note_problems(out, found, job["state"] == "succeeded")

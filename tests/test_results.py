@@ -447,6 +447,15 @@ class HostileWorkerTests(ClientCase):
                           changed=True)
         self.assertEqual((report.recased, report.deleted), (["Notes.txt to NOTES.TXT"], []))
 
+    def test_an_empty_file_of_a_lost_job_does_not_replace_one_with_content(self):
+        (self.into / "data.txt").write_bytes(b"good")
+        worker = FakeWorker({"data.txt": b"", "new.txt": b""})
+        report = self.get(worker, paths=["data.txt", "new.txt"], lost=True,
+                          uploaded={"data.txt": sha(b"good")})
+        self.assertEqual(report.written, ["new.txt"])
+        self.assertEqual([path for path, _ in report.conflicts], ["data.txt"])
+        self.assertEqual((self.into / "data.txt").read_bytes(), b"good")
+
     def test_a_file_that_was_deleted_is_still_listed(self):
         (self.into / "Notes.txt").write_bytes(b"old")
         report = self.get(FakeWorker({"other": b"x"}, deleted=["Notes.txt"]), changed=True)
