@@ -27,7 +27,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 - A refused `RUNTHERE_TOKEN` is named as the source, and `pair`, `login` and `setup` say that it still overrides saved workers.
 - Ctrl+C while the worker is taking a job now cancels it, or says that it may have been created. `--max-wait` running out at that moment no longer reports `not_submitted`.
 - Losing the worker while waiting says how to resume. Suggested commands keep `--max-wait`, and no longer add `--host` where that would turn `RUNTHERE_ADDRESS` off.
-- `--tail N` prints the last N lines even when they exceed 64 KB, and with a large `--tail` the `output_tail` of `--json` no longer starts with half a line.
+- `--tail N` prints the last N lines even when they exceed 64 KB, reading back up to 4 MB, and with a large `--tail` the `output_tail` of `--json` no longer starts with half a line.
 - A script whose interpreter is missing, or whose first line ends in CR LF, is no longer reported as not found. A lost job says why, and a `run` that is waiting when the worker stops is told that the job was cancelled.
 - Downloads: two names that are one file on this disk are reported as such, files not written are no longer all said to differ, and items the worker could not list are mentioned.
 - Clearer messages: the certificate error names `worker reset`, `code` says when `serve` is not running, the list of links not uploaded says how many more there are, the `worker reset` summary reads correctly, and the help of `pull --changed` says that the job must have succeeded.

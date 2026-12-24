@@ -39,6 +39,7 @@ INTERRUPT_SECONDS = 2.0  # Windows: how long a long poll may hold Ctrl+C up
 SHOWN = 20  # entries of a list of files
 QUEUED_AFTER = 1.0  # seconds in the queue before that is mentioned
 TAIL = 40  # lines of output `wait` shows
+TAIL_REACH = 4 << 20  # the most output that --tail reads back to make up its lines
 DOWNLOAD_SECONDS = 5  # the least time given to downloading, however late the job ended
 CANCEL_SECONDS = 10  # how long `cancel` waits to see the job stop
 # Added when the token in the environment is refused: pairing again would not replace it.
@@ -914,7 +915,8 @@ def add_tail(args, worker: Worker, job_id: str, state: str | None,
     short = end > len(data)
     if short:  # the chunk most likely begins inside a line: leave that line out
         first = data.find(b"\n")
-        if 0 <= first < len(data) - 1:
+        # With a redraw in it, only what was drawn last is kept, and that is whole.
+        if 0 <= first < len(data) - 1 and b"\r" not in data[:first].rstrip(b"\r"):
             data = data[first + 1:]
     args.out.output_tail, cut = report.tail_text(data, count, limit)
     args.out.truncated = cut or short
@@ -1391,9 +1393,14 @@ def line_breaks(data: bytes) -> int:
 
 def reaching_back(worker: Worker, job_id: str, data: bytes, end: int, lines: int) -> bytes:
     """`data`, which ends at `end` of a job's output, with enough of what came before
-    it to hold `lines` whole lines, or all of the output."""
+    it to hold `lines` whole lines, or all of the output. Stops after TAIL_REACH bytes, or
+    when the time of --max-wait is up, and says so."""
     chunks, start, breaks = [data], end - len(data), line_breaks(data)
     while breaks <= lines and start > 0:
+        if end - start >= TAIL_REACH or worker.out_of_time():
+            say(f"runthere: only the last {report.size_text(end - start)} of the output are shown; "
+                f"`runthere logs {job_id}` prints all of it")
+            break
         offset = max(0, start - LOG_CHUNK)
         earlier = worker.read_log(job_id, offset, wait=0)[0][:start - offset]
         if len(earlier) != start - offset:

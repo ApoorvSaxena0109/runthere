@@ -276,7 +276,7 @@ List jobs submitted with this token. With a job ID, show that job and the files 
 
 ### `runthere logs JOB_ID`
 
-Print a job's output. `-f`, `--follow` streams until it ends; `--tail N` prints only the last lines. `--json` cannot be combined with `--follow`.
+Print a job's output. `-f`, `--follow` streams until it ends; `--tail N` prints only the last lines, reading back at most 4 MB for them (and no longer than `--max-wait` on `run` and `wait`). `--json` cannot be combined with `--follow`.
 
 ### `runthere pull JOB_ID [PATH...]`
 

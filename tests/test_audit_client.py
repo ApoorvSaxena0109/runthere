@@ -32,6 +32,20 @@ class TailTests(ResultCommandCase):
         self.assertEqual(self.ok("logs", job, "--tail", "1"), lines[-1])
         self.assertEqual(self.ok("logs", job, "--tail", "0"), "")
 
+    def test_tail_does_not_read_back_through_the_whole_of_a_huge_output(self):
+        _, job = self.run_job("head -c 6000000 /dev/zero | tr '\\0' .")
+        result = self.cli("wait", job)
+        self.assertEqual(result.stdout, "." * cli.TAIL_REACH)
+        self.assertIn(f"`runthere logs {job}` prints all of it", result.stderr)
+        self.assertEqual(len(self.ok("logs", job)), 6_000_000)
+
+    def test_tail_stops_reading_back_when_the_time_is_up(self):
+        worker = types.SimpleNamespace(out_of_time=lambda: True)  # and nothing to read from
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            found = cli.reaching_back(worker, "0" * 12, b"end", 1000, 40)
+        self.assertEqual(found, b"end")
+        self.assertIn("only the last", said.getvalue())
+
     def test_json_tail_does_not_start_in_the_middle_of_a_line(self):
         # 100 bytes a line: the last 64 KB begin inside one of them
         _, job = self.run_job("awk 'BEGIN { for (i = 1; i <= 1000; i++) printf \"%099d\\n\", i }'")
@@ -45,6 +59,13 @@ class TailTests(ResultCommandCase):
         _, job = self.run_job("awk 'BEGIN { for (i = 1; i <= 7000; i++) printf \"0123456789\" }'")
         reply = json.loads(self.ok("logs", job, "--json", "--tail", "900"))
         self.assertGreater(len(reply["output_tail"]), 60_000)
+
+    def test_json_tail_keeps_the_last_drawing_of_a_long_progress_line(self):
+        # One line of 128 KB, redrawn with \r, and one more after it
+        _, job = self.run_job("awk 'BEGIN { for (i = 1; i <= 2000; i++) printf \"\\r%063d\", i }'; "
+                              "printf '\\nsaved\\n'")
+        reply = json.loads(self.ok("logs", job, "--json"))
+        self.assertEqual(reply["output_tail"], f"{2000:063d}\nsaved\n")
 
 @unittest.skipIf(os.name == "nt", "the worker needs Linux or macOS")
 class CertificateTests(WorkerCase):
