@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import codecs
-import contextlib
 import fnmatch
 import functools
 import hashlib
@@ -48,77 +47,29 @@ def permissions(mode: int) -> int:
 
 
 def _ignore_lines(data: bytes) -> list[str]:
-    """The lines of `.runthereignore`, whatever wrote them. Windows PowerShell 5.1 writes
-    UTF-16 with `>`, and with `>>` adds UTF-16 to a file of any encoding; `echo >>` of the
-    Command Prompt adds single bytes to a UTF-16 one.
-
-    No pattern brings a file back, so a second reading can only leave out more. That of
-    the whole file in one encoding always counts: telling the encodings of a mixed file
-    apart is guesswork, and a wrong guess must not upload what was left out before."""
-    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
-        whole = data.decode("utf-16", errors="replace")
-    else:
-        whole = data.decode("utf-8-sig", errors="surrogateescape")
-    return whole.splitlines() + _mixed_lines(data) + _added_lines(data)
-
-
-def _mixed_lines(data: bytes) -> list[str]:
-    """The lines of a file in which UTF-16 and single bytes are mixed."""
-    wide_file = data.startswith(codecs.BOM_UTF16_LE)
-    if data.startswith(codecs.BOM_UTF16_BE) or not (wide_file or b"\0" in data):
-        return []
-    lines, at = [], 2 if wide_file else 0
-    while at < len(data):  # a line at a time: each may be in either encoding
-        end = data.find(b"\n", at)
-        chunk = data[at:] if end < 0 else data[at:end]
-        single = b"\0" not in chunk and (end < 0 or data[end + 1:end + 2] != b"\0")
-        # In a UTF-16 file only what cmd's `echo` could have written is taken as single bytes.
-        if single and (not wide_file or (end >= 0 and chunk.endswith(b"\r") and chunk.isascii())):
-            lines += chunk.decode("utf-8-sig", errors="surrogateescape").splitlines()
-            at = len(data) if end < 0 else end + 1
-            continue
-        stop = data.find(b"\n\0", at)
-        while stop >= 0 and (stop - at) % 2:  # not across two characters
-            stop = data.find(b"\n\0", stop + 1)
-        wide = data[at:] if stop < 0 else data[at:stop]
-        lines += wide.decode("utf-16-le", errors="replace").splitlines()
-        glued = chunk.find(b"\0") - 1  # added after a line that had no line break
-        # Two bytes with a wildcard are more likely one character than such a pattern.
-        char = glued == 2 and any(byte in b"*?[" for byte in chunk[:2])
-        if not wide_file and glued > 0 and not char:
-            # Both readings stand: it may also be one name that does not begin in Latin.
-            with contextlib.suppress(UnicodeDecodeError):
-                lines.append(chunk[:glued].decode("utf-8-sig"))
-                at += glued
-                continue
-        at = len(data) if stop < 0 else stop + 2
-    return lines
-
-
-def _added_lines(data: bytes) -> list[str]:
-    """The UTF-16 lines that `>>` added to a file of single bytes, found by their ends, CR
-    LF in UTF-16: a character may hold the byte of a line break or a zero byte."""
-    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
-        return []
-    lines, after, end = [], 0, data.find(b"\r\0\n\0")
-    while end >= 0:
-        piece = data[after:end]
+    """The lines of `.runthereignore`: UTF-8, or UTF-16 with a byte order mark, which
+    is what Windows PowerShell 5.1 writes with `>`. Its `>>` adds UTF-16 to a UTF-8
+    file, and `echo >>` adds single bytes to a UTF-16 one. Where one encoding ends and
+    the other begins cannot be told for certain, and a wrong guess would upload what
+    was meant to stay, so such a file stops the upload."""
+    little = data.startswith(codecs.BOM_UTF16_LE)
+    if little or data.startswith(codecs.BOM_UTF16_BE):
         try:
-            piece.decode("utf-8")
-            readable = len(piece)
-        except UnicodeDecodeError as exc:
-            readable = exc.start
-        # A line begins where the last one ended, or after a line of single bytes: the
-        # last line break in what reads as text, an even number of bytes before the end.
-        at = piece.rfind(b"\n", 0, readable)
-        while at >= 0 and (len(piece) - at - 1) % 2:
-            at = piece.rfind(b"\n", 0, at)
-        for start in {0, at + 1}:
-            if (len(piece) - start) % 2 == 0:
-                lines += piece[start:].decode("utf-16-le", errors="replace").splitlines()
-        after = end + 4
-        end = data.find(b"\r\0\n\0", after)
-    return lines
+            text = data.decode("utf-16")
+        except UnicodeDecodeError:
+            text = "\0"
+        # Single bytes at the end: a CR LF read as one character, or a last byte that
+        # is a line feed where UTF-16 would have put the other half of one.
+        ends_bare = data.endswith(b"\n") and (little or data[-2:-1] != b"\0")
+        mixed = "\0" in text or "\u0a0d" in text or ends_bare
+    else:
+        mixed = b"\0" in data
+        text = data.decode("utf-8-sig", errors="surrogateescape")
+    if mixed:
+        raise RunthereError(f"cannot read {IGNORE_FILE}: it mixes two encodings, as after "
+                            "`>>` in Windows PowerShell 5.1. Save it as UTF-8 and run again; "
+                            "nothing was uploaded.")
+    return text.splitlines()
 
 
 def load_ignores(root: Path) -> list[str]:

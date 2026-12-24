@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from runthere import manifest, portable
+from runthere import RunthereError, manifest, portable
 
 
 class Project(unittest.TestCase):
@@ -36,23 +36,6 @@ class EncodingTests(Project):
             self.write(manifest.IGNORE_FILE, data)
             self.assertEqual(self.sent(), ["main.py"], data[:2])
 
-    def test_lines_added_in_another_encoding_are_read(self):
-        """PowerShell's `>>` adds UTF-16 without a mark; `echo >>` of cmd adds bytes."""
-        names = ("data/big.bin", "secret.txt", "caf\u00e9.csv", "keys.txt", "main.py")
-        for name in names:
-            self.write(name)
-        added = "secret.txt\r\ncaf\u00e9.csv\r\n".encode("utf-16-le")
-        for data in (b"data/\r\n" + added,
-                     b"\xef\xbb\xbfdata/\n" + added,
-                     b"data/" + added,  # no line break before it
-                     b"data/\r\n" + added + "keys.txt\r\n".encode("utf-16-le"),
-                     "data/\r\n".encode("utf-16") + added,
-                     "secret.txt\r\ncaf\u00e9.csv\r\n".encode("utf-16") + b"data/\r\n"):
-            with self.subTest(data=data):
-                self.write(manifest.IGNORE_FILE, data)
-                left = [name for name in self.sent() if name != "keys.txt"]
-                self.assertEqual(left, ["main.py"])
-
     def test_utf_16_names_outside_latin_are_read(self):
         names = ("\u4e2d\u6587.txt", "\u0a85.txt", "main.py")
         for name in names:
@@ -61,63 +44,28 @@ class EncodingTests(Project):
         self.write(manifest.IGNORE_FILE, text.encode("utf-16"))
         self.assertEqual(self.sent(), ["main.py"])
 
-    def test_no_line_is_lost_to_a_wrong_guess_at_the_encoding(self):
-        for name in ("secret.txt", "data/big.bin", "\u0d05\u0d0a.txt", "main.py"):
-            self.write(name)
-        plain = b"data/\r\nsecret.txt\r\n"
-        mixed = "secret.txt\r\n\u0d05\u0d0a.txt\r\ndata/\r\n".encode("utf-16")
-        for data in (plain + "\u4e00.txt\r\n".encode("utf-16-le"),
-                     plain + "\u6700\u7ec8.xlsx\r\n".encode("utf-16-le"),
-                     b"# note\0\nsecret.txt\ndata/\n", b"data/\nsecret.txt\n\0",
-                     b"\0\x01\ndata/\nsecret.txt\n", plain + b"\0\0\0\0", mixed):
+    def test_a_file_that_mixes_encodings_stops_the_upload(self):
+        """Guessing where one ends would upload a file that was meant to stay."""
+        self.write("secret.txt")
+        added = "secret.txt\r\n".encode("utf-16-le")
+        chinese = "\u672a\u5f00\u7968.csv\r\n".encode("utf-16-le")  # holds the bytes of `*`
+        wide = "data/\r\n".encode("utf-16")
+        for data in (b"data/\r\n" + added,  # PowerShell's >> on a UTF-8 file
+                     b"\xef\xbb\xbfdata/\n" + added,
+                     b"data/" + added,
+                     b"a\r\n" + chinese,
+                     b"data/" + "\u4e0a\u4f20.txt\r\n".encode("utf-16-le"),
+                     "secret.txt\r\n".encode("utf-16-le"),  # UTF-16 with no mark
+                     b"data/\n\0",
+                     wide + b"a\r\n",  # echo of the Command Prompt on a UTF-16 file
+                     wide + b"ab\r\n",
+                     wide + b"abc\r\nabc\r\n",
+                     wide + b"ab\n",  # echo of a shell
+                     wide + b"abc\n"):
             with self.subTest(data=data):
                 self.write(manifest.IGNORE_FILE, data)
-                left = self.sent()
-                self.assertNotIn("secret.txt", left)
-                self.assertNotIn("data/big.bin", left)
-        self.assertEqual(left, ["main.py"])  # of the last
-
-    def test_added_names_that_hold_the_byte_of_a_line_break_or_of_zero_are_read(self):
-        # Upload, up in the middle, Gujarati, one, a name in Chinese and one in Korean.
-        names = ("\u4e0a\u4f20.txt", "\u4e2d\u4e0a.txt", "\u0a85\u0a85.txt", "\u4e00.txt",
-                 "\u6700\u7ec8.xlsx", "\uac00.txt")
-        for name in (*names, "secret.txt", "data/big.bin", "main.py"):
-            self.write(name)
-        added = "".join(f"{name}\r\n" for name in (*names, "secret.txt")).encode("utf-16-le")
-        for before in (b"data/\r\n", b"data/\n", b"\xef\xbb\xbfdata/\r\n",
-                       b"data/\r\n" + "other\r\n".encode("utf-16-le")):
-            with self.subTest(before=before):
-                self.write(manifest.IGNORE_FILE, before + added)
-                self.assertEqual(self.sent(), ["main.py"])
-        for name in names:  # each as the first one added, and alone
-            with self.subTest(name=name):
-                self.write(manifest.IGNORE_FILE,
-                           b"data/\r\nsecret.txt\r\n" + f"{name}\r\n".encode("utf-16-le"))
-                self.assertEqual(self.sent(), sorted(set(names) - {name} | {"main.py"}))
-
-    def test_a_character_is_not_taken_for_a_pattern_with_a_wildcard(self):
-        for name in ("config.json", "\u4e2a.txt", "run.log", "secret.txt", "PLAN", "main.py"):
-            self.write(name)
-        # The character is the bytes of `*N`, which would leave out all that ends in n.
-        self.write(manifest.IGNORE_FILE,
-                   b"data/\r\n" + "\u4e2a.txt\r\n".encode("utf-16-le"))
-        self.assertEqual(self.sent(), ["PLAN", "config.json", "main.py", "run.log", "secret.txt"])
-        # A pattern with a wildcard on a last line that has no line break still counts.
-        self.write(manifest.IGNORE_FILE, b"*.log" + "secret.txt\r\n".encode("utf-16-le"))
-        self.assertEqual(self.sent(), ["PLAN", "config.json", "main.py", "\u4e2a.txt"])
-
-    def test_a_last_line_beyond_ascii_and_without_a_line_break_is_kept_apart(self):
-        for name in ("caf\u00e9.csv", "secret.txt", "main.py"):
-            self.write(name)
-        self.write(manifest.IGNORE_FILE,
-                   "caf\u00e9.csv".encode("utf-8") + "secret.txt\r\n".encode("utf-16-le"))
-        self.assertEqual(self.sent(), ["main.py"])
-
-    def test_a_cut_off_utf_16_file_is_still_read(self):
-        for name in ("customers.csv", "main.py"):
-            self.write(name)
-        self.write(manifest.IGNORE_FILE, "customers.csv\n".encode("utf-16") + b"x")
-        self.assertEqual(self.sent(), ["main.py"])
+                with self.assertRaisesRegex(RunthereError, "mixes two encodings"):
+                    self.sent()
 
 
 class FolderPatternTests(Project):

@@ -55,17 +55,18 @@ class FlushTests(WorkerCase):
 class NeverStartedTests(WorkerCase):
     server_options = {"slots": 0}  # the job stays queued
 
-    def test_a_lost_job_that_never_started_offers_no_files(self):
+    def test_no_job_that_never_started_offers_files(self):
         (self.project / "data.txt").write_text("good\n")
         worker = self.worker()
         job_id = worker.submit(self.project, ["true"]).job["id"]
         jobs = self.server.jobs
-        jobs._update(jobs.jobs[job_id], state="lost", finished=time.time())
-        (self.work(job_id) / "data.txt").write_text("")  # as a power cut can leave it
-        report = download.download(worker, job_id, self.project, paths=["data.txt"])
-        self.assertEqual((report.written, report.unmatched), ([], ["data.txt"]))
-        self.assertEqual((self.project / "data.txt").read_text(), "good\n")
-        self.assertEqual(download.changes(worker, job_id), ([], [], []))
+        for state in ("lost", "cancelled"):  # cancelled while the upload was being flushed
+            jobs._update(jobs.jobs[job_id], state=state, started=None, finished=time.time())
+            (self.work(job_id) / "data.txt").write_text("")  # as a power cut can leave it
+            report = download.download(worker, job_id, self.project, paths=["data.txt"])
+            self.assertEqual((report.written, report.unmatched), ([], ["data.txt"]))
+            self.assertEqual((self.project / "data.txt").read_text(), "good\n")
+            self.assertEqual(download.changes(worker, job_id), ([], [], []))
 
 
 class StopTests(WorkerCase):

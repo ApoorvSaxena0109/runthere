@@ -48,7 +48,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 - `serve`, `new-token` and `service install` list the addresses of all network interfaces, not only that of the one with the way to the internet, so a second network, or one with no default route, is no longer missed.
 - With `serve --docker`, a program that the image does not have is reported as not found, and `serve` warns at the start about an image that is not there yet, a Docker that does not answer, or `--docker-gpus` with no `nvidia-smi`.
 - `service install` refuses a memory or CPU limit that cannot be enforced before it asks anything, instead of installing a worker that does not stay running and undoing it.
-- A line that Windows PowerShell 5.1 added with `>>` to an ASCII or UTF-8 `.runthereignore` is applied; before, it was silently ignored and the file uploaded.
+- A `.runthereignore` that mixes two encodings, as after Windows PowerShell 5.1 adds a line with `>>` to an ASCII or UTF-8 file, now stops the upload with a message. Before, the added line was silently ignored and the file uploaded.
 - On a disk that takes names differing in capitals for one, as a Mac's usually does, a `run --workspace` folder now takes the new capitals of a renamed folder, also when something a job made there, such as `__pycache__`, kept it, and a file that a job renamed in capitals only takes the project's again.
 - A job's rename that changes only capitals, on a disk that ignores them, is named after a download, where the old name was listed as deleted and the new one not at all. The name here is left as it is.
 - The refusal of `--changed` over the size limit no longer says that 200 MB is more than 200 MB.
