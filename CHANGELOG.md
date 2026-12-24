@@ -17,6 +17,7 @@ First release.
 - **Pairing again keeps your cache.** A computer that pairs again gets the cache and uploaded files of its earlier token, known by a secret it holds and never by its label. Revoking the token ends that.
 - **The owner stays in charge.** On the worker, `runthere worker status`, `pause`, `resume`, `cancel`, `stop` and `log` show and control what runs there.
 - **A worker that is there tomorrow, if you ask.** `runthere service install`, `status` and `remove` set up an opt-in background service (systemd or launchd), with `--boot`, `--tunnel` and `--stay-awake` as separate choices. Nothing is installed without a yes.
+- **Cleaning up and starting over.** On the worker, `runthere worker clean` shows what finished jobs, caches and uploads take and deletes them after a yes; `runthere worker reset` revokes everyone, replaces the certificate and deletes all job data, also only after a yes.
 - **Limits set by the owner.** By default a job's output is capped at 100 MB (its end is kept too), jobs run at low priority, they stop when less than 1 GB of disk is free, and a worker on battery takes no new ones (`--allow-battery`). `serve` and `service install` also accept `--max-timeout`, `--max-job-disk-mb`, `--max-memory-mb` and `--max-cpus`; memory and CPU limits that the system would not apply are refused at startup.
 - **Awake while it works.** `serve` keeps the machine from sleeping while a job runs on mains power; `--stay-awake` and `--no-keep-awake` change that.
 - **Several workers**, managed with `hosts`, `use`, `forget` and `--host`.

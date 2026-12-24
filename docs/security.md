@@ -98,5 +98,5 @@ A token is a single string that holds the worker's address and port, its certifi
 
 ## If a token leaks
 
-1. On the worker, run `runthere revoke --all`.
+1. On the worker, run `runthere revoke --all`. `runthere worker reset` goes further: it also replaces the certificate and deletes every job, cache and uploaded file.
 2. If jobs ran that you do not recognise and the worker did not use `--docker`, treat the worker as compromised: check `runthere tokens` again, your scheduled tasks, shell start-up files and SSH `authorized_keys`.

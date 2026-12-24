@@ -71,7 +71,7 @@ Messages from runthere start with `runthere:`. Find yours below. `runthere check
 | Under `--docker`, your command is passed to another program | The image has an entrypoint, which applies as with `docker run`. Use another image. |
 | `refusing to upload a whole home or root directory` | `cd` into a project folder first. |
 | `the project is ... MB, over the worker's ... MB limit` | Leave data out with `.runthereignore`, or raise `serve --max-upload-mb`. |
-| `the worker does not have enough free disk space` | Free disk space on the worker, for example with `runthere rm <job-id>`. |
+| `the worker does not have enough free disk space` | Free disk space on the worker: `runthere worker clean` there, or `runthere rm <job-id>` from here. |
 | `the worker is on battery power` | Plug the worker in. Its owner can start it with `--allow-battery`. |
 | `stopped: the worker's ...` or `killed (SIGKILL)` with a memory note | A [limit of the worker's owner](reference.md#limits-on-jobs) ended the job. |
 | `serve` says it `does not apply it` or cannot hold a job to a limit | This system cannot enforce that limit without Docker. Leave the option out, or use `--docker`. |

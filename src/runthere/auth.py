@@ -176,6 +176,13 @@ class WorkerAuth:
     def exists(self, token_id: str) -> bool:
         return token_id in read_json(self.tokens_path, {})
 
+    def forget_all(self) -> None:
+        """Close pairing and forget every token, with what would let one take over a cache."""
+        with locked(self.lock_path):
+            for path in (self.pairing_path, self.tokens_path):
+                with contextlib.suppress(FileNotFoundError):
+                    path.unlink()
+
     def list_tokens(self) -> dict:
         return read_json(self.tokens_path, {})
 

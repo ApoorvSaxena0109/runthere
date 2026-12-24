@@ -157,6 +157,14 @@ class BlobStore:
         self._locks: dict = {}
         self._used: dict[str, int] = {}
 
+    def discount(self, deleted: dict) -> None:
+        """Stop counting files that `worker clean` deleted: `{token: charged bytes}`.
+        A recount would drop what uploads under way have reserved."""
+        for token_id, charged in deleted.items():
+            with self.lock(token_id):
+                if token_id in self._used:
+                    self._used[token_id] = max(0, self._used[token_id] - charged)
+
     def path(self, token_id: str, digest: str) -> Path:
         return self.root / token_id / digest[:2] / digest
 

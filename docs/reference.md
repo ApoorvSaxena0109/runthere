@@ -94,8 +94,12 @@ The owner's view of the worker, and the controls. These act on the files of the 
 | `runthere worker cancel ID` or `--all` | Cancel a job, or every running and queued one, whoever sent it |
 | `runthere worker stop` | Shut `serve` down, cancelling what runs. Waits up to 30 seconds |
 | `runthere worker log` | The last 40 events: pairings, jobs, cancellations, pauses, revocations. `--tail N` for more or fewer |
+| `runthere worker clean` | Free disk space. Shows the sizes, then deletes on a typed `yes`: finished jobs with their results and output, job caches, and uploaded files. `--keep-cache` leaves the caches |
+| `runthere worker reset` | Forget everyone: on a typed `yes`, stop `serve` (cancelling what runs), revoke every token, close pairing, make a new certificate, and delete all jobs, caches and uploads. Every computer has to pair again |
 
-`pause`, `resume` and `stop` refuse to run inside a runthere job. That prevents accidents only. Command lines in the log have what looks like a secret blanked; `--env` values and pairing codes are never written to it.
+`clean` leaves running and queued jobs alone, with the cache they use. While `serve` runs, it pauses the worker while it deletes and lifts that pause afterwards; a pause you set yourself stays. Results that were not downloaded are lost. `reset` keeps the event log, a pause and an installed background service; if that service restarts the worker at once, `reset` stops without deleting or revoking anything, and you remove the service first. Without a terminal, both need `--yes`.
+
+`clean`, `reset`, `pause`, `resume` and `stop` refuse to run inside a runthere job. That prevents accidents only. Command lines in the log have what looks like a secret blanked; `--env` values and pairing codes are never written to it.
 
 ### `runthere service install`
 

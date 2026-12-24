@@ -297,6 +297,13 @@ class JobManager:
             if job["state"] != "running":
                 self._update(job, state="cancelled", finished=time.time())
 
+    def forget_deleted(self) -> None:
+        """Drop finished jobs whose files `worker clean` deleted."""
+        with self.lock:
+            for job_id, job in list(self.jobs.items()):
+                if job["state"] in FINISHED and not (self.directory(job_id) / "job.json").exists():
+                    del self.jobs[job_id]
+
     def remove(self, job_id: str) -> bool:
         """Delete a job and its files. False, keeping the record, if some would not go."""
         directory = self.directory(job_id)

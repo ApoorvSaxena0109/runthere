@@ -1,4 +1,5 @@
 """The owner's view and controls: `runthere worker status|pause|resume|cancel|stop|log`.
+`clean` and `reset`, which delete files, are in cleanup.py.
 
 Everything here reads and writes files under the worker's state folder. There is no
 network endpoint and no token: whoever may read and write those files is the owner.
@@ -245,6 +246,7 @@ class Control:
         self.flags = self.directory / "control"
         self.pause_path = self.flags / "paused"
         self.stop_path = self.flags / "stop"
+        self.cleaned_path = self.flags / "cleaned"
         self.cancel_path = self.flags / "cancel"
         self.running_path = self.directory / "running.json"
         self.lock_path = self.directory / "serve.lock"
@@ -274,9 +276,38 @@ class Control:
         return {"since": since}
 
     def pause(self) -> dict:
-        if self.paused() is None:
+        if self.paused() is None or self._paused_for_cleaning():  # the owner's pause stays
             self._write(self.pause_path, {"since": time.time()})
         return self.paused() or {"since": None}
+
+    def _paused_for_cleaning(self) -> bool:
+        data, _ = _load(self.pause_path)
+        return isinstance(data, dict) and data.get("by") == "clean"
+
+    def pause_for_cleaning(self) -> bool:
+        """Pause while `worker clean` runs. True if it is for `clean` to lift again."""
+        if self.paused() is not None:
+            return self._paused_for_cleaning()  # left by a `clean` that was cut off
+        self._write(self.pause_path, {"since": time.time(), "by": "clean"})
+        return True
+
+    def resume_after_cleaning(self) -> None:
+        if self._paused_for_cleaning():
+            self.resume()
+
+    def note_cleaned(self, uploads: dict) -> None:
+        """Tell a running server that files it keeps count of were deleted."""
+        self._write(self.cleaned_path, {"uploads": uploads})
+
+    def take_cleaned(self) -> dict | None:
+        """What `clean` said it deleted from the uploads, or None if it did not run."""
+        if not os.path.lexists(self.cleaned_path):
+            return None
+        data, _ = _load(self.cleaned_path)
+        self._remove(self.cleaned_path)
+        uploads = data.get("uploads") if isinstance(data, dict) else None
+        return {str(name): size for name, size in uploads.items()
+                if type(size) is int} if isinstance(uploads, dict) else {}
 
     def resume(self) -> bool:
         return self._remove(self.pause_path)
@@ -695,6 +726,11 @@ def apply_flags(control: Control, server) -> None:
                 if job and job["state"] not in FINISHED:
                     control.log("cancel", job=job_id, token=job.get("token_id"), by="owner")
                     server.jobs.cancel(job)
+        uploads = control.take_cleaned()
+        if uploads is not None:
+            server.jobs.forget_deleted()
+            # In a thread: an upload may hold a count, and this thread accepts connections.
+            threading.Thread(target=server.blobs.discount, args=(uploads,), daemon=True).start()
         if control.stop_requested() and not getattr(server, "owner_stopping", False):
             server.owner_stopping = True
             control.log("stopping", by="owner")
@@ -967,6 +1003,8 @@ COMMANDS = (cmd_status, cmd_pause, cmd_resume, cmd_cancel, cmd_stop, cmd_log)
 
 def add_parser(subparsers) -> argparse.ArgumentParser:
     """Add `runthere worker ...` to the command line."""
+    from . import cleanup  # which imports this module
+
     help_text = "[worker] see, pause and stop what runs on this machine"
     parser = subparsers.add_parser("worker", help=help_text, description=help_text)
     parser.set_defaults(command_name="worker")
@@ -989,4 +1027,10 @@ def add_parser(subparsers) -> argparse.ArgumentParser:
     action("log", cmd_log, "what happened here") \
         .add_argument("--tail", type=_positive, default=40, metavar="N",
                       help="the last N events (default 40)")
+    sub = action("clean", cleanup.cmd_clean, "free disk space: shows the sizes, then asks")
+    sub.add_argument("--keep-cache", action="store_true", help="leave the job caches")
+    sub.add_argument("--yes", action="store_true", help="do not ask for confirmation")
+    action("reset", cleanup.cmd_reset,
+           "revoke everyone, replace the certificate and delete all job data (asks first)") \
+        .add_argument("--yes", action="store_true", help="do not ask for confirmation")
     return parser
