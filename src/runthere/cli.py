@@ -904,6 +904,9 @@ def set_job(args, job: dict, **more) -> None:
 
 def outcome(state: str, code: int | None) -> str:
     """How a job ended, as a person reads it: a failure with its exit code."""
+    if state == "lost":  # the one state whose name does not say what happened
+        return ("lost (`serve` stopped or the worker restarted before it finished; run it again "
+                "if that is safe)")
     return f"{state} (exit {code})" if state == "failed" and type(code) is int else state
 
 

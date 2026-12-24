@@ -1,5 +1,6 @@
 """What the client says and suggests when something is in the way."""
 
+import json
 import os
 import subprocess
 import sys
@@ -11,6 +12,7 @@ from test_cli import environment
 from test_next import JsonCase
 
 from runthere import owner, security
+from runthere.client import Worker
 
 HINT = "This token is from RUNTHERE_TOKEN: unset it to use a saved worker, or set a new one."
 
@@ -90,6 +92,24 @@ class CodeTests(unittest.TestCase):
             with open(server / "serve.lock", "a") as instance:
                 self.assertTrue(owner.acquire_serve_lock(instance))
                 self.assertNotIn("not running", self.code(Path(home)))
+
+
+@unittest.skipIf(os.name == "nt", "the worker needs Linux or macOS")
+class LostJobTests(JsonCase):
+    def test_a_lost_job_says_why_and_what_next(self):
+        job = self.json("run", "-d", "--json", "--", "true")["job"]["id"]
+        self.wait(self.saved(), job)
+        self.server.jobs.jobs[job].update(state="lost", exit_code=None)  # as after a restart
+        result = self.cli("wait", job)
+        self.assertEqual(result.returncode, 125, result.stderr)
+        self.assertIn(f"job {job} lost (`serve` stopped or the worker restarted before it "
+                      "finished; run it again if that is safe)", result.stderr)
+        reply = self.json("wait", job, "--json")
+        self.assertEqual((reply["state"], reply["error"], reply["next"]), ("lost", None, None))
+
+    def saved(self) -> Worker:
+        hosts = json.loads((self.root / "home" / "hosts.json").read_text())["hosts"]
+        return Worker(hosts["box"]["token"])
 
 
 if __name__ == "__main__":
