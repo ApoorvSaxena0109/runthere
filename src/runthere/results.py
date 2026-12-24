@@ -160,8 +160,7 @@ def scan(directory: Path, cancelled=_never) -> dict:
 
     hidden = tuple(path + "/" for path in unread)
     deleted = sorted(path for path in record
-                     if path not in seen and path not in unread and path not in links
-                     and not path.startswith(hidden))
+                     if path not in seen and path not in unread and not path.startswith(hidden))
     listing = {"added": sorted(added), "modified": sorted(modified), "deleted": deleted,
                "bytes": total, "unlisted": len(unread), "links": sorted(links)[:MAX_LINKS]}
     write_json(directory / CHANGES, listing)
@@ -171,6 +170,9 @@ def scan(directory: Path, cancelled=_never) -> dict:
 def counts(listing: dict) -> dict:
     """What the job record holds of a change list."""
     found = {key: len(listing[key]) for key in ("added", "modified", "deleted")}
+    # A file that a link took the place of is listed as deleted, for a client from
+    # before `links`, and not counted as such.
+    found["deleted"] -= len(set(listing["deleted"]).intersection(listing.get("links", ())))
     found["bytes"] = listing["bytes"]
     if listing["unlisted"]:
         found["unlisted"] = listing["unlisted"]
@@ -258,7 +260,7 @@ def describe(directory: Path, request: dict) -> dict:
         asked = set(paths)
         deleted = []
         for path in record:
-            if path in files or path in links:
+            if path in files or (path in links and path in asked):
                 continue
             parts = path.split("/")
             above = asked.intersection("/".join(parts[:n]) for n in range(1, len(parts) + 1))

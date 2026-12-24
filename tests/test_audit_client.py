@@ -297,6 +297,13 @@ class LinkResultTests(JsonCase):
         self.assertEqual(named.returncode, 125, named.stderr)
         self.assertNotIn("deleted by the job", named.stderr)
         self.assertEqual((self.project / "cfg").read_text(), "mine\n")
+        shown = self.json("jobs", job, "--json")
+        self.assertEqual((shown["data"]["deleted"], shown["job"]["changes"]["deleted"]), ([], 0))
+        # A 0.1.0 client reads no `links`: it still has to be told that the file is gone.
+        with mock.patch.dict(os.environ, {"RUNTHERE_HOME": str(self.root / "home")}):
+            worker = cli.connect(types.SimpleNamespace(host=None))
+        reply = worker.files(job, {"changed": True})
+        self.assertEqual((reply["deleted"], reply["links"]), (["cfg"], ["cfg"]))
 
 
 if __name__ == "__main__":

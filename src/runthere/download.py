@@ -192,6 +192,8 @@ def _read_reply(reply, roots: list | None) -> tuple[list, list, list, list, list
         unmatched = [inside(path) for path in reply["unmatched"]]
         unreadable = [inside(path) for path in reply.get("unreadable", [])]
         links = [inside(path) for path in reply.get("links", [])]  # none from 0.1.0
+        replaced = set(links)  # named as links, so not also as deleted
+        deleted = [path for path in deleted if path not in replaced]
     except (KeyError, TypeError, ValueError, AttributeError):
         raise RunthereError("the worker sent a list of files that makes no sense") from None
     return files, deleted, unmatched, unreadable, links
