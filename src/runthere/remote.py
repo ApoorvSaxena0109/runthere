@@ -29,13 +29,21 @@ SOURCE = "git+https://github.com/ApoorvSaxena0109/runthere"
 ARCHIVE = "https://github.com/ApoorvSaxena0109/runthere/archive/refs/heads/main.tar.gz"
 CODE_SECONDS = 120
 
-_PATH = 'PATH="$HOME/.local/bin:$PATH"; export PATH\n'
+# The shell ssh starts for a command reads no profile, so on a Mac it lacks Homebrew's folders.
+_PATH = 'PATH="$HOME/.local/bin:$PATH:/opt/homebrew/bin:/usr/local/bin"; export PATH\n'
+# Runs "$1" as after logging in, so that the service gets the PATH that jobs would have
+# under a `serve` typed there. Other shells than these may not take `-l -c`.
+_LOGIN = ('case ${SHELL##*/} in bash|zsh|sh|dash|ksh|fish) exec "$SHELL" -l -c "$1";; esac; '
+          'exec sh -c "$1"')
 # Reads only. `worker status` is asked only where there is a worker folder already,
 # because it would otherwise make one.
 PROBE = _PATH + r"""
 echo "os=$(uname -s)"
 echo "user=$(id -un)"
-for p in uv pipx git; do command -v "$p" >/dev/null 2>&1 && echo "has=$p"; done
+for p in uv pipx; do command -v "$p" >/dev/null 2>&1 && echo "has=$p"; done
+# A Mac without the developer tools has a git that only offers to install them.
+if command -v git >/dev/null 2>&1 &&
+   { [ "$(uname -s)" != Darwin ] || xcode-select -p >/dev/null 2>&1; }; then echo has=git; fi
 if r=$(command -v runthere); then
   echo "runthere=$r"
   echo "version=$("$r" --version 2>/dev/null)"
@@ -91,7 +99,7 @@ class Ssh:
 
     def talk(self, argv: list) -> int:
         """Run one program there with a terminal, so that its questions can be answered."""
-        line = shlex.join(argv)
+        line = shlex.join(["sh", "-c", _LOGIN, "sh", shlex.join(argv)])
         return subprocess.run([self.program, *self.options, "-o", "LogLevel=ERROR", "-t", "--",
                                self.target, line]).returncode
 
@@ -123,7 +131,7 @@ def _server(there: dict) -> dict | None:
         server = data["server"] or {}
         port = server.get("port")
         return {"port": port if type(port) is int else DEFAULT_PORT,
-                "bind": str(server.get("bind", ""))}
+                "bind": str(server.get("bind", "")), "service": bool(data.get("service"))}
     except (ValueError, KeyError, TypeError, AttributeError):
         return None
 
@@ -149,9 +157,24 @@ def _install_command(there: dict, args) -> list:
                         "with. Install one of them there, then run this again")
 
 
+def _stops_at_logout(there: dict, args) -> bool:
+    return there.get("os") == "Linux" and not args.boot and there.get("linger") != "yes"
+
+
+def _not_applied(there: dict, args) -> list:
+    """The options given that a worker already serving there does not run with."""
+    server = _server(there)
+    if not server:
+        return []
+    boot = args.boot and there.get("os") == "Linux" and there.get("linger") != "yes"
+    return ([*(["--boot"] if boot else []), *(["--docker"] if args.docker else []),
+             *(["--port"] if args.port and args.port != server["port"] else [])])
+
+
 def _summary(there: dict, args) -> list:
     """What is about to happen, before anything does."""
     server = _server(there)
+    change = _not_applied(there, args)
     system = download.printable(there.get("os", "?"))
     lines = [f"Set up {args.target} ({system}) as a worker for this computer, over your SSH login.",
              "", f"On {args.target}:"]
@@ -161,15 +184,16 @@ def _summary(there: dict, args) -> list:
                      f" (this computer has {__version__})")
     else:
         lines.append(f"  - install runthere: {shlex.join(_install_command(there, args))}")
-    if server:
+    if server and not change:
         lines.append(f"  - use the worker already serving on port {server['port']}")
     elif args.no_service:
         lines.append("  - start nothing: you start `runthere serve` there yourself, then pair")
     else:
         extra = shlex.join(_service_command({"runthere": "runthere"}, args))
-        lines.append(f"  - keep it serving in the background: {extra}"
-                     " (it lists what it writes and asks you again)")
-        if there.get("os") == "Linux" and not args.boot and there.get("linger") != "yes":
+        what = (f"set up its background service again, for {' and '.join(change)}" if change
+                else "keep it serving in the background")
+        lines.append(f"  - {what}: {extra} (it lists what it writes and asks you again)")
+        if _stops_at_logout(there, args):
             lines.append("    Without --boot it stops when your last login there ends.")
     if server or not args.no_service:
         lines += ["  - open a pairing code, which this computer uses at once; the access ends "
@@ -218,6 +242,11 @@ def _pair(args, ssh: Ssh, there: dict, server: dict) -> int:
 
     cli.say("\nPaired." + (f" Access {download.printable(terms[1])}." if terms else ""))
     cli.announce(name)
+    if server["service"] and _stops_at_logout(there, args):
+        again = ["runthere", "setup", args.target, "--boot",
+                 *(["--docker", args.docker] if args.docker else [])]
+        cli.say(f"\nThe worker on {args.target} stops when your last login there ends, which "
+                f"may be now. To keep it running:  {shlex.join(again)}")
     cli.say(f"\nNext, try it from an empty folder:\n    {cli.first_job()}")
     return 0
 
@@ -243,6 +272,11 @@ def setup(args) -> int:
         there = _fields(ssh.script(PROBE))
         if there.get("os") not in ("Linux", "Darwin"):
             raise RunthereError(f"a worker needs Linux or macOS; {target} did not say it is either")
+        change = _not_applied(there, args)
+        if change and (args.no_service or not _server(there)["service"]):
+            raise RunthereError(f"a worker is already serving on {target}, and setup cannot apply "
+                                f"{' and '.join(change)} to it. Stop that `runthere serve` there "
+                                "first, or run setup without " + " and ".join(change), "usage")
         cli.say("")
         for line in _summary(there, args):
             cli.say(line)
@@ -258,13 +292,16 @@ def setup(args) -> int:
                                     "in ~/.local/bin or on the PATH")
 
         server = _server(there)
-        if not server:
+        if not server or change:
             if args.no_service:
                 _later(args)
                 return 0
             if ssh.talk(_service_command(there, args)):
-                cli.say("The background service was not installed.")
-                _later(args)
+                if change:
+                    cli.say("The background service was left as it was.")
+                else:
+                    cli.say("The background service was not installed.")
+                    _later(args)
                 return 125
             program = shlex.quote(there["runthere"])
             # `serving` is true a moment before the port is recorded: wait for both.

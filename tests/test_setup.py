@@ -1,6 +1,7 @@
 """`runthere setup user@host`, against a fake ssh that runs the "other machine" here,
 in a HOME of its own. No sshd, no service manager, loopback only."""
 
+import argparse
 import contextlib
 import io
 import os
@@ -159,6 +160,29 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertIn("already serving", err)
         self.assertEqual((self.read("uv.log"), self.read("service.log")), before)
+
+    def test_options_a_serve_in_a_terminal_cannot_take_are_refused(self):
+        code, _, err = self.setup_()
+        self.assertEqual(code, 0, err + self.read("serve.out"))
+        before = self.read("service.log"), cli.load_hosts()
+        code, _, err = self.setup_("--docker", "python:3")
+        self.assertEqual(code, 125, err)
+        self.assertIn("cannot apply --docker", err)
+        self.assertNotIn("Type yes", err)
+        self.assertEqual((self.read("service.log"), cli.load_hosts()), before)
+
+    def test_a_running_service_is_set_up_again_for_an_option_it_lacks(self):
+        status = '{"data": {"serving": true, "server": {"port": 7722}, "service": "/u"}}'
+        args = argparse.Namespace(target="me@box", boot=True, docker=None, port=None,
+                                  no_service=False, source=None)
+        there = {"has": set(), "os": "Linux", "runthere": "/r", "status": status}
+        self.assertEqual(remote._not_applied(there, args), ["--boot"])
+        said = "\n".join(remote._summary(there, args))
+        self.assertIn("set up its background service again, for --boot", said)
+        self.assertNotIn("Without --boot", said)
+        there["linger"] = "yes"
+        self.assertEqual(remote._not_applied(there, args), [])
+        self.assertIn("use the worker already serving", "\n".join(remote._summary(there, args)))
 
     def test_without_a_yes_nothing_changes_there(self):
         code, _, err = self.setup_(answer="y")
