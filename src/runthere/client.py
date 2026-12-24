@@ -30,6 +30,7 @@ MAX_REPLY = 64 << 20  # the longest are lists of jobs and of files
 MAX_LOG_REPLY = 1 << 20  # a worker sends 64 KB of output at a time
 MAX_SMALL_REPLY = 64 << 10  # errors and pairing
 CHANGE_COUNTS = ("added", "modified", "deleted", "bytes", "unlisted")
+SEND_BLOCK = 64 << 10  # http.client reads and sends a body 8 KB at a time unless told
 # What a refusal of the worker is called, by its HTTP status.
 KINDS = {400: "usage", 401: "auth", 403: "auth", 404: "not_found", 409: "busy",
          413: "too_large", 429: "busy", 503: "busy",
@@ -49,7 +50,7 @@ class PinnedConnection(http.client.HTTPSConnection):
         context.check_hostname = False
         context.verify_mode = ssl.CERT_NONE
         context.minimum_version = ssl.TLSVersion.TLSv1_2
-        super().__init__(host, port, context=context, timeout=timeout)
+        super().__init__(host, port, context=context, timeout=timeout, blocksize=SEND_BLOCK)
         self.fingerprint = fingerprint
 
     def connect(self) -> None:
