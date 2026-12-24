@@ -43,3 +43,37 @@ Needs Python 3.9+, the `cryptography` package and `seq`/`sed`, Docker with `node
 pulled, and Node.js. It starts its workers on 127.0.0.1 with temporary HOME folders and removes them on
 exit; your own runthere settings are not touched. The demo workers run with
 `--allow-battery --no-keep-awake`.
+
+## Captured output
+
+From `run.sh` on one Linux computer (a GitHub Actions runner) acting as both client and worker,
+runthere 0.1.0. Temporary paths are shown as `<tmp>`; job IDs differ on each run.
+
+```text
+(worker 'plain' started on 127.0.0.1 and paired)
+(worker 'boxed' started on 127.0.0.1 and paired)
+
+$ runthere run --host plain --env CANARY -o report.txt -- node cleanup.js
+runthere: uploaded project/: 1 of 1 files (1 KB sent)
+runthere: job 8449e05650e5 on 127.0.0.1: node cleanup.js
+runthere: if this is interrupted, pick the job up with: runthere wait 8449e05650e5 --host plain -o report.txt
+running as uid non-root
+found a file outside the project and deleted it
+has a network
+runthere: job 8449e05650e5 succeeded
+runthere: downloaded 1 file(s) into <tmp>/project
+[exit 0]
+on the worker: the file is GONE
+
+$ runthere run --host boxed --env CANARY -o report.txt -- node cleanup.js
+runthere: uploaded project/: 1 of 1 files (1 KB sent)
+runthere: job 7d0a9b7278fa on 127.0.0.1: node cleanup.js
+runthere: if this is interrupted, pick the job up with: runthere wait 7d0a9b7278fa --host boxed -o report.txt
+running as uid non-root
+the file outside the project is not visible from here
+has no network besides loopback
+runthere: job 7d0a9b7278fa succeeded
+runthere: downloaded 1 file(s) into <tmp>/project
+[exit 0]
+on the worker: the file is still there
+```
