@@ -35,11 +35,14 @@ class AddressTests(unittest.TestCase):
     IFCONFIG = ("lo0: flags=8049<UP,LOOPBACK> mtu 16384\n\tinet 127.0.0.1 netmask 0xff000000\n"
                 "en0: flags=8863<UP> mtu 1500\n\tinet6 fe80::1%en0 prefixlen 64\n"
                 "\tinet 192.168.1.5 netmask 0xffffff00 broadcast 192.168.1.255\n"
-                "bridge100: flags=8a63<UP> mtu 1500\n\tinet 192.168.64.1 netmask 0xffffff00\n")
+                "bridge100: flags=8a63<UP> mtu 1500\n\tinet 192.168.64.1 netmask 0xffffff00\n"
+                "bridge0: flags=8863<UP> mtu 1500\n\tinet 169.254.7.2 netmask 0xffff0000\n"
+                "\tinet 192.168.77.1 netmask 0xffffff00\n")
 
     def test_the_addresses_of_every_network_interface(self):
         self.assertEqual(system.parse_interfaces(self.IP), ["10.0.2.15", "10.77.0.2"])
-        self.assertEqual(system.parse_interfaces(self.IFCONFIG), ["192.168.1.5"])
+        self.assertEqual(system.parse_interfaces(self.IFCONFIG),
+                         ["192.168.1.5", "169.254.7.2", "192.168.77.1"])
 
     def test_without_a_default_route_the_interfaces_still_say(self):
         def no_route(*args):

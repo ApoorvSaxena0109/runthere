@@ -265,7 +265,9 @@ def tools(env: dict | None = None, timeout: float = TOOLS_SECONDS) -> tuple[dict
 
 # Interfaces that lead only to containers and virtual machines on this computer.
 INTERNAL_INTERFACES = ("lo", "docker", "br-", "veth", "virbr", "vmnet", "vboxnet", "cni",
-                       "flannel", "cali", "bridge")
+                       "flannel", "cali")
+# A Mac's bridges for virtual machines and Internet Sharing; `bridge0` is Thunderbolt.
+INTERNAL_BRIDGE = re.compile(r"bridge\d{3}")
 
 
 def parse_interfaces(text: str) -> list[str]:
@@ -284,7 +286,8 @@ def parse_interfaces(text: str) -> list[str]:
             if header:
                 name = header[1]
             continue
-        if not name.startswith(INTERNAL_INTERFACES) and not address.startswith("127."):
+        internal = name.startswith(INTERNAL_INTERFACES) or INTERNAL_BRIDGE.match(name)
+        if not internal and not address.startswith("127."):
             found.append(address)
     return found
 
