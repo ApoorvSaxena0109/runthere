@@ -1,4 +1,4 @@
-<!-- i18n-source: README.md sha256:9f0e24e205b57713 -->
+<!-- i18n-source: README.md sha256:0fb451fc98fc851f -->
 <!-- i18n-languages:start -->
 [English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · 繁體中文 · [简体中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-CN.md) · [日本語](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ja.md) · [Español](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.es.md)
 <!-- i18n-languages:end -->
@@ -42,19 +42,25 @@ runthere run -o model/ -- python3 train.py
 
 ## 安裝
 
-**兩台**機器都要安裝。你需要 Python 3.9 以上版本和 git。工作端（worker）必須是 Linux 或 macOS；用戶端（client）也可以是 [Windows](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#windows)。可以用 [uv](https://docs.astral.sh/uv/) 安裝：
+**兩台**機器都要安裝。你需要 Python 3.9 以上版本。工作端（worker）必須是 Linux 或 macOS；用戶端（client）也可以是 [Windows](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#windows)。可以用 [uv](https://docs.astral.sh/uv/) 安裝：
 
 ```bash
-uv tool install git+https://github.com/ApoorvSaxena0109/runthere
+uv tool install runthere
 ```
 
 或用 [pipx](https://pipx.pypa.io/)：
 
 ```bash
-pipx install git+https://github.com/ApoorvSaxena0109/runthere
+pipx install runthere
 ```
 
-用 `runthere --version` 確認是否裝好。如果找不到這個指令，請執行 `uv tool update-shell` 或 `pipx ensurepath`，然後開一個新的終端機。上述方式安裝的是 GitHub 上最新的程式碼。每個版本在[發布頁面](https://github.com/ApoorvSaxena0109/runthere/releases)上也都附有 wheel 檔和對應的校驗碼。[其他安裝方式](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#install)。
+或者用 [Homebrew](https://brew.sh/)：
+
+```bash
+brew install ApoorvSaxena0109/tap/runthere
+```
+
+用 `runthere --version` 確認是否裝好。如果找不到這個指令，請執行 `uv tool update-shell` 或 `pipx ensurepath`，然後開一個新的終端機。上述方式安裝的是最新發布版本，來自 [PyPI](https://pypi.org/project/runthere/) 或 Homebrew tap。每個版本在[發布頁面](https://github.com/ApoorvSaxena0109/runthere/releases)上也都附有 wheel 檔和對應的校驗碼。[其他安裝方式](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#install)。
 
 ## 快速開始
 

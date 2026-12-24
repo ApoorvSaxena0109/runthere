@@ -33,17 +33,21 @@ Two words are used throughout: the **worker** is the machine that does the work,
 
 ## Install
 
-On both machines, use one of these. Both need git.
+On both machines, use one of these. They install the latest release.
 
 ```bash
-uv tool install git+https://github.com/ApoorvSaxena0109/runthere
+uv tool install runthere
 ```
 
 ```bash
-pipx install git+https://github.com/ApoorvSaxena0109/runthere
+pipx install runthere
 ```
 
-With uv already there, on Linux or macOS, one line does the same and also works without git. It saves the [install script](../install.sh) under its own name, where you can read it, and runs it:
+```bash
+brew install ApoorvSaxena0109/tap/runthere
+```
+
+With uv already there, on Linux or macOS, one line installs the newest code from GitHub instead, without needing git. It saves the [install script](../install.sh) under its own name, where you can read it, and runs it:
 
 ```bash
 curl -fsSLo runthere-install.sh https://raw.githubusercontent.com/ApoorvSaxena0109/runthere/main/install.sh && sh runthere-install.sh
@@ -51,7 +55,7 @@ curl -fsSLo runthere-install.sh https://raw.githubusercontent.com/ApoorvSaxena01
 
 The script runs `uv tool install` and nothing else that changes your machine: it does not install uv, start a worker, install a service or edit your shell's files. If uv is missing, it says where to get it and stops.
 
-Without git, install from the source archive:
+The newest code, which may not be released yet, also installs from the source archive:
 
 ```bash
 uv tool install https://github.com/ApoorvSaxena0109/runthere/archive/refs/heads/main.tar.gz
@@ -63,16 +67,20 @@ pipx install https://github.com/ApoorvSaxena0109/runthere/archive/refs/heads/mai
 
 On Debian and Ubuntu, pipx comes from `sudo apt install pipx`; other systems are covered in [the pipx instructions](https://pipx.pypa.io/). uv has [its own installer](https://docs.astral.sh/uv/getting-started/installation/).
 
-These commands install the newest code. The [releases page](https://github.com/ApoorvSaxena0109/runthere/releases) has the wheel of each version, which `uv tool install` and `pipx install` also accept, as a downloaded file or as its address.
+The [releases page](https://github.com/ApoorvSaxena0109/runthere/releases) has the wheel of each version, which `uv tool install` and `pipx install` also accept, as a downloaded file or as its address.
 
-**Update** to the newest code, on both machines:
+**Update** to the latest release, on both machines, with the tool you installed with:
 
 ```bash
-uv tool install --reinstall git+https://github.com/ApoorvSaxena0109/runthere
+uv tool upgrade runthere
 ```
 
 ```bash
-pipx install --force git+https://github.com/ApoorvSaxena0109/runthere
+pipx upgrade runthere
+```
+
+```bash
+brew upgrade runthere
 ```
 
 Restart `runthere serve` afterwards. Commands may still change between versions, so install the same code on both machines.
@@ -87,12 +95,12 @@ For a worker inside WSL2:
 - From Windows on the same PC, pair with `runthere pair --ip 127.0.0.1`.
 - Another computer cannot reach the address `serve` prints in WSL's default network mode. See [WSL networking](https://learn.microsoft.com/windows/wsl/networking) for mirrored mode or port forwarding.
 
-With Python 3.9 or newer and [git](https://git-scm.com/download/win) installed, in PowerShell or Command Prompt:
+With Python 3.9 or newer installed, in PowerShell or Command Prompt:
 
 ```powershell
 py -m pip install --user pipx
 py -m pipx ensurepath
-py -m pipx install git+https://github.com/ApoorvSaxena0109/runthere
+py -m pipx install runthere
 ```
 
 Open a new terminal afterwards so that the `runthere` command is found. Windows PowerShell has no `&&`, so type the commands of the quick start one at a time.
