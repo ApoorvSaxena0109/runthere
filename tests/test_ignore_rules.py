@@ -61,6 +61,22 @@ class EncodingTests(Project):
         self.write(manifest.IGNORE_FILE, text.encode("utf-16"))
         self.assertEqual(self.sent(), ["main.py"])
 
+    def test_no_line_is_lost_to_a_wrong_guess_at_the_encoding(self):
+        for name in ("secret.txt", "data/big.bin", "\u0d05\u0d0a.txt", "main.py"):
+            self.write(name)
+        plain = b"data/\r\nsecret.txt\r\n"
+        mixed = "secret.txt\r\n\u0d05\u0d0a.txt\r\ndata/\r\n".encode("utf-16")
+        for data in (plain + "\u4e00.txt\r\n".encode("utf-16-le"),
+                     plain + "\u6700\u7ec8.xlsx\r\n".encode("utf-16-le"),
+                     b"# note\0\nsecret.txt\ndata/\n", b"data/\nsecret.txt\n\0",
+                     b"\0\x01\ndata/\nsecret.txt\n", plain + b"\0\0\0\0", mixed):
+            with self.subTest(data=data):
+                self.write(manifest.IGNORE_FILE, data)
+                left = self.sent()
+                self.assertNotIn("secret.txt", left)
+                self.assertNotIn("data/big.bin", left)
+        self.assertEqual(left, ["main.py"])  # of the last
+
     def test_a_cut_off_utf_16_file_is_still_read(self):
         for name in ("customers.csv", "main.py"):
             self.write(name)

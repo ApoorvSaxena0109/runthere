@@ -49,12 +49,23 @@ def permissions(mode: int) -> int:
 def _ignore_lines(data: bytes) -> list[str]:
     """The lines of `.runthereignore`, whatever wrote them. Windows PowerShell 5.1 writes
     UTF-16 with `>`, and with `>>` adds UTF-16 to a file of any encoding; `echo >>` of the
-    Command Prompt adds single bytes to a UTF-16 one."""
-    if data.startswith(codecs.BOM_UTF16_BE):
-        return data.decode("utf-16", errors="replace").splitlines()
+    Command Prompt adds single bytes to a UTF-16 one.
+
+    No pattern brings a file back, so a second reading can only leave out more. That of
+    the whole file in one encoding always counts: telling the encodings of a mixed file
+    apart is guesswork, and a wrong guess must not upload what was left out before."""
+    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        whole = data.decode("utf-16", errors="replace")
+    else:
+        whole = data.decode("utf-8-sig", errors="surrogateescape")
+    return whole.splitlines() + _mixed_lines(data)
+
+
+def _mixed_lines(data: bytes) -> list[str]:
+    """The lines of a file in which UTF-16 and single bytes are mixed."""
     wide_file = data.startswith(codecs.BOM_UTF16_LE)
-    if not wide_file and b"\0" not in data:
-        return data.decode("utf-8-sig", errors="surrogateescape").splitlines()
+    if data.startswith(codecs.BOM_UTF16_BE) or not (wide_file or b"\0" in data):
+        return []
     lines, at = [], 2 if wide_file else 0
     while at < len(data):  # a line at a time: each may be in either encoding
         end = data.find(b"\n", at)
