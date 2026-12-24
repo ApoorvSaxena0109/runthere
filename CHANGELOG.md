@@ -11,6 +11,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 - With several workers, `check --json` includes each worker's limits in `data.workers`.
 - The agent skill says how to get runthere where it is missing, and `skills/runthere/SKILL.md` is a copy of it for skill directories.
 - A `.runthereignore` line that ends in `/`, such as `data/`, now leaves out folders only. A file of that name, which was left out before, is now uploaded.
+- In a `run --workspace` folder, a file that a job made and that you have since only downloaded is no longer put back to your older copy when a later job changes it.
 - `setup` installs the latest release from PyPI on the other machine, not the newest code on GitHub.
 - Links and special files that a job makes are still not downloaded, but are now named after a download and by `jobs JOB_ID`.
 - The release notes install by name, from PyPI or Homebrew, and `install.sh` advises `pipx install runthere` where uv is missing.
@@ -21,7 +22,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 - When a saved worker cannot be reached at `RUNTHERE_ADDRESS`, or shows another certificate there, the error now mentions the variable.
 - `run --env NAME=VALUE` also notes that the value is visible to other users when it is a URL with a password, or the name has `PAT` as a word.
 - The reference and the agent skill say that `next` is null once `run --detach` has submitted the job, and the skill says where to look for a worker's tools.
-- `run --workspace` no longer reports an up-to-date build after an output was downloaded with `-o` and uploaded again.
+- `run --workspace` no longer reports an up-to-date build after an output that its job made was downloaded with `-o` and uploaded again. In a workspace kept by 0.1.0, delete downloaded outputs once after upgrading the worker.
 - A `.runthereignore` saved as UTF-16 is read, and it accepts a leading `./` and, on Windows, backslashes. On macOS the built-in secret names are left out in any capitals.
 - A refused `RUNTHERE_TOKEN` is named as the source, and `pair`, `login` and `setup` say that it still overrides saved workers.
 - Ctrl+C while the worker is taking a job now cancels it, or says that it may have been created. `--max-wait` running out at that moment no longer reports `not_submitted`.

@@ -136,10 +136,13 @@ def _merge(fresh: Path, target: Path, record: list, before: list, delete, made: 
       clock, or it could look older than what was built from it.
     - One that a job changed and that goes back to what it was is newer than what was
       built before `used`, when the last job ended, but older than what changed on the
-      client. A downloaded output that goes back gets the very time it had.
+      client.
 
-    `made` holds the paths that a job made before they were ever uploaded, which are
-    outputs; it is updated.
+    `made` holds the paths that a job made before they were ever uploaded, and that
+    the client has since only downloaded; it is updated. When a job changes one of
+    these again, the job's version stays: it may be an output or a source that jobs
+    write, and no time on the client's older copy would be right for both. One that a
+    job deleted or replaced by something else goes back with the very time it had.
     """
     previous = {path: (size, digest, mtime) for path, size, digest, mtime in before}
     now, updated = time.time_ns(), []
@@ -175,6 +178,9 @@ def _merge(fresh: Path, target: Path, record: list, before: list, delete, made: 
                 changed_here = old is None or old[1] != digest  # or new
                 changed_there = info is not None and not (
                     old and (info.st_size, info.st_mtime_ns) == (old[0], old[2]))
+                if path in made and not changed_here and info and stat.S_ISREG(info.st_mode):
+                    updated.append([path, size, digest, old[2]])  # listed as modified
+                    continue
                 if changed_here and not changed_there:
                     made.discard(path)  # edited on the client: its own file from now on
                 if path in made and not changed_here:
@@ -183,6 +189,8 @@ def _merge(fresh: Path, target: Path, record: list, before: list, delete, made: 
                     stamp = earlier
                 else:
                     stamp = now
+                if changed_here:  # not what the last job left: the user's own from now on
+                    made.discard(path)
                 if info and stat.S_ISDIR(info.st_mode):
                     delete(target / path)  # every folder above it was just checked
                 os.rename(fresh / path, name, dst_dir_fd=folder)

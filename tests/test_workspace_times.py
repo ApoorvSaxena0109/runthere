@@ -75,12 +75,39 @@ class WorkspaceTimeTests(WorkerCase):
             self.assertEqual(self.job(), "built", version)
             self.assertEqual(self.there("app"), f"built from {version}")
 
-    def test_an_old_download_is_not_up_to_date_when_nothing_was_edited(self):
+    def test_a_newer_build_is_kept_over_an_old_download(self):
         self.job(fetch=["app"])
         self.put("main.c", "v2")
         self.assertEqual(self.job(), "built")
-        self.assertEqual(self.job(fetch=["app"]), "built")
+        self.assertEqual(self.job(fetch=["app"]), "up to date")
         self.assertEqual(self.read("app"), "built from v2")
+
+    def test_a_downloaded_generated_source_does_not_hide_an_old_build(self):
+        build = BUILD.replace("main.c", "gen.c")
+        self.job("open('gen.c', 'w').write('one')", fetch=["gen.c"])
+        self.assertEqual(self.job("open('gen.c', 'w').write('two')\n" + build), "built")
+        # The source in the workspace is the one `app` was built from.
+        self.assertEqual(self.job(build, fetch=["gen.c"]), "up to date")
+        self.assertEqual(self.there("gen.c"), "two")
+        self.assertEqual(self.there("app"), "built from two")
+        self.assertEqual(self.read("gen.c"), "two")
+
+    def test_an_edit_made_while_a_job_changed_the_file_stays_the_users_own(self):
+        build = BUILD.replace("main.c", "gen.c")
+        self.job("open('gen.c', 'w').write('one')", fetch=["gen.c"])
+        self.job(build)
+        self.job("open('gen.c', 'w').write('two')\n" + build)
+        self.put("gen.c", "mine")
+        self.assertEqual(self.job(build), "built")
+        self.job("open('gen.c', 'w').write('three')\n" + build)
+        self.assertEqual(self.job(build), "built")
+        self.assertEqual(self.there("app"), "built from mine")
+
+    def test_a_downloaded_output_that_a_job_replaced_by_a_folder_is_put_back(self):
+        self.job(fetch=["app"])
+        self.job("import os; os.remove('app'); os.mkdir('app')")
+        self.job("pass")
+        self.assertEqual(self.there("app"), "built from v1")
 
     def test_an_old_download_does_not_pass_after_a_job_deleted_the_output(self):
         self.job(fetch=["app"])

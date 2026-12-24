@@ -249,14 +249,14 @@ For builds that reuse what they made last time:
 runthere run --workspace --tail 30 -- make
 ```
 
-Runs of the same folder from the same client then use one folder on the worker, at the same path each time. Before a job, the files you changed are written into it, the ones you removed from the project are deleted from it, and everything else that earlier jobs made stays. A changed file gets the worker's time, so a build tool sees it as newer than what it built even if the two clocks differ. An unchanged one keeps its time, and so does a file that already holds your content, such as an output you downloaded. An uploaded file that a job changed or deleted is put back to your version, and counts as older than the files you have since changed.
+Runs of the same folder from the same client then use one folder on the worker, at the same path each time. Before a job, the files you changed are written into it, the ones you removed from the project are deleted from it, and everything else that earlier jobs made stays. A changed file gets the worker's time, so a build tool sees it as newer than what it built even if the two clocks differ. An unchanged one keeps its time, and so does a file that already holds your content, such as an output you downloaded. An uploaded file that a job changed or deleted is put back to your version, and counts as older than the files you have since changed. The exception is a file that a job made and that you have since only downloaded: when a later job changes it, the job's version stays, until you edit your copy.
 
 - One such job at a time: a second one is refused while the first is unfinished (the same command on the same files attaches to it).
 - The job's results are what is in the folder when it ends, so `--changed` and the count of changed files include what earlier runs left there.
 - The files are held with the latest job. The next `--workspace` run takes them over, and the earlier job's results can then no longer be downloaded: fetch them first.
 - The workspace stays past `serve --keep-days` for as long as your access or cache does. `runthere rm` of the latest job, `runthere worker clean` (without `--keep-cache`) and `worker reset` delete it, and the next run starts from your files alone.
 - Ignored files such as `node_modules` or `.venv` are never uploaded, but a job can make them in the workspace and they stay.
-- A build output that was in your project before its first `--workspace` run counts as a file of yours: your copy is put back over what a job builds, unless you download that. Delete your copy if the job should make it.
+- A build output that is already in your project when the workspace is new (before its first `--workspace` run, or after the workspace was deleted) counts as a file of yours: your copy is put back over what a job builds, and the build tool can then report it as up to date. Delete your copy if the job should make it. In a workspace kept by runthere 0.1.0, delete downloaded outputs once after upgrading the worker.
 
 ### `runthere wait JOB_ID`
 
