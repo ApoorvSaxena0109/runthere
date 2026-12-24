@@ -228,12 +228,14 @@ def service_file(platform: str | None = None) -> Path | None:
     platform = platform or sys.platform
     user_home = Path(os.environ.get("HOME") or Path.home())
     if platform == "darwin":
-        path = user_home / "Library" / "LaunchAgents" / "runthere.worker.plist"
+        paths = [user_home / "Library" / "LaunchAgents" / "runthere.worker.plist"]
     else:
+        # The service manager's XDG_CONFIG_HOME need not be this shell's, so look in both.
         config = os.environ.get("XDG_CONFIG_HOME", "")
-        base = Path(config) if os.path.isabs(config) else user_home / ".config"
-        path = base / "systemd" / "user" / "runthere.service"
-    return path if path.is_file() else None
+        bases = [Path(config)] if os.path.isabs(config) else []
+        paths = [base / "systemd" / "user" / "runthere.service"
+                 for base in [*bases, user_home / ".config"]]
+    return next((path for path in paths if path.is_file()), None)
 
 
 # --- the worker's state -----------------------------------------------------

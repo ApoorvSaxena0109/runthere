@@ -197,9 +197,29 @@ class Systemd:
 
     def __init__(self, host: Host):
         self.host = host
-        config = host.environ.get("XDG_CONFIG_HOME", "")
-        base = Path(config) if os.path.isabs(config) else host.user_home / ".config"
-        self.directory = base / "systemd" / "user"
+        self._directory = None
+
+    @property
+    def directory(self) -> Path:
+        """Where the user manager looks for units.
+
+        That depends on the XDG_CONFIG_HOME it was started with, which a shell may not
+        share. This shell's is used only when the manager cannot be asked.
+        """
+        if self._directory is None:
+            self._ask_manager()
+        return self._directory
+
+    def _ask_manager(self) -> Result:
+        environ, done = self.host.environ, self._ctl("show-environment")
+        if not done.code:
+            environ = dict(line.partition("=")[::2] for line in done.out.splitlines())
+        config = environ.get("XDG_CONFIG_HOME", "")
+        if config.startswith("$'") and config.endswith("'"):  # how it prints spaces
+            config = re.sub(r"\\(.)", r"\1", config[2:-1])
+        base = Path(config) if os.path.isabs(config) else self.host.user_home / ".config"
+        self._directory = base / "systemd" / "user"
+        return done
 
     def path(self, name: str) -> Path:
         return self.directory / UNITS[name]
@@ -214,7 +234,7 @@ class Systemd:
                                 f"{_clean(done.err or done.out)}")
 
     def check(self) -> None:
-        done = self._ctl("show-environment")
+        done = self._ask_manager()
         if done.code:
             raise RunthereError(
                 "cannot reach your systemd user manager, so there is nothing to run a service "

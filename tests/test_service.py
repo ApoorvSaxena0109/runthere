@@ -107,10 +107,13 @@ if name == "loginctl":
 if name == "systemctl":
     verb = args[1]
     unit = args[2] if len(args) > 2 else None
-    units = Path(os.environ["XDG_CONFIG_HOME"]) / "systemd" / "user"
+    config = state.get("manager_config", os.environ["XDG_CONFIG_HOME"])
+    units = Path(config) / "systemd" / "user"
     if state["no_manager"]:
         sys.stderr.write("Failed to connect to bus\n")
         sys.exit(1)
+    if verb == "show-environment":
+        print("XDG_CONFIG_HOME=" + state.get("manager_config", os.environ["XDG_CONFIG_HOME"]))
     if verb == "is-active":
         print("active" if state["active"].get(unit) else "inactive")
         sys.exit(0 if state["active"].get(unit) else 3)
@@ -323,6 +326,15 @@ class LinuxTests(ServiceCase):
                      "closing the lid", "systemctl --user stop runthere.service",
                      "runthere code", f"runthere pair --ip 192.0.2.5 --port {self.port}"):
             self.assertIn(part, text)
+
+    def test_the_unit_goes_where_the_manager_looks(self):
+        # A shell can export XDG_CONFIG_HOME (or sshd can, from /etc/environment) while
+        # the user's systemd manager was started without it, or with another.
+        managed = self.root / "managed config"
+        self.state(manager_config=str(managed))
+        self.assertEqual(self.install(), 0, self.text())
+        self.assertTrue((managed / "systemd" / "user" / "runthere.service").is_file())
+        self.assertFalse((self.config / "systemd").exists())
 
     def test_every_option_reaches_serve(self):
         self.install(bind="127.0.0.1", slots=3, docker="python:3.12-slim", docker_gpus=True,

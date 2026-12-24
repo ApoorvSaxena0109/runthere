@@ -85,7 +85,8 @@ class ParserTests(unittest.TestCase):
         for platform, backend in (("linux", service.Systemd), ("darwin", service.Launchd)):
             for extra in ({}, {"XDG_CONFIG_HOME": "/nowhere/config"}):
                 environ = {"HOME": "/nowhere/home", **extra}
-                host = service.Host(platform=platform, environ=environ, uid=1000)
+                host = service.Host(platform=platform, environ=environ, uid=1000,
+                                    run=lambda argv, **_: service.Result(1))  # no manager
                 with mock.patch.dict(os.environ, environ, clear=True), \
                         mock.patch("pathlib.Path.is_file", return_value=True):
                     self.assertEqual(owner.service_file(platform), backend(host).path("worker"))
