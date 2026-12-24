@@ -127,6 +127,8 @@ runthere run -o result.txt -- python3 job.py
 cat result.txt
 ```
 
+In Windows PowerShell or Command Prompt, some of these lines do not work as written: use [the ones for Windows](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#windows).
+
 ## Everyday use
 
 Run these on the client, inside your project folder.

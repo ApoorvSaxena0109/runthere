@@ -1,4 +1,4 @@
-<!-- i18n-source: README.md sha256:06c0423612b43d89 -->
+<!-- i18n-source: README.md sha256:26a3766287750bae -->
 <!-- i18n-languages:start -->
 [English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-TW.md) · [简体中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-CN.md) · 日本語 · [Español](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.es.md)
 <!-- i18n-languages:end -->
@@ -129,6 +129,8 @@ echo 'print("made on the worker", file=open("result.txt", "w"))' > job.py
 runthere run -o result.txt -- python3 job.py
 cat result.txt
 ```
+
+Windows PowerShell やコマンド プロンプトでは、このうちいくつかの行はそのままでは動きません。[Windows 用の行](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#windows)を使ってください。
 
 ## 日常の使い方
 
