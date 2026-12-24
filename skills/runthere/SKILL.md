@@ -14,7 +14,8 @@ runthere check --json
 ```
 
 - With one machine, `data.here` and `data.there` compare this machine with it (CPU, memory, disk, GPU, power, tool versions), `data.link` is the connection and `data.project.upload_bytes` what a run would send.
-- With several, `data.workers` lists them all, each with its cores, memory, GPUs and limits but not its tools. Pick one that is reachable, free and has what the task needs, and pass `--host NAME` to `run`, which otherwise uses the default even when it is busy or paused. `runthere check --host NAME --json` shows one in detail: if the task needs a tool, look for it there, in `data.there.tools`.
+- With several, `data.workers` lists them all, each with its cores, memory, GPUs and limits but not its tools. Pick one that is reachable, free and has what the task needs, and pass `--host NAME` to `run`, which otherwise uses the default even when it is busy or paused. `runthere check --host NAME --json` shows one in detail.
+- `data.there.tools` lists only a few common tools (`python3`, `node`, `gcc`, `make`, `docker` and the like). A tool that is not listed, such as `git` or `ffmpeg`, may well be there: try it, as in `runthere run --json -- sh -c 'command -v git'`, before you say it is missing.
 
 Quick commands are faster here. If `runthere` is missing, or no machine is reachable or suitable, tell the user. When the command is missing, also tell them how to get it, but do not install or pair it yourself: `uv tool install runthere` or `pipx install runthere` on both machines (the one that does the work must be Linux or macOS), then `runthere serve` there and `runthere pair` on this one, as https://github.com/ApoorvSaxena0109/runthere explains.
 
@@ -51,7 +52,7 @@ The reply is one JSON object. **While `next` is not null, run it, as given.** Th
 
 ## Python dependencies
 
-This builds a virtual environment once for each version of `requirements.txt`, also where `python3` cannot install pip into one:
+This builds a virtual environment once for each version of `requirements.txt`, also where `python3` cannot install pip into one. Put your own command in place of `python3 train.py`, with any `-o` before the `--`. Without a `requirements.txt`, write one that lists the packages the job imports.
 
 ```bash
 runthere run --json --max-wait 90 -- sh -c 'V="$RUNTHERE_CACHE/venv-$(cksum < requirements.txt | cut -d" " -f1)"; [ -f "$V/.ok" ] || { rm -rf "$V"; { python3 -m venv "$V" >/dev/null 2>&1 || { rm -rf "$V"; python3 -m venv --without-pip --system-site-packages "$V"; }; } && "$V/bin/python" -m pip install -qr requirements.txt && touch "$V/.ok"; } && . "$V/bin/activate" && python3 train.py'
@@ -67,7 +68,7 @@ Windows PowerShell 5.1 (not PowerShell 7 or Git Bash) loses the double quotes in
 - A job on a busy machine waits in line (`state` is `queued`): keep following `next`, or tell the user. `--no-queue` fails at once instead.
 - If the worker stops answering (`error.type` is `unreachable`), a job already sent may still be running there. Once it answers, run `runthere wait JOB_ID --json --max-wait 90`; do not submit the command again.
 - If a `run` reply has `state` null and says the job may have been created, look with `runthere jobs --json` before submitting the command again.
-- State `lost` means `serve` stopped or the worker restarted before the job finished. Run it again only if that is safe.
+- State `lost` means the job was still waiting when `serve` stopped, or the worker crashed or lost power before it ended; a job that was running when `serve` was stopped normally, as at a reboot, is `cancelled`. A file that a lost job was writing may be cut short, also one that `-o` has just downloaded: check it before relying on it. Run the job again only if that is safe.
 - If a job's output says its owner cancelled it or the worker was stopped, tell the user rather than sending it again.
 - The owner may limit jobs (time, memory, CPUs, output); `check` lists what applies. A job stopped by a limit says so in its output: do not retry it unchanged. If the worker is on battery, tell the user.
 - If it says its owner has paused it, tell the user and do not keep retrying. Pausing, resuming and stopping the worker (`runthere worker resume`) are for its owner: do not run them unless the user asks.

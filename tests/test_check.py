@@ -17,7 +17,7 @@ from test_cli import environment, free_port
 from test_results_cli import ResultCommandCase
 from workercase import WorkerCase
 
-from runthere import security, system
+from runthere import RunthereError, check, limits, security, system
 from runthere.server import WorkerServer
 
 CLOSED_TOKEN = security.encode_token("127.0.0.1", 9, "00" * 32, "nobody-listens")
@@ -147,6 +147,24 @@ class EndpointTests(WorkerCase):
         self.assertEqual(set(status["power"]), {"source", "battery_percent"})
         for job in (second, first):
             worker.cancel(job["id"])
+
+
+class LowDiskTests(WorkerCase):
+    def test_a_worker_that_takes_no_job_for_lack_of_disk_is_not_called_free(self):
+        worker = self.worker()
+        self.assertIs(worker.status()["refusing_on_disk"], False)
+        self.server.jobs.limits = limits.Limits(min_free_mb=10 ** 9)
+        status = worker.status()
+        self.assertIs(status["refusing_on_disk"], True)
+        self.assertIn("low on disk", check._state(status))
+        self.assertIn("1e+09 MB of disk kept free", check._limits(status))
+        with self.assertRaisesRegex(RunthereError, r"disk space \(\d+ MB free, \d+ MB needed\)"):
+            worker.submit(self.project, ["true"])
+
+    def test_the_limits_listed(self):
+        text = check._limits({"limits": limits.Limits(allow_battery=False).public()})
+        self.assertEqual(text, "100 MB of output, 1024 MB of disk kept free, nice 10, "
+                               "no new jobs on battery")
 
 
 class DockerToolTests(WorkerCase):

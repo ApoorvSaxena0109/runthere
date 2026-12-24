@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import itertools
 import os
 import queue
 import re
@@ -17,7 +18,7 @@ import time
 from pathlib import Path
 
 from . import RunthereError, limits as bounds, owner, processes, results, system, workspace
-from .store import private_dir, read_json, write_json
+from .store import flush, private_dir, read_json, tree, write_json
 
 FINISHED = frozenset({"succeeded", "failed", "cancelled", "timeout", "lost"})
 
@@ -114,6 +115,47 @@ def _not_started(work: Path, program: str, not_found: bool) -> str | None:
     return f"{reason}, which is not on the worker"
 
 
+def _missing_in_image(log_path: Path, program: str) -> str | None:
+    """What to add to a job's output when its Docker image does not have the program, of
+    which the process Docker starts first (`--init`) says only that it could not run it."""
+    if "/" in program:  # it may be there, and its interpreter not
+        return None
+    try:
+        with open(log_path, "rb") as handle:
+            handle.seek(max(0, os.fstat(handle.fileno()).st_size - 4096))
+            said = handle.read()
+    except OSError:
+        return None
+    failed = f"exec {program} failed: No such file or directory".encode("utf-8", "replace")
+    if failed not in said:
+        return None
+    return (f"'{program}' was not found on the worker: the Docker image it runs jobs in does "
+            "not have it" + (" (try python3)" if program == "python" else ""))
+
+
+def docker_notes(docker: str, image: str, gpus: bool) -> list[str]:
+    """What `serve` warns about, so that not every job is the first to find out."""
+    notes = []
+    try:
+        found = subprocess.run([docker, "image", "inspect", "--format", "{{.Id}}", image],
+                               capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        notes.append("docker does not answer; jobs will fail until it does")
+    else:
+        said = (found.stderr or "").strip()
+        # Not "no such" alone: a socket that is not there is "no such file or directory".
+        if found.returncode and re.search("no such (image|object)", said, re.IGNORECASE):
+            notes.append(f"the image {image} is not on this machine: the first job fetches it, "
+                         "and every job fails if there is none of that name")
+        elif found.returncode:
+            line = said.splitlines()[0] if said else f"exit {found.returncode}"
+            notes.append(f"docker cannot be asked, so jobs are likely to fail: {line}")
+    if gpus and not shutil.which("nvidia-smi"):
+        notes.append("--docker-gpus, but there is no nvidia-smi here: without an NVIDIA GPU and "
+                     "the NVIDIA Container Toolkit every job fails")
+    return notes
+
+
 def _readable(job, job_id: str) -> bool:
     """Whether a job record read from disk is one we can work with."""
     keys = ("id", "token_id", "command", "state", "created", "started", "finished",
@@ -204,6 +246,25 @@ class JobManager:
 
     def directory(self, job_id: str) -> Path:
         return self.root / job_id
+
+    def flush_upload(self, job_id: str) -> None:
+        """The uploaded files and their record, on the disk."""
+        directory = self.directory(job_id)
+        flush(itertools.chain(tree(directory / "work"),
+                              [directory / results.RECORD, directory, self.root]))
+
+    def _flush_results(self, job: dict) -> None:
+        """What the job wrote, on the disk."""
+        directory = self.directory(job["id"])
+        since = int((job["started"] - 2) * 1e9)  # file times come from a coarser clock
+        self._flush(itertools.chain(
+            tree(directory / "work", since),
+            [directory / "output.log", directory / results.CHANGES, directory]))
+
+    def _flush(self, paths) -> None:
+        """A worker that is being stopped does not wait: all is written out when a machine
+        shuts down, and a record that is not made in time would call the job lost."""
+        flush(paths, lambda: self.closing)
 
     def _workspace(self, job: dict) -> Path:
         return self.workspace_root / self._store(job) / job["workspace"]
@@ -384,7 +445,11 @@ class JobManager:
         with self.lock:
             for job in self.jobs.values():
                 if job["state"] == "queued" and not self.is_active(job["token_id"]):
-                    self._update(job, state="cancelled", finished=time.time())
+                    self._cancel_inactive(job)
+
+    def _cancel_inactive(self, job: dict) -> None:
+        self._note(job, "cancelled before it started: its token expired or was revoked")
+        self._update(job, state="cancelled", finished=time.time())
 
     def forget_deleted(self) -> None:
         """Drop finished jobs whose files `worker clean` deleted."""
@@ -461,7 +526,7 @@ class JobManager:
             if self.closing or not job or job["state"] != "queued":
                 return
             if not self.is_active(job["token_id"]):
-                self._update(job, state="cancelled", finished=time.time())
+                self._cancel_inactive(job)
                 return
             self._update(job, state="running", started=time.time())
         self._run(job)
@@ -586,14 +651,22 @@ class JobManager:
                            f"{self.limits.memory_mb} MB of memory, which may be why")
         for reason in stopped:
             self._say(job, reason)
+        if self.docker_image and state == "failed" and code == 127:
+            missing = _missing_in_image(directory / "output.log", job["command"][0])
+            if missing:
+                self._note(job, missing)
         if state == "cancelled":  # say so if it was not the client, which would try again
             if job["id"] in self.cancelled_by_owner:
                 self._note(job, "cancelled by the worker's owner")
+            elif not self.exists(job["token_id"]):
+                self._note(job, "cancelled because its token was revoked")
             elif job["id"] not in self.cancel_requested:
                 self._note(job, "cancelled because the worker was stopped")
         # Listed before the job counts as finished, so a client never sees half a list.
         changes = self._changes_made(job)
+        self._flush_results(job)  # before the record says the job ended
         self._update(job, state=state, exit_code=code, finished=time.time(), changes=changes)
+        self._flush([self.directory(job["id"])])  # or a power cut now would call the job lost
 
     def _say(self, job: dict, text: str) -> None:
         """A line of runthere's own in a job's output, and in the owner's log."""

@@ -46,18 +46,39 @@ def permissions(mode: int) -> int:
     return (mode & 0o755) | 0o600
 
 
+def _ignore_lines(data: bytes) -> list[str]:
+    """The lines of `.runthereignore`: UTF-8, or UTF-16 with a byte order mark, which
+    is what Windows PowerShell 5.1 writes with `>`. Its `>>` adds UTF-16 to a UTF-8
+    file, and `echo >>` adds single bytes to a UTF-16 one. Where one encoding ends and
+    the other begins cannot be told for certain, and a wrong guess would upload what
+    was meant to stay, so such a file stops the upload."""
+    little = data.startswith(codecs.BOM_UTF16_LE)
+    if little or data.startswith(codecs.BOM_UTF16_BE):
+        try:
+            text = data.decode("utf-16")
+        except UnicodeDecodeError:
+            text = "\0"
+        # Single bytes at the end: a CR LF read as one character, or a last byte that
+        # is a line feed where UTF-16 would have put the other half of one.
+        ends_bare = data.endswith(b"\n") and (little or data[-2:-1] != b"\0")
+        mixed = "\0" in text or "\u0a0d" in text or ends_bare
+    else:
+        mixed = b"\0" in data
+        text = data.decode("utf-8-sig", errors="surrogateescape")
+    if mixed:
+        raise RunthereError(f"cannot read {IGNORE_FILE}: it mixes two encodings, as after "
+                            "`>>` in Windows PowerShell 5.1. Save it as UTF-8 and run again; "
+                            "nothing was uploaded.")
+    return text.splitlines()
+
+
 def load_ignores(root: Path) -> list[str]:
     """The patterns in force. One with a final slash is for folders only."""
     patterns = list(DEFAULT_IGNORES)
     ignore_file = root / IGNORE_FILE
     if ignore_file.is_file():
         # Whatever its bytes are, read it; an editor's byte order mark is not part of a pattern.
-        data = ignore_file.read_bytes()
-        if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):  # PowerShell's `>`
-            text = data.decode("utf-16", errors="replace")
-        else:
-            text = data.decode("utf-8-sig", errors="surrogateescape")
-        for line in text.splitlines():
+        for line in _ignore_lines(ignore_file.read_bytes()):
             line = line.strip()
             if line and not line.startswith("#"):
                 line = portable.typed_path(line)  # `data\\` is `data/` on Windows

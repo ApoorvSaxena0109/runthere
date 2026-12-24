@@ -21,6 +21,7 @@ import contextlib
 import hashlib
 import os
 import re
+import secrets
 import shutil
 import stat
 import time
@@ -108,6 +109,37 @@ def _remove_old(root: int, path: str) -> None:
         parts.pop()
 
 
+def _recase(root: int, current: set) -> None:
+    """On a disk that takes names differing in capitals for one, a folder that the project
+    now spells otherwise keeps its old capitals if something that a job made kept it there,
+    such as `__pycache__`, and a file that a job renamed that way keeps the job's. Give
+    both the project's. The disk is asked, not the last upload: a name may not have been
+    part of that one."""
+    folders = {"/".join(parts[:end]) for parts in (path.split("/") for path in current)
+               for end in range(1, len(parts))}
+    listed: dict[str, set] = {}
+    for path in sorted(folders | current, key=lambda path: path.count("/")):  # outer first
+        above, _, name = path.rpartition("/")
+        with _parent(root, path, create=False) as folder:
+            if folder is None:
+                continue
+            if above not in listed:
+                listed[above] = set(os.listdir(folder))
+            found = None if name in listed[above] else _status(name, folder)
+            kind = stat.S_ISDIR if path in folders else stat.S_ISREG
+            if not (found and kind(found.st_mode)):
+                continue  # spelled alike, or not there
+            for old_name in listed[above]:
+                if old_name.casefold() != name.casefold():
+                    continue
+                old = _status(old_name, folder)
+                if old and (old.st_dev, old.st_ino) == (found.st_dev, found.st_ino):
+                    aside = f".runthere-recase-{secrets.token_hex(8)}"  # one step may not do
+                    os.rename(old_name, aside, src_dir_fd=folder, dst_dir_fd=folder)
+                    os.rename(aside, name, src_dir_fd=folder, dst_dir_fd=folder)
+                    break
+
+
 def _holds(name: str, folder: int, info, size: int, digest: str) -> bool:
     """Whether what a job left under `name` already has the uploaded content."""
     if not (info and stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_size == size):
@@ -155,6 +187,7 @@ def _merge(fresh: Path, target: Path, record: list, before: list, delete, made: 
         current = {entry[0] for entry in record}
         for path in previous.keys() - current:  # first: a new name may differ in case only
             _remove_old(root, path)
+        _recase(root, current)
         for path, size, digest, mtime_ns in record:
             name = path.rsplit("/", 1)[-1]
             with _parent(root, path) as folder:

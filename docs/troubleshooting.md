@@ -73,7 +73,9 @@ Messages from runthere start with `runthere:`. Find yours below. `runthere check
 | Under `--docker`, your command is passed to another program | The image has an entrypoint, which applies as with `docker run`. Use another image. |
 | `refusing to upload a whole home or root directory` | `cd` into a project folder first. |
 | `the project is ... MB, over the worker's ... MB limit` | Leave data out with `.runthereignore`, or raise `serve --max-upload-mb`. |
-| `the worker does not have enough free disk space` | Free disk space on the worker: `runthere worker clean` there, or `runthere rm <job-id>` from here. |
+| `cannot read .runthereignore: it mixes two encodings` | Windows PowerShell 5.1's `>>` adds UTF-16 to a UTF-8 file. Open the file in an editor, check the lines and save it as UTF-8. |
+| `the worker does not have enough free disk space` | A new job needs its project's size and at least 1024 MB more (or `serve --min-free-mb`, if that is larger) to be free. Free disk space on the worker: `runthere worker clean` there, or `runthere rm <job-id>` from here. |
+| `docker: ...` and `failed (exit 125)` | Docker could not start the container, for example because there is no image of that name, or `--docker-gpus` was given where Docker cannot use a GPU. The 125 is Docker's. Start `serve` again with options that work. |
 | `the worker is on battery power` | Plug the worker in. Its owner can start it with `--allow-battery`. |
 | `stopped: the worker's ...` or `killed (SIGKILL)` with a memory note | A [limit of the worker's owner](reference.md#limits-on-jobs) ended the job. |
 | `serve` says it `does not apply it` or cannot hold a job to a limit | This system cannot enforce that limit without Docker. Leave the option out, or use `--docker`. |
@@ -85,7 +87,8 @@ Messages from runthere start with `runthere:`. Find yours below. `runthere check
 | A path in your command turned into `C:/Program Files/Git/...` | Git Bash did that. Put `MSYS_NO_PATHCONV=1` in front of the command. |
 | A worker inside WSL2 stops answering once its windows are closed | WSL shuts down when no Windows program is using it, also with the background service. Keep a WSL window open. See [Windows](getting-started.md#windows). |
 | `has Windows line endings` | Save the script with LF line endings. See [Windows](getting-started.md#windows). |
-| A job shows `lost` | `serve` stopped or the worker restarted while the job was running or waiting; the job's output says whether it had started. Run it again if that is safe. |
+| A job shows `lost` | It was waiting when `serve` stopped, or the worker crashed, was killed or lost power before the job ended; the job's output says whether it had started. A file that the job was writing may be cut short, and `-o` downloads it: check it before you use it. Only an empty one does not replace a file here that has content. A job that had not started has no files to download. Run the job again if that is safe. |
+| A job shows `cancelled` that nobody cancelled from here | Its output says why: the worker's owner cancelled it, `serve` was stopped while it ran, as at a reboot, or its token was revoked, or expired while it waited. |
 
 ## Getting results
 

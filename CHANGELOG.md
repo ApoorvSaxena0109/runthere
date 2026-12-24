@@ -36,6 +36,25 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 - The quick start's command that writes `job.py` works in zsh and sh as well as bash, and the getting started guide has a version for Windows.
 - The README and the agent skill name the secret files that are left out, instead of saying that all private keys are.
 - The agent skill and the documents keep `--max-wait` on `wait`, and say what to note before running `next`, that a job can itself exit 75 and which command lines exit 125.
+- A worker that loses power no longer leaves uploaded files or a finished job's results empty on its disk. `wait -o` on a lost job could then replace a good local file with an empty one. A lost job that had not started offers no files, and from any lost job an empty file does not replace one that has content.
+- A `--json` reply for a job whose worker stopped answering no longer reports it as `queued` and never started, or as `running` with no error. It gives the last the worker reported, with an `unreachable` error.
+- After Ctrl+C, the `--json` reply of `run` gives the cancelled job as it is then, not `state` `cancelled` beside a `job` still `queued`.
+- When a job fails, so that an `-o` path is not there, the error says that the job did not succeed, and `next` no longer leads to an empty list of changed files.
+- A `run` or `logs -f` that loses a worker to a power cut no longer prints the end of a line, such as `b finished; it had started`, when it connects again. It says that output was lost and shows how the output now ends.
+- `check` no longer calls a worker free while it refuses every job for lack of disk space, the refusal says how much is free and needed, and the limits `check` prints now include the disk kept free, niceness and whether jobs are taken on battery.
+- `serve` started while the worker is paused says so.
+- A job cancelled because its token was revoked or expired says so in its output.
+- With lingering on, as after `service install --boot`, `worker stop`, `worker status` and `service install` say that a stopped worker comes back at the next boot, not at the next login.
+- `serve`, `new-token` and `service install` list the addresses of all network interfaces, not only that of the one with the way to the internet, so a second network, or one with no default route, is no longer missed.
+- With `serve --docker`, a program that the image does not have is reported as not found, and `serve` warns at the start about an image that is not there yet, a Docker that does not answer, or `--docker-gpus` with no `nvidia-smi`.
+- `service install` refuses a memory or CPU limit that cannot be enforced before it asks anything, instead of installing a worker that does not stay running and undoing it.
+- A `.runthereignore` that mixes two encodings, as after Windows PowerShell 5.1 adds a line with `>>` to an ASCII or UTF-8 file, now stops the upload with a message. Before, the added line was silently ignored and the file uploaded.
+- On a disk that takes names differing in capitals for one, as a Mac's usually does, a `run --workspace` folder now takes the new capitals of a renamed folder, also when something a job made there, such as `__pycache__`, kept it, and a file that a job renamed in capitals only takes the project's again.
+- A job's rename that changes only capitals, on a disk that ignores them, is named after a download, where the old name was listed as deleted and the new one not at all. The name here is left as it is.
+- The refusal of `--changed` over the size limit no longer says that 200 MB is more than 200 MB.
+- The documents and the agent skill say which jobs end as `lost` and which as `cancelled`, that a file a lost job was writing may be cut short, and that `check` lists only a few tools. The skill's recipe for Python packages says what to change in it.
+- The documents say that a new job needs 1024 MB of free disk also with `--min-free-mb 0`, what an exit code 125 from Docker means, and that Homebrew on Linux needs a compiler.
+- The README's quick start says that Windows needs other lines, and where they are.
 
 ## [0.1.0] - 2026-12-24
 

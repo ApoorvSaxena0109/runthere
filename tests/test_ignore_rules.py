@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from runthere import manifest, portable
+from runthere import RunthereError, manifest, portable
 
 
 class Project(unittest.TestCase):
@@ -36,11 +36,36 @@ class EncodingTests(Project):
             self.write(manifest.IGNORE_FILE, data)
             self.assertEqual(self.sent(), ["main.py"], data[:2])
 
-    def test_a_cut_off_utf_16_file_is_still_read(self):
-        for name in ("customers.csv", "main.py"):
+    def test_utf_16_names_outside_latin_are_read(self):
+        names = ("\u4e2d\u6587.txt", "\u0a85.txt", "main.py")
+        for name in names:
             self.write(name)
-        self.write(manifest.IGNORE_FILE, "customers.csv\n".encode("utf-16") + b"x")
+        text = "\u4e2d\u6587.txt\r\n\u0a85.txt\r\n"  # the last one holds the byte of a line break
+        self.write(manifest.IGNORE_FILE, text.encode("utf-16"))
         self.assertEqual(self.sent(), ["main.py"])
+
+    def test_a_file_that_mixes_encodings_stops_the_upload(self):
+        """Guessing where one ends would upload a file that was meant to stay."""
+        self.write("secret.txt")
+        added = "secret.txt\r\n".encode("utf-16-le")
+        chinese = "\u672a\u5f00\u7968.csv\r\n".encode("utf-16-le")  # holds the bytes of `*`
+        wide = "data/\r\n".encode("utf-16")
+        for data in (b"data/\r\n" + added,  # PowerShell's >> on a UTF-8 file
+                     b"\xef\xbb\xbfdata/\n" + added,
+                     b"data/" + added,
+                     b"a\r\n" + chinese,
+                     b"data/" + "\u4e0a\u4f20.txt\r\n".encode("utf-16-le"),
+                     "secret.txt\r\n".encode("utf-16-le"),  # UTF-16 with no mark
+                     b"data/\n\0",
+                     wide + b"a\r\n",  # echo of the Command Prompt on a UTF-16 file
+                     wide + b"ab\r\n",
+                     wide + b"abc\r\nabc\r\n",
+                     wide + b"ab\n",  # echo of a shell
+                     wide + b"abc\n"):
+            with self.subTest(data=data):
+                self.write(manifest.IGNORE_FILE, data)
+                with self.assertRaisesRegex(RunthereError, "mixes two encodings"):
+                    self.sent()
 
 
 class FolderPatternTests(Project):

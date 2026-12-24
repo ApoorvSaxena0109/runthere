@@ -52,6 +52,7 @@ class Report:
     refused: list = field(default_factory=list)  # (path, why): Windows cannot hold the name
     listed: list = field(default_factory=list)  # changed, but the job did not succeed
     deleted: list = field(default_factory=list)  # by the job; never applied
+    recased: list = field(default_factory=list)  # "old to new", which this disk keeps as old
     unmatched: list = field(default_factory=list)  # asked for, and not there
     too_large: str | None = None
     unreadable: list = field(default_factory=list)  # the worker may not read them
@@ -266,7 +267,8 @@ def _too_large(plans: list) -> str | None:
     largest = sorted(folders.items(), key=lambda item: -item[1][1])[:20]
     by_folder = "; ".join(f"{name}: {count} file(s), {size >> 20} MB"
                           for name, (count, size) in largest)
-    return (f"the job changed {len(plans)} files ({total >> 20} MB), more than --changed "
+    # Rounded up: "200 MB, more than 200 MB" would read as a mistake.
+    return (f"the job changed {len(plans)} files ({-(-total >> 20)} MB), more than --changed "
             f"fetches ({MAX_CHANGED_FILES} files, {MAX_CHANGED_BYTES >> 20} MB), so it fetched "
             f"none. By folder: {by_folder}. Name what you need with -o or `runthere pull`.")
 
@@ -332,8 +334,25 @@ def _shared(path: str) -> str:
     return f"on this disk it is the same file as {printable(path)}"
 
 
+def _recased(plans: list, report: Report) -> None:
+    """A name the job changed in capitals only is, on a disk that ignores them, a file that
+    is here already under the old name: say so, not that the old one was deleted."""
+    new_names = {_folded_path(plan.path): plan.path for plan in plans}
+    for old in list(report.deleted):
+        new = new_names.get(_folded_path(old))
+        if new is None or printable(new) == old:
+            continue
+        try:
+            same = os.path.samefile(report.into / old, report.into / new)
+        except OSError:
+            continue
+        if same:
+            report.deleted.remove(old)
+            report.recased.append(f"{old} to {printable(new)}")
+
+
 def _decide(plans: list, report: Report, submitted: float | None,
-            cache: manifest.StatCache, uploaded: dict | None) -> list:
+            cache: manifest.StatCache, uploaded: dict | None, lost: bool) -> list:
     """The files to fetch: the conflict rule."""
     destination = Path(portable.extended(str(report.into)))  # Windows: for deep files
 
@@ -374,6 +393,9 @@ def _decide(plans: list, report: Report, submitted: float | None,
             fetch.append(plan)
         elif plan.local == plan.sha256 or plan.status == "unchanged":
             report.unchanged += 1
+        elif lost and not plan.size and info.st_size:
+            # The worker may have lost power before what the job wrote was on its disk.
+            report.conflicts.append((plan.path, "empty on the worker, and the job was lost"))
         elif (as_sent(plan)
               or plan.local == cache.written.get(plan.path)
               or old_result(plan, info)):
@@ -613,13 +635,15 @@ def _fetch(worker, job_id: str, plans: list, report: Report, cache: manifest.Sta
 
 def download(worker, job_id: str, destination: Path, paths=(), changed: bool = False,
              succeeded: bool = True, submitted: float | None = None,
-             uploaded: dict | None = None, deadline: float | None = None) -> Report:
+             uploaded: dict | None = None, deadline: float | None = None,
+             lost: bool = False) -> Report:
     """Fetch the named paths, and with `changed` all the job added or modified.
 
     `succeeded` says how the job ended: `changed` writes nothing otherwise.
     `submitted` is when this client sent the job from `destination`, and `uploaded`
     the `path -> sha256` it sent, where it knows them. Raises OutOfTime at `deadline`
-    (monotonic), keeping what was written.
+    (monotonic), keeping what was written. From a `lost` job an empty file does not
+    replace one with content.
     """
     check_job_id(job_id)
     roots = list(dict.fromkeys(requested(path) for path in paths))
@@ -653,7 +677,8 @@ def download(worker, job_id: str, destination: Path, paths=(), changed: bool = F
 
     cache = manifest.StatCache(report.into)
     try:
-        fetch = _decide(allowed, report, submitted, cache, uploaded)
+        fetch = _decide(allowed, report, submitted, cache, uploaded, lost)
+        _recased(allowed, report)
         _fetch(worker, job_id, fetch, report, cache, deadline)
     except OutOfTime as exc:
         exc.progress = exc.progress or bool(report.written)

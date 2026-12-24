@@ -84,6 +84,23 @@ class CliTests(unittest.TestCase):
         self.assertIn("`runthere token` prints it", said.stderr)
         return self.ok("token").strip()
 
+    def test_serve_started_while_paused_says_so(self):
+        home, log = self.root / "paused", self.root / "paused.log"
+        subprocess.run([sys.executable, "-m", "runthere", "worker", "pause"], check=True,
+                       env=environment(home), capture_output=True, timeout=60)
+        with open(log, "w") as out:
+            server = subprocess.Popen(
+                [sys.executable, "-m", "runthere", "serve", "--bind", "127.0.0.1",
+                 "--port", str(free_port()), "--no-keep-awake", "--no-code"],
+                env=environment(home), stdout=out, stderr=subprocess.STDOUT,
+            )
+        self.addCleanup(server.wait, 15)
+        self.addCleanup(server.terminate)
+        deadline = time.monotonic() + 20
+        while "Waiting for jobs" not in log.read_text() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertIn("runthere worker resume", log.read_text())
+
     def test_pair_status_and_run(self):
         token = self.pair()
         self.assertTrue(token.startswith("rt_"))

@@ -63,7 +63,7 @@ class UnreadableTests(WorkerCase):
         self.assertEqual(named.unreadable, ["d", "d/in", "locked"])
         self.assertEqual(named.unmatched, ["absent"])
         with contextlib.redirect_stderr(io.StringIO()) as errors:
-            cli.tell(named, job_id, None, [], False)
+            cli.tell(named, job_id, None, [], False, {})
         self.assertIn("the worker cannot read these (permissions)", errors.getvalue())
 
 

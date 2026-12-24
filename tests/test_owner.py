@@ -219,10 +219,20 @@ class LiveTests(Live):
 
     def test_stop_mentions_the_background_service(self):
         install_fake_service()
-        code, _, said = invoke("stop")
+        with mock.patch.object(owner, "lingering", return_value=False):
+            code, _, said = invoke("stop")
         self.assertEqual(code, 0)
         self.assertIn("starts again at next login", said)
         self.assertIn("runthere service remove", said)
+
+    def test_stop_does_not_promise_a_login_to_a_worker_that_lingers(self):
+        install_fake_service()
+        with mock.patch.object(owner, "lingering", return_value=True):
+            _, _, said = invoke("stop")
+            _, status, _ = invoke("status")
+        self.assertNotIn("at next login", said)
+        self.assertIn("starts at the next boot", said)
+        self.assertIn("it starts again at boot", status)
 
     def test_the_log_tells_the_life_of_a_job(self):
         client = self.worker()

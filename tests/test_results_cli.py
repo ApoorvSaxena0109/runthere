@@ -140,6 +140,10 @@ class ExitCodeTests(ResultCommandCase):
         self.assertEqual(result.returncode, 3, result.stderr)
         self.assertIn(f"job {job} failed (exit 3)", result.stderr)
         self.assertIn("no-such-file", result.stderr)
+        self.assertNotIn("See what the job changed", result.stderr)  # it changed nothing
+
+    def test_a_failed_job_that_changed_something_is_pointed_to(self):
+        result, job = self.run_job("echo x > log; exit 3", "-o", "no-such-file")
         self.assertIn(f"See what the job changed: runthere jobs {job}", result.stderr)
 
     def test_version_control_cannot_be_named(self):

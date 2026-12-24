@@ -52,6 +52,54 @@ class WorkspaceTests(Case):
         with self.assertRaisesRegex(RunthereError, "took over this workspace"):
             self.client.files(first["id"], ["built/count"])
 
+    def test_a_folder_renamed_in_capitals_only_is_renamed_there(self):
+        """On a case-insensitive disk the folder stays, held by what the job made in it."""
+        self.put("Utils/Deep/a.txt", "one")
+        first, said = self.run_("touch Utils/made Utils/Deep/made")
+        self.assertEqual(first["state"], "succeeded", said)
+        (self.project / "Utils" / "Deep").rename(self.project / "Utils" / "t")
+        (self.project / "Utils" / "t").rename(self.project / "Utils" / "deep")
+        (self.project / "Utils").rename(self.project / "t")
+        (self.project / "t").rename(self.project / "utils")
+        job, said = self.run_("cat utils/deep/a.txt; echo; ls; ls utils utils/deep")
+        self.assertEqual(job["state"], "succeeded", said)
+        same_name = (self.project / "UTILS").exists()  # this disk folds case
+        lines = said.splitlines()
+        self.assertEqual((lines[0], "utils" in lines), ("one", True), said)
+        self.assertIn("deep", lines)
+        self.assertEqual("Utils" in lines, not same_name, said)
+
+    def recased(self, there: list, uploaded: set) -> list:
+        """The files of a folder once `_recase` has seen `uploaded`, on a stand-in for a
+        disk that ignores capitals: a name is found however it is spelled."""
+        top = self.root / "recase"
+        for path in there:
+            (top / path).parent.mkdir(parents=True, exist_ok=True)
+            (top / path).write_text("x")
+        real = workspace._status
+
+        def folding(name, folder):
+            spelled = [other for other in os.listdir(folder) if other.casefold() == name.casefold()]
+            return real(spelled[0] if spelled else name, folder)
+
+        opened = os.open(top, os.O_RDONLY)
+        try:
+            with mock.patch.object(workspace, "_status", folding):
+                workspace._recase(opened, uploaded)
+        finally:
+            os.close(opened)
+        return sorted(path.relative_to(top).as_posix() for path in top.rglob("*") if path.is_file())
+
+    def test_a_folder_that_the_last_upload_did_not_have_takes_the_new_capitals(self):
+        self.assertEqual(
+            self.recased(["Utils/Deep/__pycache__/a.pyc"], {"utils/deep/mod.py"}),
+            ["utils/deep/__pycache__/a.pyc"])
+
+    def test_a_file_that_a_job_renamed_in_capitals_takes_the_projects_again(self):
+        self.assertEqual(self.recased(["NOTES.TXT", "Src/Main.PY", "kept"],
+                                      {"Notes.txt", "src/main.py", "kept", "new"}),
+                         ["Notes.txt", "kept", "src/main.py"])
+
     def test_only_changed_files_look_new(self):
         self.put("same", "s")
         self.put("edited", "e")

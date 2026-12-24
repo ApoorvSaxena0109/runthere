@@ -657,6 +657,11 @@ def make_plan(host: Host, options: Options) -> Plan:
         if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
             env[key] = _check_text(host.environ[key], f"the variable {key}")
     env["RUNTHERE_HOME"] = str(home)
+    # What `serve` would refuse, refused here: not after the yes, by a worker that will not start.
+    problem = bounds.cannot_enforce(options.limits, options.docker, dict(host.environ),
+                                    host.platform)
+    if problem:
+        raise RunthereError(problem)
 
     if options.docker is not None:
         if (not options.docker or options.docker.startswith("-") or not options.docker.isprintable()
@@ -988,7 +993,8 @@ def _report(host: Host, backend, plan: Plan, linger: bool) -> None:
             + ("" if linux else "; macOS has no earlier start for a user's agent"))
     say("  Sleep    closing the lid, running on battery or the system's power settings can "
         "still suspend this computer, and nothing can reach it then")
-    say("  Stop     runthere worker stop (the worker only, until your next login), or "
+    until = "boot" if linger else "login"
+    say(f"  Stop     runthere worker stop (the worker only, until your next {until}), or "
         + backend.stop_hint(bool(plan.tunnel)))
     say("  Remove   runthere service remove")
     say(f"  Logs     {backend.log_hint(plan.home)}")

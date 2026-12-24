@@ -166,6 +166,14 @@ def _run_command(args, host: str | None) -> str:
     return portable.join_command(words + ["--", *command])
 
 
+def nothing_to_list(state: str | None, job: dict | None, links: list | None) -> bool:
+    """A job that did not succeed and changed no file, so that a path it was asked for
+    is not there: `jobs JOB_ID` would show an empty list and lead away from why."""
+    changes = (job or {}).get("changes")
+    return state != "succeeded" and not links and bool(changes) \
+        and not any(changes.get(key) for key in ("added", "modified", "unlisted"))
+
+
 def next_command(args, out: Outcome, exit_code: int) -> str | None:
     """One command that gets further than this one did, or None. Running it, and
     then whatever it suggests, always comes to an end. It never holds --follow,
@@ -179,7 +187,8 @@ def next_command(args, out: Outcome, exit_code: int) -> str | None:
     def simple(*words: str, tail: tuple = ()) -> str:
         return portable.join_command(["runthere", *words, *_common(args, host), *tail])
 
-    if kind in ("unreachable", "auth", "certificate"):
+    unfinished = exit_code == 75 and out.unfinished  # then `wait` is what gets further
+    if kind in ("unreachable", "auth", "certificate") and not unfinished:
         if name == "run" and not out.job and not args.host:
             # Nothing was sent to the default worker: `check` for all shows the others.
             host = None
@@ -188,7 +197,7 @@ def next_command(args, out: Outcome, exit_code: int) -> str | None:
     if not (isinstance(job_id, str) and JOB_ID.fullmatch(job_id)):
         job_id = None
     waiting = name in ("run", "wait")
-    if waiting and ((exit_code == 75 and out.unfinished) or (kind == "transfer" and out.progress)):
+    if waiting and (unfinished or (kind == "transfer" and out.progress)):
         if not job_id:
             return _run_command(args, host) if name == "run" else None
         wait = MAX_WAIT if args.max_wait is None else args.max_wait
@@ -202,7 +211,9 @@ def next_command(args, out: Outcome, exit_code: int) -> str | None:
                                 ("--json",) if args.json else ())
         return simple("check")
     if job_id and (waiting or name == "pull"):
-        if kind in ("conflict", "too_large", "not_found") or out.skipped:
+        missing = kind == "not_found" and not nothing_to_list(out.state, out.job,
+                                                              out.data.get("links"))
+        if kind in ("conflict", "too_large") or missing or out.skipped:
             return simple("jobs", job_id)
         if waiting and out.state in ("failed", "timeout") and out.truncated:
             return simple("logs", job_id, tail=("--tail", "200"))

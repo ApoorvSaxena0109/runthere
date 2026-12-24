@@ -47,6 +47,8 @@ pipx install runthere
 brew install ApoorvSaxena0109/tap/runthere
 ```
 
+On Linux, Homebrew itself needs a compiler for this: on Debian and Ubuntu, `sudo apt install build-essential`.
+
 With uv already there, on Linux or macOS, one line installs the newest code from GitHub instead, without needing git. It saves the [install script](../install.sh) under its own name, where you can read it, and runs it:
 
 ```bash
@@ -131,6 +133,7 @@ Your command runs on the worker, so write it for Linux or macOS:
 - Use `/` in paths inside the command: `python3 src/train.py`. In `-o` and `pull`, either slash works.
 - Save shell scripts with LF line endings. With git, add `*.sh text eol=lf` to `.gitattributes`.
 - Windows records no execute permission, so files that start with `#!` are uploaded as executable and other files are not.
+- runthere 0.1.0 does not read a `.runthereignore` as Windows PowerShell 5.1 writes it with `>` or `>>`, and uploads what it lists. With that version, write the file with `Set-Content -Encoding ascii .runthereignore 'data/','secret.txt'` or in an editor saved as UTF-8.
 
 A result whose name Windows cannot hold (such as `run:1.log` or `nul`), or that differs from another only in capitals, is not written, and runthere says which. The other files are downloaded.
 
@@ -363,7 +366,7 @@ runthere worker stop            # shut down without finding the window it runs i
 runthere worker log             # pairings, jobs, cancellations, pauses
 ```
 
-A pause lasts until you resume, also across restarts. Jobs that are waiting stay waiting while `serve` runs; like all unfinished jobs they are marked lost if it stops. A client that asks for new work meanwhile is told that the owner has paused the worker.
+A pause lasts until you resume, also across restarts. Jobs that are waiting stay waiting while `serve` runs; if it stops, they are marked lost. A client that asks for new work meanwhile is told that the owner has paused the worker.
 
 These commands are for you, not a fence against the jobs. Without `--docker` a job runs as you and can undo a pause or edit the log.
 

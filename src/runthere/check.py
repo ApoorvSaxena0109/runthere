@@ -113,6 +113,7 @@ def overview(workers: list, directory: Path) -> dict:
                 found[key] = status[key]
             found["paused"] = status.get("paused") is True
             found["refusing_on_battery"] = status.get("refusing_on_battery") is True
+            found["refusing_on_disk"] = status.get("refusing_on_disk") is True
             image = status.get("docker_image")  # None: jobs run as the worker's user
             found["docker_image"] = image if isinstance(image, str) else None
             found["docker_network"] = status.get("docker_network")
@@ -162,21 +163,27 @@ def _power(facts: dict) -> str:
 def _state(facts: dict) -> str:
     free = facts["running"] + facts["queued"] < facts["slots"]
     word = "paused" if facts.get("paused") is True else "free" if free else "busy"
+    if facts.get("refusing_on_disk") is True:
+        word = "low on disk, takes no new jobs"
     if facts.get("refusing_on_battery") is True:
         word = "on battery, takes no new jobs"
     return f"{word} ({facts['running']} running, {facts['queued']} queued)"
 
 
 def _limits(there: dict) -> str:
-    """The limits on a job that the client may run into."""
+    """The limits in force there."""
     given = there.get("limits")
     if not isinstance(given, dict):  # an older worker
         return ""
     words = (("max_timeout", "{} s a job"), ("memory_mb", "{} MB of memory"),
              ("cpus", "{} CPUs"), ("job_disk_mb", "{} MB of files"),
-             ("log_mb", "{} MB of output"))
-    return ", ".join(text.format(f"{given[key]:g}") for key, text in words
-                     if type(given.get(key)) in (int, float) and given[key])
+             ("log_mb", "{} MB of output"), ("min_free_mb", "{} MB of disk kept free"),
+             ("nice", "nice {}"))
+    found = [text.format(f"{given[key]:g}") for key, text in words
+             if type(given.get(key)) in (int, float) and given[key]]
+    if given.get("allow_battery") is False:
+        found.append("no new jobs on battery")
+    return ", ".join(found)
 
 
 def render(data: dict) -> list[str]:

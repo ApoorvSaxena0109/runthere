@@ -25,7 +25,8 @@ from . import (DEFAULT_PORT, OutOfTime, RunthereError, __version__, access, agen
 from .auth import WorkerAuth
 from .awake import Keeper
 from .client import ADDRESS_REPLACED, Unreachable, Worker, pair
-from .jobs import DOCKER_NETWORKS, FINISHED, SECRET_NAME, find_docker, job_environment
+from .jobs import (DOCKER_NETWORKS, FINISHED, SECRET_NAME, docker_notes, find_docker,
+                   job_environment)
 from .store import home, locked, private_dir, read_json, server_dir, write_json
 
 EXIT_USAGE = 2
@@ -39,6 +40,7 @@ INTERRUPT_SECONDS = 2.0  # Windows: how long a long poll may hold Ctrl+C up
 SHOWN = 20  # entries of a list of files
 QUEUED_AFTER = 1.0  # seconds in the queue before that is mentioned
 TAIL = 40  # lines of output `wait` shows
+SEEN_BYTES = 64  # of followed output, compared after a lost connection
 TAIL_REACH = 4 << 20  # the most output that --tail reads back to make up its lines
 DOWNLOAD_SECONDS = 5  # the least time given to downloading, however late the job ended
 CANCEL_SECONDS = 10  # how long `cancel` waits to see the job stop
@@ -436,8 +438,13 @@ def cmd_serve(args) -> int:
     say(f"  fingerprint  {server.fingerprint[:16]}...")
     say(f"  sleep        {keeper.startup_line() if keeper else 'not managed (--no-keep-awake)'}")
     say(f"  limits       {bounded.summary()}")
+    if args.docker:
+        for note_ in docker_notes(find_docker(), args.docker, args.docker_gpus):
+            say(f"  warning      {note_}")
     if server.jobs.holding_for_power():
         say("  power        on battery: no new jobs until it is plugged in (--allow-battery)")
+    if control.paused() is not None:  # the pause outlasts `serve`, and may be forgotten
+        say("  paused       no new jobs until you run `runthere worker resume`")
     if not args.no_code:
         open_pairing(server.auth, args)
         wsl = "microsoft" in os.uname().release.lower()
@@ -492,9 +499,10 @@ def cmd_code(args) -> int:
 def cmd_new_token(args) -> int:
     directory = server_dir()
     listen = read_json(directory / "listen.json", {"bind": "0.0.0.0", "port": DEFAULT_PORT})
-    ip = args.ip
+    ip, others = args.ip, []
     if not ip:
-        ip = system.local_addresses()[0] if listen["bind"] == "0.0.0.0" else listen["bind"]
+        ip, *others = (system.local_addresses() if listen["bind"] == "0.0.0.0"
+                       else [listen["bind"]])
     port = args.port or listen["port"]
     fingerprint = security.ensure_certificate(directory)[2]
     label = args.name or "created on this machine"
@@ -504,6 +512,9 @@ def cmd_new_token(args) -> int:
     say(f"Token {token_id} for {ip}:{port}; it {access.terms(expires, None, None)}. "
         "It is shown only once.\n")
     print(security.encode_token(ip, port, fingerprint, secret), flush=True)
+    if others:
+        say(f"\nThis machine also has {', '.join(others)}. If the other machine cannot reach {ip}, "
+            "make a token with --ip.")
     say("\nOn the machine that will use it:  runthere login    (then paste the token)")
     say("Keep `runthere serve` running here.")
     return 0
@@ -753,7 +764,9 @@ def cmd_find(args) -> int:
                       if reach.probe(address, fingerprint, timeout=5) == "yes"), None)
     if not found:
         ports = [args.port] if args.port else list(dict.fromkeys(p for _, p in addresses))[:2]
-        networks = given or reach.nearby(system.local_addresses() + [h for h, _ in addresses])
+        # Not every interface: nobody asked to have a VPN or a second network searched.
+        networks = given or reach.nearby(system.local_addresses(every_interface=False)
+                                         + [h for h, _ in addresses])
         if not networks:
             raise RunthereError("this computer has no private network address to search from; "
                                 "connect to the network, or give --network", "unreachable")
@@ -833,11 +846,20 @@ def resume_command(args, job_id: str, host: str | None, outputs: list, into: str
                                max_wait=max_wait)
 
 
+def say_not_answering(out, again: str) -> None:
+    """The time ran out while the worker was not answering: what is reported about the
+    job is old, and must not pass for news."""
+    out.fail("unreachable", "the worker is not answering; `state` is the last it reported "
+                            f"and the job may still be running. Resume with: {again}")
+
+
 def follow(worker: Worker, job_id: str, again: str,
-           start: int = 0) -> tuple[str | None, int | None]:
+           start: int = 0, seen: bytes = b"") -> tuple[str | None, int | None]:
     """Stream a job's output. Returns its state and exit status; the status is None
-    if the time ran out first. `again` is how to resume."""
+    if the time ran out first. `again` is how to resume. `seen` is the end of the
+    output that was read before `start`."""
     offset, failures, state, said = start, 0, None, False
+    cut = False  # it has been said that some of the output is gone
     while True:
         remaining = worker.remaining()
         pause = None if remaining is None else min(remaining, 20)
@@ -845,10 +867,22 @@ def follow(worker: Worker, job_id: str, again: str,
             pause = INTERRUPT_SECONDS if pause is None else min(pause, INTERRUPT_SECONDS)
         if not said and state in (None, "queued"):  # soon know whether it has to wait
             pause = QUEUED_AFTER if pause is None else min(pause, QUEUED_AFTER)
+        # After a lost connection the worker may have restarted: read the end again, since
+        # a power cut takes the last of the output with it.
+        again_from = len(seen) if failures else 0
         try:
-            data, offset, state, code = worker.read_log(job_id, offset, pause)
+            data, end, state, code = worker.read_log(job_id, offset - again_from, pause)
+            if data[:again_from] != seen[len(seen) - again_from:]:
+                if not cut:
+                    say("\nrunthere: the worker lost some of this job's output when it stopped; "
+                        "what it has now ends:")
+                    cut = True
+                offset, seen = print_tail(worker, job_id, TAIL)
+                failures, cut = 0, False
+                continue
             failures = 0
         except OutOfTime:
+            worker.dropped = True  # it did not answer in the time there was
             return state, None
         except Unreachable as exc:
             failures += 1
@@ -857,6 +891,8 @@ def follow(worker: Worker, job_id: str, again: str,
             worker.retrying()
             time.sleep(3 if remaining is None else min(3, remaining))
             continue
+        offset, data = end, data[again_from:]
+        seen = (seen + data)[-SEEN_BYTES:]
         if state == "queued" and not said:
             said = say_queued(job_id)
         if data:
@@ -872,8 +908,9 @@ def follow(worker: Worker, job_id: str, again: str,
 
 
 def await_job(worker: Worker, job_id: str, job: dict | None = None) -> dict:
-    """The job once it has ended, or as it was when the time ran out. `job` is
-    what is known of it already."""
+    """The job once it has ended, or as it was when the time ran out; `worker.dropped`
+    then says whether that is old news. `job` is what is known of it already, and an
+    Unreachable raised here carries, as `job`, what was known last."""
     failures, pause, said = 0, 0.05, False
     shown = time.monotonic() + QUEUED_AFTER
     while True:
@@ -882,13 +919,16 @@ def await_job(worker: Worker, job_id: str, job: dict | None = None) -> dict:
             failures = 0
         except OutOfTime:
             if job:
+                worker.dropped = True  # it did not answer in the time there was
                 return job
             raise
-        except Unreachable:
+        except Unreachable as exc:
             failures += 1
             if worker.out_of_time() and worker.contacted and job:
+                worker.dropped = True
                 return job
             if failures > 10 or worker.out_of_time():
+                exc.job = job
                 raise
             worker.retrying()
             time.sleep(min(3, worker.patience(3, 0)))
@@ -935,14 +975,16 @@ def outcome(state: str, code: int | None) -> str:
     return f"{state} (exit {code})" if state == "failed" and type(code) is int else state
 
 
-def still_running(out, job_id: str, state: str | None, again: str) -> int:
+def still_running(out, job_id: str, state: str | None, again: str,
+                  silent: bool = False) -> int:
     out.unfinished = True
     if state in FINISHED:
         say(f"runthere: job {job_id} {state}, but the time ran out before all of its output "
             f"was read. See it with: {again}")
     else:
         word = "queued" if state == "queued" else "running"
-        say(f"runthere: job {job_id} is still {word}. Check again with: {again}")
+        now = f"was {word} when the worker last answered" if silent else f"is still {word}"
+        say(f"runthere: job {job_id} {now}. Check again with: {again}")
     return EXIT_STILL_RUNNING
 
 
@@ -964,12 +1006,12 @@ def note(out: report.Outcome, found: download.Report | None) -> None:
                    for path, why in [*found.skipped, *found.refused]]
     out.unchanged = found.unchanged
     out.data["into"] = str(found.into)
-    for key in ("deleted", "listed", "unmatched", "unreadable", "links"):
+    for key in ("deleted", "recased", "listed", "unmatched", "unreadable", "links"):
         if getattr(found, key):
             out.data[key] = getattr(found, key)
 
 
-def note_problems(out: report.Outcome, found: download.Report) -> None:
+def note_problems(out: report.Outcome, found: download.Report, succeeded: bool) -> None:
     """Why a download is not complete, as the error of --json."""
     note(out, found)
     if found.conflicts:
@@ -979,7 +1021,8 @@ def note_problems(out: report.Outcome, found: download.Report) -> None:
                              "and were not written")
     linked, missing = asked_links(found)
     if missing:
-        out.fail("not_found", f"nothing in the job matches {', '.join(missing[:5])}")
+        why = "" if succeeded else " (the job did not succeed: its output says why)"
+        out.fail("not_found", f"nothing in the job matches {', '.join(missing[:5])}{why}")
     if linked:
         out.fail("not_found", "not downloaded, being or lying behind links or special files: "
                               + ", ".join(linked[:5]))
@@ -1002,7 +1045,7 @@ def say_links(paths: list) -> None:
 
 
 def tell(report_: download.Report, job_id: str, host: str | None, outputs: list[str],
-         changed: bool) -> None:
+         changed: bool, job: dict) -> None:
     """What was downloaded, and what was not and why."""
     if report_.written:
         say(f"runthere: downloaded {len(report_.written)} file(s) into {report_.into}")
@@ -1034,6 +1077,8 @@ def tell(report_: download.Report, job_id: str, host: str | None, outputs: list[
         say(f"runthere: {report_.too_large}")
     if report_.deleted:
         say_list("deleted by the job and kept here:", report_.deleted)
+    if report_.recased:
+        say_list("renamed by the job in capitals only; the old name stays here:", report_.recased)
     if report_.unreadable:
         say_list("could not download, the worker cannot read these (permissions):",
                  report_.unreadable)
@@ -1043,13 +1088,14 @@ def tell(report_: download.Report, job_id: str, host: str | None, outputs: list[
         say_list("could not download, these are or lie behind links or special files:", linked)
     if missing:
         say_list("could not download, nothing in the job matches:", missing)
-    if report_.unmatched:
+    if report_.unmatched and not report.nothing_to_list(job.get("state"), job, report_.links):
         jobs = ["runthere", "jobs", job_id, *(["--host", host] if host else [])]
         say(f"  See what the job changed: {portable.join_command(jobs)}")
 
 
 def fetch_results(args, worker: Worker, job_id: str, into: Path, outputs: list[str],
-                  exit_code: int, submitted: float | None, uploaded: dict | None) -> int:
+                  exit_code: int, submitted: float | None, uploaded: dict | None,
+                  lost: bool) -> int:
     out, late = args.out, False
     if worker.deadline is not None:
         now = time.monotonic()
@@ -1058,7 +1104,7 @@ def fetch_results(args, worker: Worker, job_id: str, into: Path, outputs: list[s
     try:
         found = download.download(worker, job_id, into, paths=outputs, changed=args.changed,
                                   succeeded=exit_code == 0, submitted=submitted,
-                                  uploaded=uploaded, deadline=worker.deadline)
+                                  uploaded=uploaded, deadline=worker.deadline, lost=lost)
     except OutOfTime as exc:
         note(out, getattr(exc, "report", None))
         if exc.progress or late:  # waiting again will have more of its time for this
@@ -1078,10 +1124,12 @@ def fetch_results(args, worker: Worker, job_id: str, into: Path, outputs: list[s
         out.progress = bool(out.downloaded)
         out.fail(getattr(exc, "kind", "transfer"), str(exc))
         return exit_code or EXIT_RUNTHERE_ERROR
-    tell(found, job_id, out.host, outputs, args.changed)
+    job = {}
     with contextlib.suppress(RunthereError):
-        say_unlisted(worker.job(job_id))  # `run` has only the job as it was submitted
-    note_problems(out, found)
+        job = worker.job(job_id)  # `run` has only the job as it was submitted
+    tell(found, job_id, out.host, outputs, args.changed, job)
+    say_unlisted(job)
+    note_problems(out, found, exit_code == 0)
     # A job that failed keeps its own exit code.
     return exit_code if found.complete else exit_code or EXIT_RUNTHERE_ERROR
 
@@ -1161,12 +1209,13 @@ def left_out_text(paths: list, most: int = 6) -> str:
     return shown + (f", and {len(paths) - most} more" if len(paths) > most else "")
 
 
-def cancel_interrupted(out: report.Outcome, worker: Worker, job_id: str) -> None:
+def cancel_interrupted(args, worker: Worker, job_id: str) -> None:
     """Ctrl+C in `run` cancels its job. When that cannot be done, say so."""
+    out = args.out
     worker.deadline = None
     say(f"\nrunthere: cancelling job {job_id} (Ctrl+C again to give up)")
     try:
-        worker.cancel(job_id)
+        job = worker.cancel(job_id)
     except (RunthereError, KeyboardInterrupt) as exc:
         host = ["--host", out.host] if out.host else []
         message = (f"job {job_id} was NOT cancelled and may still be running. When connected, "
@@ -1178,6 +1227,13 @@ def cancel_interrupted(out: report.Outcome, worker: Worker, job_id: str) -> None
     else:
         out.state = "cancelled"
         say(f"runthere: cancelled job {job_id}")
+        if args.json:  # `job` must say what became of it, not how it was when sent
+            worker.deadline = time.monotonic() + CANCEL_SECONDS
+            with contextlib.suppress(RunthereError, KeyboardInterrupt):
+                job = await_job(worker, job_id, job)
+            set_job(args, job, worker=(out.job or {}).get("worker"))
+            if job["state"] not in FINISHED:  # it is still stopping: the cancel was taken
+                out.state = "cancelled"
 
 
 def look_first(host: str | None) -> str:
@@ -1280,6 +1336,7 @@ def cmd_run(args) -> int:
             try:
                 job = await_job(worker, job_id, job)
             except Unreachable as exc:
+                set_job(args, getattr(exc, "job", None) or job, worker=known)
                 raise may_still_run(
                     exc, resume_command(args, job_id, out.host, outputs, into)) from exc
             state = job["state"]
@@ -1292,22 +1349,24 @@ def cmd_run(args) -> int:
         if sent.existing:  # another run started it and may still be waiting for it
             say(f"\nrunthere: stopped watching. To stop the job: runthere cancel {job_id}")
         else:
-            cancel_interrupted(out, worker, job_id)
+            cancel_interrupted(args, worker, job_id)
         return EXIT_INTERRUPTED
 
     if args.json:
         set_job(args, job, worker=known)
+        if exit_code is None and worker.dropped:
+            say_not_answering(args.out, resume_command(args, job_id, out.host, outputs, into))
         with contextlib.suppress(RunthereError):  # the job's outcome matters more
             add_tail(args, worker, job_id, state, args.tail)
     elif args.tail is not None:
         with contextlib.suppress(RunthereError):
             print_tail(worker, job_id, args.tail)
     if exit_code is None:
-        return still_running(out, job_id, state, again)
+        return still_running(out, job_id, state, again, worker.dropped)
     if outputs or args.changed:
         submitted = record["submitted"] if record["root"] == str(directory) else None
         return fetch_results(args, worker, job_id, directory, outputs, exit_code,
-                             submitted, sent.manifest)
+                             submitted, sent.manifest, state == "lost")
     mention_changes(worker, job_id, out.host)
     return exit_code
 
@@ -1355,10 +1414,15 @@ def cmd_wait(args) -> int:
         try:
             job = await_job(worker, args.job_id)
         except Unreachable as exc:
+            if getattr(exc, "job", None):
+                set_job(args, exc.job, worker=known)
             raise may_still_run(
                 exc, resume_command(args, args.job_id, out.host, outputs, where)) from exc
     set_job(args, job, worker=known)
     state = job["state"]
+    silent = state not in FINISHED and worker.dropped
+    if silent and args.json:
+        say_not_answering(out, resume_command(args, args.job_id, out.host, outputs, where))
     with contextlib.suppress(RunthereError):
         if args.json:
             add_tail(args, worker, args.job_id, state, args.tail)
@@ -1366,24 +1430,25 @@ def cmd_wait(args) -> int:
             print_tail(worker, args.job_id, TAIL if args.tail is None else args.tail)
     if state not in FINISHED:
         return still_running(out, args.job_id, state, report.wait_command(
-            args.job_id, out.host, outputs, where, args.changed, max_wait=args.max_wait))
+            args.job_id, out.host, outputs, where, args.changed, max_wait=args.max_wait), silent)
     say(f"runthere: job {args.job_id} {outcome(state, job['exit_code'])}")
     code = exit_status(state, job["exit_code"])
     if not wanted:
         mention_changes(worker, args.job_id, out.host)
         return code
     return fetch_results(args, worker, args.job_id, into, outputs, code,
-                         submitted_to(into, record), records.uploaded(args.job_id))
+                         submitted_to(into, record), records.uploaded(args.job_id), state == "lost")
 
 
-def print_tail(worker: Worker, job_id: str, lines: int) -> int:
-    """Print the last `lines` lines. Returns where in the output they end."""
+def print_tail(worker: Worker, job_id: str, lines: int) -> tuple[int, bytes]:
+    """Print the last `lines` lines. Returns where in the output they end, and its last
+    bytes, for `follow` to go on from."""
     data, end = worker.read_log(job_id, -LOG_CHUNK, wait=0)[:2]
     if lines > 0:
         data = reaching_back(worker, job_id, data, end, lines)
         sys.stdout.buffer.write(b"".join(data.splitlines(keepends=True)[-lines:]))
         sys.stdout.buffer.flush()
-    return end
+    return end, data[-SEEN_BYTES:]
 
 
 def line_breaks(data: bytes) -> int:
@@ -1522,10 +1587,10 @@ def cmd_logs(args) -> int:
             host = ["--host", args.out.host] if args.out.host else []
             again = portable.join_command(["runthere", "logs", args.job_id, *host, "-f"])
             try:
-                start = 0
+                start, seen = 0, b""
                 if args.tail is not None:
-                    start = print_tail(worker, args.job_id, args.tail)
-                return follow(worker, args.job_id, again, start)[1]
+                    start, seen = print_tail(worker, args.job_id, args.tail)
+                return follow(worker, args.job_id, again, start, seen)[1]
             except KeyboardInterrupt:
                 return EXIT_INTERRUPTED
         if args.tail is not None:
@@ -1558,10 +1623,10 @@ def cmd_pull(args) -> int:
     found = download.download(worker, args.job_id, into, paths=outputs, changed=args.changed,
                               succeeded=job["state"] == "succeeded",
                               submitted=submitted_to(into, record),
-                              uploaded=records.uploaded(args.job_id))
-    tell(found, args.job_id, out.host, outputs, args.changed)
+                              uploaded=records.uploaded(args.job_id), lost=job["state"] == "lost")
+    tell(found, args.job_id, out.host, outputs, args.changed, job)
     say_unlisted(job)
-    note_problems(out, found)
+    note_problems(out, found, job["state"] == "succeeded")
     if found.listed:
         out.fail("conflict", "the job did not succeed, so --changed wrote nothing")
     return 0 if found.complete and not found.listed else EXIT_RUNTHERE_ERROR

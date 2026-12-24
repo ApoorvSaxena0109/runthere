@@ -94,6 +94,10 @@ class WorkerServer(ThreadingHTTPServer):
         self.blobs = blobs.BlobStore(directory / "blobs", quota=2 * self.max_upload)
         self.fold_names = _folds_case(directory)
 
+    def disk_margin(self) -> int:
+        """What has to stay free beyond the project for a new job to be taken."""
+        return max(FREE_SPACE_MARGIN, self.jobs.limits.min_free_mb << 20)
+
     def server_bind(self) -> None:
         # HTTPServer also looks up the host name here, which stalls for about 35 s on some Macs.
         socketserver.TCPServer.server_bind(self)
@@ -352,6 +356,7 @@ class Handler(BaseHTTPRequestHandler):
                 "docker_network": jobs.docker_network,
                 "limits": jobs.limits.public(),
                 "refusing_on_battery": jobs.holding_for_power(),
+                "refusing_on_disk": shutil.disk_usage(jobs.root).free < self.server.disk_margin(),
                 "max_upload_bytes": self.server.max_upload,
                 "token": self.server.auth.lifetime(token_id),  # the caller's own, only
             })
@@ -506,6 +511,7 @@ class Handler(BaseHTTPRequestHandler):
         if answer:  # sent without the lock: a slow reader must not hold up other uploads
             return self._json(answer)
 
+        jobs.flush_upload(job["id"])  # before the job can be run or lost
         jobs.enqueue(job)
         summary = "".join(ch if ch.isprintable() else " " for ch in " ".join(command))
         self._event(f"job {job['id']} queued: {summary[:100]}")
@@ -538,9 +544,10 @@ class Handler(BaseHTTPRequestHandler):
         if len(jobs.unfinished(token_id)) >= MAX_UNFINISHED:
             raise ApiError(409, f"you already have {MAX_UNFINISHED} unfinished jobs; "
                                 "wait for them or cancel some")
-        margin = max(FREE_SPACE_MARGIN, jobs.limits.min_free_mb << 20)
-        if shutil.disk_usage(jobs.root).free < total + margin:
-            raise ApiError(507, "the worker does not have enough free disk space")
+        free, needed = shutil.disk_usage(jobs.root).free, total + self.server.disk_margin()
+        if free < needed:
+            raise ApiError(507, f"the worker does not have enough free disk space ({free >> 20} "
+                                f"MB free, {needed >> 20} MB needed)")
         missing = store.missing(key, files)
         if missing:
             return None, {"missing": missing}
@@ -646,6 +653,11 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(400, 'give "paths" or "changed"')
             for path in paths:
                 manifest.check_path(path)
+        if job["state"] in FINISHED and job["started"] is None:
+            # It never ran, so it has no results; and a power cut during the upload can
+            # have left the uploaded files empty, which would pass for changed ones.
+            return self._json({"files": [], "deleted": [], "unmatched": paths or [],
+                               "unreadable": [], "links": []})
         directory = self.server.jobs.directory(job["id"])
         try:
             reply = results.describe(directory, request)
