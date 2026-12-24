@@ -326,6 +326,11 @@ def scan(root: Path, cache: StatCache | None = None, until: float | None = None,
             if portable.is_link(os.path.join(current, name)):
                 skipped.append(relative)
                 continue
+            # A virtual environment of any name; it would not run on another machine.
+            if os.path.isfile(os.path.join(current, name, "pyvenv.cfg")):
+                if left_out is not None:
+                    left_out.append(relative + "/")
+                continue
             folders.append(check_path(relative))
             kept.append(name)
         directories[:] = kept

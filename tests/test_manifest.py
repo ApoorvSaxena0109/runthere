@@ -44,6 +44,15 @@ class ScanTests(unittest.TestCase):
     def paths(self, cache=None) -> list:
         return [file[0] for file in manifest.scan(self.project, cache)[0]]
 
+    def test_a_virtual_environment_of_any_name_is_left_out(self):
+        self.write("env/pyvenv.cfg")
+        self.write("env/lib/big.py")
+        self.write("src/env/kept.py")
+        left_out = []
+        files = manifest.scan(self.project, left_out=left_out)[0]
+        self.assertEqual([entry[0] for entry in files], ["src/env/kept.py"])
+        self.assertEqual(left_out, ["env/"])
+
     def test_secrets_caches_and_links_are_left_out(self):
         for name in ("main.py", ".env", "server.pem", "data.csv", "x.runthere-part",
                      ".pytest_cache/a", ".mypy_cache/b", ".ruff_cache/c", ".git/config"):
