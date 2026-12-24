@@ -1227,7 +1227,7 @@ def all_jobs(args, config: dict) -> int:
         if error:
             say(f"runthere: skipped {name}: {error}")
     jobs = [{"worker": name, **job} for name, (found, _) in zip(names, answers) for job in found]
-    jobs.sort(key=lambda job: job["created"])
+    jobs.sort(key=lambda job: job["created"] or 0)
     args.out.data["jobs"] = [report.job_facts(job) for job in jobs]
     args.out.data["skipped_workers"] = [{"name": name, "error": str(error)}
                                         for name, (_, error) in zip(names, answers) if error]

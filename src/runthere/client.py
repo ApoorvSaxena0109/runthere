@@ -25,6 +25,11 @@ FALLBACK_SECONDS = 5  # for each address, when there are others to try
 # there, this often, this many times.
 KEEPALIVE = (30, 15, 20)
 QUIET_SECONDS = 30  # an upload that has not moved for this long is mentioned
+# The most that is read of a worker's reply, so that it cannot fill this machine's memory.
+MAX_REPLY = 64 << 20  # the longest are lists of jobs and of files
+MAX_LOG_REPLY = 1 << 20  # a worker sends 64 KB of output at a time
+MAX_SMALL_REPLY = 64 << 10  # errors and pairing
+CHANGE_COUNTS = ("added", "modified", "deleted", "bytes", "unlisted")
 # What a refusal of the worker is called, by its HTTP status.
 KINDS = {400: "usage", 401: "auth", 403: "auth", 404: "not_found", 409: "busy",
          413: "too_large", 429: "busy", 503: "busy",
@@ -120,10 +125,20 @@ def _unreachable(host: str, port: int, exc: Exception) -> Unreachable:
     )
 
 
+def _body(response: http.client.HTTPResponse, limit: int) -> bytes:
+    """The whole reply, if it is no longer than `limit`."""
+    data = response.read(limit + 1)
+    if len(data) > limit:
+        raise RunthereError("the worker sent a reply that is too large", "transfer")
+    if isinstance(response.length, int) and response.length:  # ended before the length it gave
+        raise http.client.IncompleteRead(data, response.length)
+    return data
+
+
 def _error_from(response: http.client.HTTPResponse) -> RunthereError:
     try:
-        message = json.loads(response.read())["error"]
-    except (ValueError, KeyError, TypeError, RecursionError):
+        message = json.loads(_body(response, MAX_SMALL_REPLY))["error"]
+    except (RunthereError, ValueError, KeyError, TypeError, RecursionError):
         message = f"HTTP {response.status}"
     error = RunthereError(download.printable(str(message)), KINDS.get(response.status))
     error.status = response.status
@@ -152,7 +167,7 @@ def pair(host: str, port: int, code: str, label: str,
         response = connection.getresponse()
         if response.status != 200:
             raise _error_from(response)
-        result = json.loads(response.read())
+        result = json.loads(_body(response, MAX_SMALL_REPLY))
     except (OSError, http.client.HTTPException) as exc:
         raise _unreachable(host, port, exc) from exc
     finally:
@@ -178,13 +193,30 @@ def _plain(value):
 
 
 def _plain_job(job):
-    """The same for a job. Its command stays as it is: it may rightly hold several
-    lines, and is made printable where it is shown."""
+    """The same for a job, with each field of the type it should be, since they are
+    passed on with --json as runthere's own. Its command stays as it is: it may
+    rightly hold several lines, and is made printable where it is shown."""
     if not isinstance(job, dict):
         return job
     plain = {key: value if key == "command" else _plain(value) for key, value in job.items()}
+    plain.pop("worker", None)  # the client's own word for where a job is
     if type(plain.get("exit_code")) is not int:
         plain["exit_code"] = None
+    for key in ("created", "started", "finished"):
+        value = plain.get(key)
+        plain[key] = value if type(value) in (int, float) and 0 <= value < 1e11 else None
+    changes = plain.get("changes")
+    plain["changes"] = {key: changes[key] for key in CHANGE_COUNTS
+                        if type(changes.get(key)) is int and changes[key] >= 0} \
+        if isinstance(changes, dict) else None
+    command = plain.get("command")
+    if not (isinstance(command, list) and all(isinstance(part, str) for part in command)):
+        plain["command"] = []
+    job_id = plain.get("id")
+    if not (isinstance(job_id, str) and download.JOB_ID.fullmatch(job_id)):
+        plain["id"] = ""
+    if not isinstance(plain.get("state"), str):
+        plain["state"] = ""
     return plain
 
 
@@ -313,7 +345,7 @@ class Worker:
                timeout: float = 60) -> dict:
         connection, response = self._request(method, path, body, headers, timeout)
         try:
-            return json.loads(response.read())
+            return json.loads(_body(response, MAX_REPLY))
         except (OSError, ValueError, RecursionError, http.client.HTTPException) as exc:
             raise self._lost(exc) from exc
         finally:
@@ -331,7 +363,7 @@ class Worker:
         connection, response = self._request(
             "POST", "/v1/echo", data, {"Content-Type": "application/octet-stream"})
         try:
-            response.read()
+            _body(response, MAX_SMALL_REPLY)
         except (OSError, http.client.HTTPException) as exc:
             raise self._lost(exc) from exc
         finally:
@@ -380,12 +412,14 @@ class Worker:
             "GET", f"/v1/jobs/{quote(job_id, safe='')}/log?{query}"
         )
         try:
-            data = response.read()
+            data = _body(response, MAX_LOG_REPLY)
             code = response.getheader("X-Exit-Code")
             return (data, int(response.getheader("X-Offset")),
                     _plain(response.getheader("X-State")), int(code) if code else None)
         except (OSError, http.client.HTTPException) as exc:
             raise self._lost(exc) from exc
+        except (TypeError, ValueError):
+            raise RunthereError("the worker sent output that makes no sense", "transfer") from None
         finally:
             connection.close()
 
