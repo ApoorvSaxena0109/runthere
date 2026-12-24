@@ -1,4 +1,4 @@
-<!-- i18n-source: README.md sha256:9f0e24e205b57713 -->
+<!-- i18n-source: README.md sha256:9081fa27f3a2035d -->
 <!-- i18n-languages:start -->
 [English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-TW.md) · [简体中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-CN.md) · [日本語](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ja.md) · Español
 <!-- i18n-languages:end -->
@@ -10,7 +10,7 @@
 
 [![CI](https://github.com/ApoorvSaxena0109/runthere/actions/workflows/ci.yml/badge.svg)](https://github.com/ApoorvSaxena0109/runthere/actions/workflows/ci.yml)
 [![Versión publicada](https://img.shields.io/github/v/release/ApoorvSaxena0109/runthere)](https://github.com/ApoorvSaxena0109/runthere/releases/latest)
-[![PyPI](https://img.shields.io/pypi/v/runthere)](https://pypi.org/project/runthere/)
+[![PyPI](https://img.shields.io/pypi/v/runthere?cacheSeconds=3600)](https://pypi.org/project/runthere/)
 [![Licencia: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](https://github.com/ApoorvSaxena0109/runthere/blob/main/LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://github.com/ApoorvSaxena0109/runthere/blob/main/pyproject.toml)
 [![Plataformas: Linux, macOS, cliente de Windows](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows%20client-blue.svg)](https://github.com/ApoorvSaxena0109/runthere#readme)
@@ -145,6 +145,8 @@ runthere pair --ip 192.168.1.42 --name laptop
 runthere pair --ip 192.168.1.50 --name desktop
 ```
 
+Los emparejamientos se guardan en cada equipo, así que cada equipo que envíe trabajo, como cada uno donde se ejecute un agente, se empareja él mismo con cada worker, usando `--name` para cada uno. Un código sirve una sola vez: `runthere code` en el worker genera otro.
+
 Ahora `runthere check` muestra una línea por cada una, para que puedas elegir. (Este ejemplo procede de dos workers en un mismo equipo de pruebas, por eso las cifras coinciden.)
 
 ```text
@@ -161,17 +163,17 @@ Sin `--host`, se usa la predeterminada (marcada con `*`; cámbiala con `runthere
 
 ## Usarlo desde un agente de IA
 
-1. Empareja las dos máquinas tú, como se indica arriba. Un agente no debería manejar códigos ni tokens.
-2. En la máquina donde se ejecuta el agente, instala las instrucciones incluidas (una "skill"):
+1. Empareja tú cada equipo donde se ejecute un agente con cada worker, como se indica arriba (`--name` da nombre a cada worker). Un agente no debería manejar códigos ni tokens.
+2. En cada equipo donde se ejecute un agente, instala las instrucciones incluidas (una "skill"):
 
 ```bash
 runthere agent install
 ```
 
-3. Pídele que ejecute algo allí, por ejemplo pegando esto:
+3. Pídele que ejecute algo en un worker, por ejemplo pegando esto:
 
 ```text
-Run `runthere check`. Then run this project's tests on my other machine with runthere and tell me the result.
+Run `runthere check`. Then run this project's tests on another machine with runthere and tell me the result.
 If this computer is not paired yet, stop and tell me. I will pair it myself.
 ```
 

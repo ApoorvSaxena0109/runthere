@@ -24,7 +24,7 @@ from . import (DEFAULT_PORT, OutOfTime, RunthereError, __version__, access, agen
                download, limits, owner, portable, reach, records, report, security, service, system)
 from .auth import WorkerAuth
 from .awake import Keeper
-from .client import Unreachable, Worker, pair
+from .client import ADDRESS_REPLACED, Unreachable, Worker, pair
 from .jobs import DOCKER_NETWORKS, FINISHED, SECRET_NAME, find_docker, job_environment
 from .store import home, locked, private_dir, read_json, server_dir, write_json
 
@@ -102,7 +102,8 @@ def changing_hosts():
         write_json(home() / "hosts.json", config)
 
 
-def save_host(name: str, token: str, replace: bool = False, hostname: str | None = None) -> str:
+def save_host(name: str, token: str, replace: bool = False, hostname: str | None = None,
+              token_id: str | None = None) -> str:
     """Save a token and return the name used; never silently displace another machine."""
     fingerprint = security.decode_token(token)["fingerprint"]
     with changing_hosts() as config:
@@ -116,9 +117,31 @@ def save_host(name: str, token: str, replace: bool = False, hostname: str | None
                  "addresses": [list(found) for found in reach.defaults(token, hostname)]}
         if hostname:
             entry["hostname"] = hostname
+        if token_id:
+            entry["token_id"] = token_id
+        old = config["hosts"].get(name)
         config["hosts"][name] = entry
         config["default"] = config["default"] or name
+    if old:
+        say_if_another_machine(name, old, fingerprint)
     return name
+
+
+def say_if_another_machine(name: str, old: dict, fingerprint: str) -> None:
+    """Say what may have been given up when a name gets another certificate: that of
+    another machine, or of the same one after `worker reset`, which look alike here."""
+    try:
+        if security.decode_token(old["token"])["fingerprint"] == fingerprint:
+            return
+        address = reach.text(reach.saved(old)[0])
+    except RunthereError:  # a damaged entry: nothing in it to tell
+        return
+    known = old.get("token_id")  # not kept for a pasted token or by 0.1.0
+    revoke = (f"run `runthere revoke {known}`" if known
+              else "run `runthere tokens`, then `runthere revoke <ID>`")
+    say(f"runthere: '{name}' was saved with another certificate, at {address}, and now holds the "
+        f"new token. If that was a different machine, the old token stays valid until revoked "
+        f"there: {revoke}. After `runthere worker reset` there is nothing to revoke.")
 
 
 def put_first(name: str, address: tuple) -> None:
@@ -205,6 +228,8 @@ def saved_worker(config: dict, name: str, override: bool | None = None) -> Worke
                     hint=f"If its address changed: `runthere find {shlex.quote(name)}` (searches "
                          "the local network, so an agent asks its user first), or "
                          f"`runthere address {shlex.quote(name)} <address>`.")
+    if address:  # finding or setting the saved address would change nothing now
+        worker.hint = ADDRESS_REPLACED
     worker.notice = lambda text: say(f"runthere: {text}")
     return worker
 
@@ -235,6 +260,16 @@ def worker_name(host: str | None, token: str) -> str:
         return config["default"]
     return next((name for name, entry in config["hosts"].items() if entry["token"] == token),
                 "@" + security.decode_token(token)["fingerprint"][:12])
+
+
+def saved_name(args, record: dict | None = None) -> str | None:
+    """The saved name of the worker a command talks to, for `job.worker` in `--json`;
+    None for a token from the environment that no saved worker has."""
+    hosts = load_hosts()["hosts"]
+    name = args.host or (record or {}).get("host")
+    if name not in hosts:
+        name = worker_name(args.host, resolve_token(args.host))
+    return name if name in hosts else None
 
 
 def connect_for(args, job_id: str) -> tuple[Worker, dict | None]:
@@ -516,8 +551,10 @@ def pair_and_save(ip: str, port: int, code: str, label: str, secret: str,
         hostname = Worker(token).status().get("hostname")
     except RunthereError:  # the code is used up: the token must not be lost
         hostname = None
+    token_id = str(result.get("token_id"))  # suggested in a command later: hex digits only
     name = save_host(wanted or plain_name(hostname) or ip, token, replace=bool(wanted),
-                     hostname=hostname)
+                     hostname=hostname,
+                     token_id=token_id if re.fullmatch(r"[0-9a-f]{1,32}", token_id) else None)
     return name, token, result
 
 
@@ -843,8 +880,8 @@ def add_tail(args, worker: Worker, job_id: str, state: str | None,
     args.out.truncated = cut or end > len(data)
 
 
-def set_job(args, job: dict) -> None:
-    args.out.job = report.job_facts(job)
+def set_job(args, job: dict, **more) -> None:
+    args.out.job = report.job_facts({**job, **more})
     args.out.state = args.out.job["state"]
 
 
@@ -998,6 +1035,11 @@ def mention_changes(worker: Worker, job_id: str, host: str | None) -> None:
             f"{deleted} file(s). See them: runthere jobs {job_id}.{again}")
 
 
+# A URL with a password in it, such as postgres://user:password@host/db.
+# The scheme is not matched: searching for one first takes quadratic time in a long value.
+URL_PASSWORD = re.compile(r"://[^/?#\s:@]*:[^/?#\s]+@")
+
+
 def parse_env(items: list[str]) -> dict:
     env = {}
     for item in items:
@@ -1009,7 +1051,8 @@ def parse_env(items: list[str]) -> dict:
                 raise RunthereError(f"--env {key}: that variable is not set here; set it in this "
                                      "shell first", "usage")
             value = os.environ[key]
-        elif SECRET_NAME.search(key):
+        elif (SECRET_NAME.search(key) or "PAT" in key.upper().split("_")
+              or URL_PASSWORD.search(value)):
             warn_visible(f"If {key} is secret, set it in your shell and use `--env {key}`.")
         env[key] = value
     return env
@@ -1085,6 +1128,7 @@ def cmd_run(args) -> int:
     env = parse_env(args.env)
     worker = connect(args)
     name = worker_name(args.host, resolve_token(args.host))
+    known = saved_name(args)
     out.host = hint_host(args, {"host": name})
     set_budget(args, worker)
     started = time.time()
@@ -1094,7 +1138,7 @@ def cmd_run(args) -> int:
     # Which folder went, for a caller that reads only the reply: the wrong one is easy to miss.
     out.data["project"] = {"dir": str(directory), "files": sent.files}
     job_id = download.check_job_id(job["id"])
-    set_job(args, job)
+    set_job(args, job, worker=known)
     out.into = str(directory)
     record = records.find(job_id)
     saved = True
@@ -1113,7 +1157,9 @@ def cmd_run(args) -> int:
     if sent.existing:
         say(f"runthere: job {job_id} already has this command and these files "
             f"({job['state']}); attaching to it. Use --new to run another.")
-    say(f"runthere: job {job_id} on {worker.host}: {shlex.join(command)}")
+    several = len(load_hosts()["hosts"]) > 1
+    where = f"{known} ({worker.host})" if known and several else worker.host
+    say(f"runthere: job {job_id} on {where}: {shlex.join(command)}")
     # From the status that was asked for before the upload: no request of its own.
     token = access.token_report({"token": sent.token}, time.time())
     if token and token["warning"]:
@@ -1147,7 +1193,7 @@ def cmd_run(args) -> int:
         return EXIT_INTERRUPTED
 
     if args.json:
-        set_job(args, job)
+        set_job(args, job, worker=known)
         with contextlib.suppress(RunthereError):  # the job's outcome matters more
             add_tail(args, worker, job_id, state, args.tail)
     elif args.tail is not None:
@@ -1200,9 +1246,10 @@ def cmd_wait(args) -> int:
     if wanted:
         out.into = str(into.resolve())
     set_budget(args, worker)
+    known = saved_name(args, record)  # the saved workers may change during the wait
     with known_job(args, args.job_id):
         job = await_job(worker, args.job_id)
-    set_job(args, job)
+    set_job(args, job, worker=known)
     state = job["state"]
     with contextlib.suppress(RunthereError):
         if args.json:

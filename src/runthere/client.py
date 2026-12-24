@@ -118,6 +118,10 @@ def _reason(exc: Exception) -> str:
     return re.sub(r"^\[(Errno|WinError) -?\d+\] ", "", download.printable(str(exc)))
 
 
+# Added to what goes wrong with a saved worker while the variable is set.
+ADDRESS_REPLACED = "The saved address was replaced by RUNTHERE_ADDRESS."
+
+
 def _unreachable(host: str, port: int, exc: Exception) -> Unreachable:
     return Unreachable(
         f"cannot reach {host}:{port} ({_reason(exc)}). Check that `runthere serve` is running there, "

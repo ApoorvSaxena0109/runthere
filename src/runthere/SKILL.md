@@ -14,7 +14,7 @@ runthere check --json
 ```
 
 - With one machine, `data.here` and `data.there` compare this machine with it (CPU, memory, disk, GPU, power, tool versions), `data.link` is the connection and `data.project.upload_bytes` what a run would send.
-- With several, `data.workers` lists them all. Pick one that is reachable, free and has what the task needs (GPU, cores, memory, a tool), and pass `--host NAME` to `run`, which otherwise uses the default even when it is busy or paused. `runthere check --host NAME --json` shows one in detail.
+- With several, `data.workers` lists them all, each with its cores, memory, GPUs and limits but not its tools. Pick one that is reachable, free and has what the task needs, and pass `--host NAME` to `run`, which otherwise uses the default even when it is busy or paused. `runthere check --host NAME --json` shows one in detail: if the task needs a tool, look for it there, in `data.there.tools`.
 
 Quick commands are faster here. If `runthere` is missing, or no machine is reachable or suitable, tell the user.
 
@@ -36,7 +36,7 @@ The reply is one JSON object. **While `next` is not null, run it, as given.** Th
 
 - `-o PATH` (repeatable) downloads a file or folder when the job ends. `--changed` downloads everything the job added or modified, if it succeeded. Otherwise files stay on that machine.
 - If `state` is `succeeded` but `exit_code` is 125, the job did its work and only the download is incomplete (`error` says why). Do not run it again: fetch what is missing with `runthere pull JOB_ID PATH --json`.
-- A job sent with `--detach` is picked up with `runthere wait JOB_ID --json`; give it the same `-o`.
+- Once `run --detach` has submitted the job (`job` is set), `next` is null. Pick the job up with `runthere wait JOB_ID --json`, where `JOB_ID` is `job.id`; give it the same `-o`.
 - A local file that differs from what the job started with is not overwritten; `error.type` is `conflict`. To compare, fetch the job's version into a new folder: `runthere pull JOB_ID PATH --into DIR --json`.
 - `runthere jobs JOB_ID --json` lists what a job changed, `runthere logs JOB_ID --tail 200 --json` shows more of its output and `runthere cancel JOB_ID --json` stops it. `runthere jobs --json` lists the newest 20 jobs, the latest last.
 

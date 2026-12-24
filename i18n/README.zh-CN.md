@@ -1,4 +1,4 @@
-<!-- i18n-source: README.md sha256:9f0e24e205b57713 -->
+<!-- i18n-source: README.md sha256:9081fa27f3a2035d -->
 <!-- i18n-languages:start -->
 [English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-TW.md) · 简体中文 · [日本語](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ja.md) · [Español](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.es.md)
 <!-- i18n-languages:end -->
@@ -10,7 +10,7 @@
 
 [![CI](https://github.com/ApoorvSaxena0109/runthere/actions/workflows/ci.yml/badge.svg)](https://github.com/ApoorvSaxena0109/runthere/actions/workflows/ci.yml)
 [![发布版本](https://img.shields.io/github/v/release/ApoorvSaxena0109/runthere)](https://github.com/ApoorvSaxena0109/runthere/releases/latest)
-[![PyPI](https://img.shields.io/pypi/v/runthere)](https://pypi.org/project/runthere/)
+[![PyPI](https://img.shields.io/pypi/v/runthere?cacheSeconds=3600)](https://pypi.org/project/runthere/)
 [![许可证：Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](https://github.com/ApoorvSaxena0109/runthere/blob/main/LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://github.com/ApoorvSaxena0109/runthere/blob/main/pyproject.toml)
 [![平台：Linux、macOS、Windows 客户端](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows%20client-blue.svg)](https://github.com/ApoorvSaxena0109/runthere#readme)
@@ -145,6 +145,8 @@ runthere pair --ip 192.168.1.42 --name laptop
 runthere pair --ip 192.168.1.50 --name desktop
 ```
 
+配对信息按电脑分别保存，因此每一台发送任务的电脑（例如每一台运行智能体的电脑）都要自己与每个工作机配对，并分别用 `--name` 命名。配对码只能用一次：在工作机上运行 `runthere code` 可获得新的配对码。
+
 现在 `runthere check` 会为每台机器显示一行，方便你挑选。（此示例来自同一台测试电脑上的两个工作机，所以数字相同。）
 
 ```text
@@ -161,17 +163,17 @@ runthere run --host desktop -- uname -n
 
 ## 在 AI 智能体中使用
 
-1. 按上文所述，自己完成两台机器的配对。配对码和令牌不应交给智能体处理。
-2. 在运行智能体的机器上，安装随附的指令文件（即 "skill"）：
+1. 按上文所述，自己将每一台运行智能体的电脑与每个工作机配对（用 `--name` 为各个工作机命名）。配对码和令牌不应交给智能体处理。
+2. 在每一台运行智能体的电脑上，安装随附的指令文件（即 "skill"）：
 
 ```bash
 runthere agent install
 ```
 
-3. 让它在那台机器上运行点什么，例如粘贴下面这段：
+3. 让它在某台工作机上运行点什么，例如粘贴下面这段：
 
 ```text
-Run `runthere check`. Then run this project's tests on my other machine with runthere and tell me the result.
+Run `runthere check`. Then run this project's tests on another machine with runthere and tell me the result.
 If this computer is not paired yet, stop and tell me. I will pair it myself.
 ```
 

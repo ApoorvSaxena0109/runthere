@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import RunthereError, Unreachable, access, system, upload
+from .client import ADDRESS_REPLACED
 from .download import printable
 from .report import size_text
 
@@ -115,6 +116,8 @@ def overview(workers: list, directory: Path) -> dict:
             image = status.get("docker_image")  # None: jobs run as the worker's user
             found["docker_image"] = image if isinstance(image, str) else None
             found["docker_network"] = status.get("docker_network")
+            limits = status.get("limits")  # None from an older worker
+            found["limits"] = limits if isinstance(limits, dict) else None
             found["token"] = access.token_report(status, time.time())
         except RunthereError as exc:
             found.update(reachable=not isinstance(exc, Unreachable), error=str(exc))
@@ -230,7 +233,10 @@ def render_overview(data: dict) -> list[str]:
         mark = "*" if worker["default"] else " "
         if worker["error"]:
             what = "unreachable" if not worker["reachable"] else "error"
-            text = f"{what}: {worker['error'].split('. Check')[0]}"
+            short = worker["error"].split(". Check")[0]
+            if ADDRESS_REPLACED in worker["error"][len(short):]:  # cut off with the advice
+                short += f". {ADDRESS_REPLACED}"
+            text = f"{what}: {short}"
         else:
             try:
                 text = f"{_state(worker):<30}{summary(worker)}"

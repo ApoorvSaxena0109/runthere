@@ -1,4 +1,4 @@
-<!-- i18n-source: README.md sha256:9f0e24e205b57713 -->
+<!-- i18n-source: README.md sha256:9081fa27f3a2035d -->
 <!-- i18n-languages:start -->
 [English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-TW.md) · [简体中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-CN.md) · 日本語 · [Español](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.es.md)
 <!-- i18n-languages:end -->
@@ -12,7 +12,7 @@
 
 [![CI](https://github.com/ApoorvSaxena0109/runthere/actions/workflows/ci.yml/badge.svg)](https://github.com/ApoorvSaxena0109/runthere/actions/workflows/ci.yml)
 [![リリース](https://img.shields.io/github/v/release/ApoorvSaxena0109/runthere)](https://github.com/ApoorvSaxena0109/runthere/releases/latest)
-[![PyPI](https://img.shields.io/pypi/v/runthere)](https://pypi.org/project/runthere/)
+[![PyPI](https://img.shields.io/pypi/v/runthere?cacheSeconds=3600)](https://pypi.org/project/runthere/)
 [![ライセンス: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](https://github.com/ApoorvSaxena0109/runthere/blob/main/LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://github.com/ApoorvSaxena0109/runthere/blob/main/pyproject.toml)
 [![対応環境: Linux、macOS、Windows クライアント](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows%20client-blue.svg)](https://github.com/ApoorvSaxena0109/runthere#readme)
@@ -145,6 +145,8 @@ runthere pair --ip 192.168.1.42 --name laptop
 runthere pair --ip 192.168.1.50 --name desktop
 ```
 
+ペアリングはコンピューターごとに保存されます。そのため、作業を送るコンピューター(エージェントが動くコンピューターなど)は、それぞれが個別に各ワーカーとペアリングし、`--name` で各ワーカーに名前を付けます。コードは 1 回しか使えません。ワーカーで `runthere code` を実行すると新しいコードが得られます。
+
 `runthere check` はマシンごとに 1 行ずつ表示するので、そこから選べます。(この例は 1 台のテスト用コンピューター上の 2 つのワーカーによるものなので、数値は同じです。)
 
 ```text
@@ -161,17 +163,17 @@ runthere run --host desktop -- uname -n
 
 ## AI エージェントから使う
 
-1. 上の手順のとおり、2 台のマシンのペアリングは自分で行います。コードやトークンをエージェントに扱わせないでください。
-2. エージェントが動くマシンで、同梱の指示書(「スキル」)をインストールします。
+1. 上の手順のとおり、エージェントが動くすべてのコンピューターと各ワーカーのペアリングは自分で行います(`--name` で各ワーカーに名前を付けます)。コードやトークンをエージェントに扱わせないでください。
+2. エージェントが動く各コンピューターで、同梱の指示書(「スキル」)をインストールします。
 
 ```bash
 runthere agent install
 ```
 
-3. そのマシンで何かを実行するように依頼します。たとえば次の文を貼り付けます。
+3. ワーカー上で何かを実行するように依頼します。たとえば次の文を貼り付けます。
 
 ```text
-Run `runthere check`. Then run this project's tests on my other machine with runthere and tell me the result.
+Run `runthere check`. Then run this project's tests on another machine with runthere and tell me the result.
 If this computer is not paired yet, stop and tell me. I will pair it myself.
 ```
 

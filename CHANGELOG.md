@@ -2,6 +2,21 @@
 
 Notable changes to runthere are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). While the version starts with 0, commands and options may still change between minor versions.
 
+## [Unreleased]
+
+### Changed
+
+- When more than one worker is saved, the line that shows the job ID also names the worker.
+- The `--json` replies of `run` and `wait` name the worker in `job.worker`.
+- With several workers, `check --json` includes each worker's limits in `data.workers`.
+
+### Fixed
+
+- `pair`, `setup` and `login` with `--name` now say when the saved worker of that name had another certificate. If it was another machine, its token stays valid until it is revoked there.
+- When a saved worker cannot be reached at `RUNTHERE_ADDRESS`, or shows another certificate there, the error now mentions the variable.
+- `run --env NAME=VALUE` also notes that the value is visible to other users when it is a URL with a password, or the name has `PAT` as a word.
+- The reference and the agent skill say that `next` is null once `run --detach` has submitted the job, and the skill says where to look for a worker's tools.
+
 ## [0.1.0] - 2026-12-24
 
 First release.

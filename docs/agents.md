@@ -52,11 +52,11 @@ This writes the skill to `~/.agents/skills/runthere`, the folder for Codex, Curs
 **5. Check.** Paste this to the agent:
 
 ```text
-Run `runthere check`. Then run this project's tests on my other machine with runthere and tell me the result.
+Run `runthere check`. Then run this project's tests on another machine with runthere and tell me the result.
 If this computer is not paired yet, stop and tell me. I will pair it myself.
 ```
 
-With several workers, pair each with `--name`. `check` then lists them all, and the agent picks one with `--host NAME`.
+With several workers, pair each with `--name`. Pairings are saved per computer, so each computer an agent runs on pairs with each worker itself. `check` then lists them all, and the agent picks one with `--host NAME`; `check --host NAME` also shows that worker's tools. With `--json`, `job.worker` in the reply of `run` and `wait` names the worker the job is on.
 
 ## The loop an agent follows
 

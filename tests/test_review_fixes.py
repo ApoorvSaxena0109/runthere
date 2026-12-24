@@ -3,20 +3,36 @@
 import argparse
 import contextlib
 import io
+import json
 import os
+import re
 import shlex
 import sys
+import threading
 import time
 import unittest
 from unittest import mock
 
 import test_windows as windows
+from test_cli import free_port
 from test_next import JsonCase
 from test_results_cli import ResultCommandCase
 from workercase import WorkerCase
 
-from runthere import RunthereError, download, portable, remote, report, system, workspace
+from runthere import (RunthereError, cli, download, portable, records, remote, report, security,
+                      system, workspace)
 from runthere.jobs import FINISHED
+from runthere.server import WorkerServer
+
+
+def second_server(case) -> WorkerServer:
+    """Another machine, with a certificate of its own."""
+    (case.root / "server2").mkdir()
+    server = WorkerServer(("127.0.0.1", 0), case.root / "server2", max_upload_mb=8)
+    threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True).start()
+    case.addCleanup(server.server_close)
+    case.addCleanup(server.shutdown)
+    return server
 
 
 @unittest.skipIf(os.name == "nt", "the worker needs Linux or macOS")
@@ -128,6 +144,158 @@ class CommandTests(ResultCommandCase):
     def test_following_logs_starts_at_the_tail_asked_for(self):
         _, job = self.run_job("echo one; echo two; echo three")
         self.assertEqual(self.ok("logs", job, "-f", "--tail", "2"), "two\nthree\n")
+
+@unittest.skipIf(os.name == "nt", "the worker needs Linux or macOS")
+class ReplacedWorkerTests(WorkerCase):
+    def pair_as_box(self, server) -> str:
+        said = io.StringIO()
+        words = ["pair", "--ip", "127.0.0.1", "--port", str(server.server_address[1]),
+                 "--code", server.auth.create_code(), "--name", "box"]
+        with contextlib.redirect_stderr(said), contextlib.redirect_stdout(said):
+            self.assertEqual(cli.main(words), 0, said.getvalue())
+        return said.getvalue()
+
+    def test_a_name_saved_with_another_certificate_is_said(self):
+        other = second_server(self)
+        first = self.pair_as_box(self.server)
+        self.assertNotIn("revoke", first)
+        token_id = re.search(r"Paired\. Token (\w+):", first)[1]
+        second = self.pair_as_box(other)
+        # It may as well be the same machine after `worker reset`, so neither is claimed.
+        for expected in ("'box' was saved with another certificate",
+                         f"127.0.0.1:{self.server.server_address[1]}",
+                         "If that was a different machine", "stays valid",
+                         f"`runthere revoke {token_id}`",
+                         "After `runthere worker reset` there is nothing to revoke"):
+            self.assertIn(expected, second)
+        self.assertNotIn("rt_", second)
+        self.assertNotIn("revoke", self.pair_as_box(other))  # the same machine again
+
+    def test_without_the_token_id_the_command_that_lists_them_is_named(self):
+        old = security.encode_token("10.0.0.1", 7722, "aa" * 32, "old-secret")
+        new = security.encode_token("10.0.0.2", 7722, "bb" * 32, "new-secret")
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said):
+            cli.save_host("box", old, replace=True)
+            self.assertEqual(said.getvalue(), "")
+            cli.save_host("box", new, replace=True)
+        for expected in ("10.0.0.1:7722", "`runthere tokens`", "`runthere revoke <ID>`"):
+            self.assertIn(expected, said.getvalue())
+        for secret in (old, new, "old-secret", "new-secret"):
+            self.assertNotIn(secret, said.getvalue())
+
+
+@unittest.skipIf(os.name == "nt", "the worker needs Linux or macOS")
+class WhichWorkerTests(JsonCase):
+    def test_with_one_worker_the_line_is_as_it_was_and_json_names_it(self):
+        result = self.cli("run", "--", "true")
+        self.assertRegex(result.stderr,
+                         r"(?m)^runthere: job [0-9a-f]{12} on 127\.0\.0\.1: true$")
+        done = self.json("run", "--json", "--", "true")
+        sent = self.json("run", "--detach", "--json", "--", "true")
+        waited = self.json("wait", sent["job"]["id"], "--json")
+        self.assertEqual([r["job"]["worker"] for r in (done, sent, waited)], ["box"] * 3)
+
+    def test_a_worker_from_the_environment_that_is_not_saved_has_no_name(self):
+        other = second_server(self)
+        token = security.encode_token("127.0.0.1", other.server_address[1], other.fingerprint,
+                                      other.auth.issue("env")[1])
+        done = self.json("run", "--json", "--", "true", env={"RUNTHERE_TOKEN": token})
+        self.assertIsNone(done["job"]["worker"])
+
+    def test_with_several_workers_each_job_says_which(self):
+        self.login("gpu", second_server(self))
+        for options, name in (([], "box"), (["--host", "gpu"], "gpu")):
+            result = self.cli("run", *options, "--", "true")
+            self.assertRegex(result.stderr, rf"(?m)^runthere: job [0-9a-f]{{12}} on {name} "
+                                            r"\(127\.0\.0\.1\): true$")
+            done = self.json("run", "--json", *options, "--", "true")
+            sent = self.json("run", "-d", "--json", *options, "--", "true")
+            waited = self.json("wait", sent["job"]["id"], "--json")  # found by its record
+            self.assertEqual([r["job"]["worker"] for r in (done, sent, waited)], [name] * 3)
+
+    def wait_while(self, change: tuple, *words: str) -> dict:
+        """`wait --json`, with the saved workers changed while it is waiting."""
+        real = cli.await_job
+
+        def meanwhile(*args, **kwargs):
+            self.ok(*change)
+            return real(*args, **kwargs)
+
+        out = io.StringIO()
+        with mock.patch.object(cli, "await_job", meanwhile), contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(io.StringIO()):
+            cli.main(["wait", *words, "--json"])
+        return json.loads(out.getvalue())
+
+    def test_a_worker_forgotten_during_a_wait_still_gives_its_results(self):
+        self.login("gpu", second_server(self))
+        sent = self.json("run", "-d", "--json", "--host", "gpu", "--", "sh", "-c", "echo 1 > out")
+        reply = self.wait_while(("forget", "gpu"), sent["job"]["id"], "--host", "gpu", "-o", "out")
+        self.assertEqual((reply["exit_code"], reply["downloaded"]), (0, ["out"]), reply["error"])
+        self.assertEqual(reply["job"]["worker"], "gpu")
+
+    def test_the_default_changed_during_a_wait_does_not_rename_the_worker(self):
+        self.login("gpu", second_server(self))
+        job = self.json("run", "-d", "--json", "--", "true")["job"]["id"]
+        records.forget(job)  # as for a job sent from another computer
+        self.assertEqual(self.wait_while(("use", "gpu"), job)["job"]["worker"], "box")
+
+
+@unittest.skipIf(os.name == "nt", "the worker needs Linux or macOS")
+class AddressOverrideTests(ResultCommandCase):
+    SAID = "The saved address was replaced by RUNTHERE_ADDRESS."
+
+    def test_an_error_at_the_overriding_address_names_the_variable(self):
+        other = second_server(self)
+        closed = f"127.0.0.1:{free_port()}"
+        for address, problem in ((closed, "cannot reach"),
+                                 (f"127.0.0.1:{other.server_address[1]}", "certificate")):
+            result = self.cli("run", "--", "true", env={"RUNTHERE_ADDRESS": address})
+            self.assertEqual(result.returncode, 125, result.stderr)
+            self.assertIn(problem, result.stderr)
+            self.assertIn(self.SAID, result.stderr)
+        self.login("gpu", other)
+        result = self.cli("check", env={"RUNTHERE_ADDRESS": closed})
+        self.assertRegex(result.stdout, r"box +unreachable: .*" + re.escape(self.SAID))
+        self.assertEqual(result.stdout.count("RUNTHERE_ADDRESS"), 1)  # not for `gpu`
+
+
+@unittest.skipIf(os.name == "nt", "the worker needs Linux or macOS")
+class OverviewLimitTests(ResultCommandCase):
+    def test_an_overview_has_the_limits_of_each_worker(self):
+        self.login("gpu", second_server(self))
+        workers = json.loads(self.ok("check", "--json"))["data"]["workers"]
+        there = json.loads(self.ok("check", "--host", "gpu", "--json"))["data"]["there"]
+        self.assertEqual([w.get("limits") for w in workers], [there["limits"]] * 2)
+
+
+class VisibleValueTests(unittest.TestCase):
+    def said(self, item: str) -> str:
+        errors = io.StringIO()
+        with contextlib.redirect_stderr(errors):
+            cli.parse_env([item])
+        return errors.getvalue()
+
+    def test_a_url_with_a_password_and_a_pat_are_pointed_out(self):
+        for item in ("DATABASE_URL=postgres://user:hunter2@db/app",
+                     "CACHE=redis://:hunter2@cache:6379/0",
+                     "PIP_INDEX_URL=https://me:hunter2@pypi.example/simple",
+                     "GH_PAT=hunter2", "PAT=hunter2", "azure_pat_ci=hunter2"):
+            with self.subTest(item=item):
+                said = self.said(item)
+                self.assertIn("visible to other users", said)
+                self.assertNotIn("hunter2", said)
+        for item in ("PATH=/usr/bin", "PYTHONPATH=src", "PATTERN=a", "COMPAT=1",
+                     "URL=https://example.org:8080/a@b", "URL=ssh://git@example.org/x",
+                     "URL=http://[::1]:80/", "TO=a:b@example.org"):
+            with self.subTest(item=item):
+                self.assertEqual(self.said(item), "")
+
+    def test_a_long_value_does_not_hold_up_the_command(self):
+        started = time.monotonic()
+        self.assertEqual(self.said("DATA=" + "a" * 100_000), "")
+        self.assertLess(time.monotonic() - started, 5)
 
 
 if __name__ == "__main__":

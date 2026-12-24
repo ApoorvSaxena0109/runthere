@@ -1,4 +1,4 @@
-<!-- i18n-source: README.md sha256:9f0e24e205b57713 -->
+<!-- i18n-source: README.md sha256:9081fa27f3a2035d -->
 <!-- i18n-languages:start -->
 [English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · 繁體中文 · [简体中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-CN.md) · [日本語](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ja.md) · [Español](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.es.md)
 <!-- i18n-languages:end -->
@@ -10,7 +10,7 @@
 
 [![CI](https://github.com/ApoorvSaxena0109/runthere/actions/workflows/ci.yml/badge.svg)](https://github.com/ApoorvSaxena0109/runthere/actions/workflows/ci.yml)
 [![版本發布](https://img.shields.io/github/v/release/ApoorvSaxena0109/runthere)](https://github.com/ApoorvSaxena0109/runthere/releases/latest)
-[![PyPI](https://img.shields.io/pypi/v/runthere)](https://pypi.org/project/runthere/)
+[![PyPI](https://img.shields.io/pypi/v/runthere?cacheSeconds=3600)](https://pypi.org/project/runthere/)
 [![授權條款：Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](https://github.com/ApoorvSaxena0109/runthere/blob/main/LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://github.com/ApoorvSaxena0109/runthere/blob/main/pyproject.toml)
 [![平台：Linux、macOS、Windows 用戶端](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows%20client-blue.svg)](https://github.com/ApoorvSaxena0109/runthere#readme)
@@ -145,6 +145,8 @@ runthere pair --ip 192.168.1.42 --name laptop
 runthere pair --ip 192.168.1.50 --name desktop
 ```
 
+配對資料是每台電腦各自儲存的，因此每一台要送出工作的電腦（例如每一台執行代理的電腦）都要自己和每個工作端配對，並分別用 `--name` 命名。配對碼只能使用一次：在工作端執行 `runthere code` 可取得新的配對碼。
+
 現在 `runthere check` 會為每台機器各顯示一行，方便你挑選。（這個範例來自同一台測試電腦上的兩個工作端，所以數字相同。）
 
 ```text
@@ -161,17 +163,17 @@ runthere run --host desktop -- uname -n
 
 ## 讓 AI 代理使用
 
-1. 依照上面的步驟，自己把兩台機器配對好。代理不應該經手配對碼或權杖。
-2. 在執行代理的機器上，安裝內附的操作說明（即一個「skill」）：
+1. 依照上面的步驟，自己把每一台執行代理的電腦和每個工作端配對好（用 `--name` 為各個工作端命名）。代理不應該經手配對碼或權杖。
+2. 在每一台執行代理的電腦上，安裝內附的操作說明（即一個「skill」）：
 
 ```bash
 runthere agent install
 ```
 
-3. 請它在那台機器上執行點什麼，例如貼上這段：
+3. 請它在某個工作端上執行點什麼，例如貼上這段：
 
 ```text
-Run `runthere check`. Then run this project's tests on my other machine with runthere and tell me the result.
+Run `runthere check`. Then run this project's tests on another machine with runthere and tell me the result.
 If this computer is not paired yet, stop and tell me. I will pair it myself.
 ```
 

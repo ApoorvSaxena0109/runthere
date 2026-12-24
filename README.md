@@ -9,7 +9,7 @@ English · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main
 
 [![CI](https://github.com/ApoorvSaxena0109/runthere/actions/workflows/ci.yml/badge.svg)](https://github.com/ApoorvSaxena0109/runthere/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/ApoorvSaxena0109/runthere)](https://github.com/ApoorvSaxena0109/runthere/releases/latest)
-[![PyPI](https://img.shields.io/pypi/v/runthere)](https://pypi.org/project/runthere/)
+[![PyPI](https://img.shields.io/pypi/v/runthere?cacheSeconds=3600)](https://pypi.org/project/runthere/)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](https://github.com/ApoorvSaxena0109/runthere/blob/main/LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://github.com/ApoorvSaxena0109/runthere/blob/main/pyproject.toml)
 [![Platforms: Linux, macOS, Windows client](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows%20client-blue.svg)](https://github.com/ApoorvSaxena0109/runthere#readme)
@@ -142,6 +142,8 @@ runthere pair --ip 192.168.1.42 --name laptop
 runthere pair --ip 192.168.1.50 --name desktop
 ```
 
+Pairings are saved per computer, so each computer that sends work, such as each one an agent runs on, pairs with each worker itself, with `--name` for each. A code works once: `runthere code` on the worker gives a new one.
+
 `runthere check` now shows one line for each, so you can pick. (This example comes from two workers on one test computer, so the figures match.)
 
 ```text
@@ -158,17 +160,17 @@ Without `--host`, the default is used (marked `*`; change it with `runthere use 
 
 ## Use it from an AI agent
 
-1. Pair the two machines yourself, as above. An agent should not handle codes or tokens.
-2. On the machine where the agent runs, install the bundled instructions (a "skill"):
+1. Pair every computer an agent runs on with each worker yourself, as above (`--name` names each worker). An agent should not handle codes or tokens.
+2. On each computer where an agent runs, install the bundled instructions (a "skill"):
 
 ```bash
 runthere agent install
 ```
 
-3. Ask it to run something there, for example by pasting this:
+3. Ask it to run something on a worker, for example by pasting this:
 
 ```text
-Run `runthere check`. Then run this project's tests on my other machine with runthere and tell me the result.
+Run `runthere check`. Then run this project's tests on another machine with runthere and tell me the result.
 If this computer is not paired yet, stop and tell me. I will pair it myself.
 ```
 
