@@ -46,7 +46,7 @@ class CliTests(unittest.TestCase):
         with open(log, "w") as out:
             server = subprocess.Popen(
                 [sys.executable, "-m", "runthere", "serve", "--bind", "127.0.0.1",
-                 "--port", str(self.port)],
+                 "--port", str(self.port), "--no-keep-awake"],
                 env=environment(self.worker_home), stdout=out, stderr=subprocess.STDOUT,
             )
         self.addCleanup(server.wait, 15)

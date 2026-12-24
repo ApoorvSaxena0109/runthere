@@ -7,6 +7,7 @@ runthere exists to run commands sent from another machine. **Treat a token like 
 - [Who is trusted](#who-is-trusted)
 - [How access is protected](#how-access-is-protected)
 - [What is not protected](#what-is-not-protected)
+- [The background service](#the-background-service)
 - [What is stored where](#what-is-stored-where)
 - [Limits on connections and requests](#limits-on-connections-and-requests)
 - [Recommendations](#recommendations)
@@ -53,6 +54,16 @@ runthere exists to run commands sent from another machine. **Treat a token like 
 - **A job's output is stored and shown as it is.** A job that prints a secret leaves it in the log until the job is removed, and terminal escape sequences in a job's output reach your terminal. Docker also shows a running container's environment to anyone who can use `docker`.
 - **Anyone who can reach the port can disturb the worker.** They can use up the 5 pairing attempts, forcing you to create a new code, or hold connections open so that real requests are refused for a while.
 
+## The background service
+
+`runthere service install` turns the worker into a listener that is there without anyone starting it: at login, or with `--boot` from startup, until `runthere service remove`. No other command installs it. It asks before writing anything (unless given `--yes`), refuses to run as root and, as a guard against accidents rather than a barrier, refuses from inside a job.
+
+- Every live token keeps working, including while you are away. Check `runthere tokens` and revoke what you do not use.
+- The service opens no pairing code.
+- `--tunnel` keeps the port reachable to every account on that SSH server, all the time.
+- The service file holds the names and values of the shell variables jobs may see (such as `PATH`), not names that look like secrets. The command prints which.
+- Jobs run as your user, so without `--docker` a job can change or add services of its own, including this one.
+
 ## What is stored where
 
 runthere keeps its files in `~/.runthere`, or in `RUNTHERE_HOME`. The folder is readable by its owner only. On a Windows client it is protected by your profile folder's permissions instead: `%USERPROFILE%\.runthere` is readable by you, administrators and the system, and if you point `RUNTHERE_HOME` elsewhere, choose a folder other users cannot read.
@@ -83,7 +94,7 @@ A token is a single string that holds the worker's address and port, its certifi
 - Use `runthere serve --bind 127.0.0.1` when only the tunnel needs access. With a tunnel, the other users of that server can also reach the forwarded port; they still need a token or a pairing code.
 - Use `--docker` if anyone else, including an autonomous agent, holds a token.
 - Give each agent its own short-lived token: `runthere new-token --name agent --token-days 7`.
-- Stop `runthere serve` when you are not using it.
+- Stop `runthere serve` when you are not using it, and remove the background service from machines you no longer send work to.
 
 ## If a token leaks
 

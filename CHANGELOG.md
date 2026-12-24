@@ -15,6 +15,8 @@ First release.
 - **Comparing machines.** `runthere check` (alias `status`) compares this machine with the worker: hardware, tools, link speed and upload size. With several saved workers it lists them all.
 - **Access that lasts while you use it.** A token from pairing now ends after 30 days without use, and at the latest 180 days after pairing; the worker shows these terms with the code. `serve` and `code` accept `--max-days` and `--no-renew`. `check` shows your dates, `run` and `check` warn near the end, and `tokens` shows when and from where each token was last used.
 - **The owner stays in charge.** On the worker, `runthere worker status`, `pause`, `resume`, `cancel`, `stop` and `log` show and control what runs there.
+- **A worker that is there tomorrow, if you ask.** `runthere service install`, `status` and `remove` set up an opt-in background service (systemd or launchd), with `--boot`, `--tunnel` and `--stay-awake` as separate choices. Nothing is installed without a yes.
+- **Awake while it works.** `serve` keeps the machine from sleeping while a job runs on mains power; `--stay-awake` and `--no-keep-awake` change that.
 - **Several workers**, managed with `hosts`, `use`, `forget` and `--host`.
 - **For programs and AI agents.** `--json` prints one object with the outcome and the next command to run; exit codes are fixed; `runthere agent install` and `agent show` provide instructions for coding agents.
 - `runthere tunnel` for a client that cannot reach the worker directly, over SSH.
@@ -32,7 +34,7 @@ First release.
 - Without `--docker`, a job can do anything the worker's user can, and nothing limits what a job uses. See [the security model](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/security.md).
 - The worker needs Linux or macOS. Windows can only be the client.
 - Not yet tried between two physical machines, on macOS or on GPU hardware.
-- There is no background service: `runthere serve` stops when its terminal closes.
+- The background service has been tested with stand-ins for systemd, launchd and ssh, not through a real logout, restart or sleep.
 - There has been no outside security audit.
 
 [0.1.0]: https://github.com/ApoorvSaxena0109/runthere/releases/tag/v0.1.0

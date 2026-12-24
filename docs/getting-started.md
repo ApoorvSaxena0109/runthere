@@ -260,15 +260,30 @@ runthere never chooses a machine for you. A command that takes a job ID finds th
 
 ## Keep the worker running
 
-`runthere serve` runs until you press Ctrl+C or close its terminal; running jobs are then cancelled. There is no background service yet. To keep it going after the terminal closes, start it under tmux, or:
+`runthere serve` runs until you press Ctrl+C or close its terminal; running jobs are then cancelled. To set the worker up once and leave it, run this there, after stopping any `serve` that is open:
 
 ```bash
-nohup runthere serve > runthere.log 2>&1 &
+runthere service install
 ```
 
-The log holds the pairing code, so keep it private. Stop that `serve` with `kill` and its process ID. Make sure the machine does not go to sleep while it works.
+It lists what it will write, the address it will listen on, who can reach it and how many tokens can run commands, and writes nothing until you type `yes`. It installs a systemd user service on Linux or a launch agent on macOS, never as root. No pairing code is left open: run `runthere code` when you want to pair a machine.
 
-The worker keeps its certificate and tokens in `~/.runthere`, so after a restart paired clients still work, unless the worker's address changed. For a new address, set `RUNTHERE_ADDRESS=new-ip:7722` on the client, or pair again.
+| Option | What it adds |
+|---|---|
+| `--boot` | Linux only: run from startup, with nobody logged in (turns on lingering for your account) |
+| `--tunnel you@server` | Keep the SSH reverse tunnel open and reconnect it. Needs key login that works without typing anything |
+| `--stay-awake` | Do not sleep while on mains power, even when idle |
+
+```bash
+runthere service status    # is it running, and will it survive a logout or restart?
+runthere service remove    # stop it and delete its files; tokens and job files stay
+```
+
+What it cannot do: a closed lid, a flat battery, the desktop's own power settings or a person can still suspend the machine, and nothing can reach it then. Without `--stay-awake` an idle machine may also go to sleep. Without `--boot`, and always on macOS, it starts only once you log in. A machine that asks for a disk password at startup waits for someone to type it. After upgrading runthere, run `service install` again, with the same options.
+
+The service is new: it is tested with stand-ins for systemd, launchd and ssh, and has not yet been run through a logout, a restart or a sleep on a real machine. Check `runthere service status` after the first of each.
+
+Without the service, start `serve` under tmux to keep it going after the terminal closes. The worker keeps its certificate and tokens in `~/.runthere`, so after a restart paired clients still work, unless the worker's address changed. For a new address, set `RUNTHERE_ADDRESS=new-ip:7722` on the client, or pair again.
 
 ## Stay in charge of the worker
 
@@ -310,7 +325,7 @@ Revoking refuses new requests and cancels that token's jobs. `runthere revoke --
 
 ## Uninstall
 
-1. Stop `runthere serve` with Ctrl+C. Uninstalling does not stop it.
+1. If you installed the background service, run `runthere service remove` first: once runthere is gone, the command that removes it is gone too. Otherwise stop `runthere serve` with Ctrl+C. Uninstalling stops neither.
 2. Remove the program: `uv tool uninstall runthere` or `pipx uninstall runthere`.
 3. Delete `~/.runthere` (or your `RUNTHERE_HOME` folder). It holds the keys, tokens, job files and caches.
 4. If you installed the agent skill, delete `~/.agents/skills/runthere` and `~/.claude/skills/runthere` (under `CLAUDE_CONFIG_DIR` if you set it), and the same two folders in any project where you used `--project`.

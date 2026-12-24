@@ -404,7 +404,7 @@ class ServeTests(JobCase):
         with open(log, "w") as out:
             server = subprocess.Popen(
                 [sys.executable, "-m", "runthere", "serve", "--bind", "127.0.0.1",
-                 "--port", str(port)],
+                 "--port", str(port), "--no-keep-awake"],
                 env=environment(home), stdout=out, stderr=subprocess.STDOUT,
                 preexec_fn=lambda: [signal.signal(s, signal.SIG_DFL)
                                     for s in (signal.SIGINT, signal.SIGHUP)],

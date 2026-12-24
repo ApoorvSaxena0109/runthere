@@ -58,6 +58,7 @@ runthere 0.1.0 is sharing this machine (laptop)
   address      192.168.1.42   port 7722
   isolation    none: jobs run as you
   fingerprint  0e0f51542e74c985...
+  sleep        not held now; held while jobs run on mains power (sleep and idle)
 
     Pairing code:  DTWJ-KXTH
 
@@ -68,7 +69,7 @@ runthere 0.1.0 is sharing this machine (laptop)
   If it cannot connect at all, allow TCP port 7722 through this machine's firewall.
 ```
 
-Leave it running.
+Leave it running, or later [set it up once as a background service](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#keep-the-worker-running).
 
 ### 2. On the client: pair
 
@@ -159,6 +160,7 @@ The skill goes where Claude Code, Codex, Cursor and Gemini CLI look for skills; 
 - **Take access back** on the worker: `runthere tokens` lists the tokens, `runthere revoke <token-id>` withdraws one. Access from pairing also ends by itself: after 30 days without use, and at the latest 180 days after pairing (`serve --no-renew` for a fixed 30 days).
 - **See and control what runs** on the worker: `runthere worker status` shows who has access and what is running, `runthere worker pause` holds new work, `cancel` stops a job and `log` shows what happened.
 - **Stop sharing** with Ctrl+C in the terminal that runs `runthere serve`, or with `runthere worker stop`.
+- **Nothing runs in the background unless you ask.** `runthere service install` keeps a worker running without a terminal, after a yes from you; `runthere service remove` takes it away.
 
 [What is protected and what is not](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/security.md). Report vulnerabilities as described in [SECURITY.md](https://github.com/ApoorvSaxena0109/runthere/blob/main/SECURITY.md).
 

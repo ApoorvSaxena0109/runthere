@@ -7,7 +7,9 @@ Needs Linux with unprivileged user namespaces, and `ip` from iproute2. The scrip
 in namespaces of its own, where it may invent the host names and addresses that appear on the
 website: two workers (`desktop` and `homelab`) and a client, on a network that exists only there.
 Nothing outside is changed and every process ends with the script. The home folders are made in a
-temporary file system, so no real path or user name can reach the output.
+temporary file system, so no real path or user name can reach the output. The system's power
+manager cannot be reached from there, so a stand-in `systemd-inhibit` grants the sleep lock, as an
+ordinary desktop session does.
 """
 
 import json
@@ -151,6 +153,9 @@ def capture(packages):
     wrapper = BASE / "bin" / "runthere"
     wrapper.write_text('#!/bin/sh\nexec "%s" -m runthere "$@"\n' % sys.executable)
     wrapper.chmod(0o755)
+    inhibit = BASE / "bin" / "systemd-inhibit"
+    inhibit.write_text('#!/bin/sh\nwhile [ "${1#--}" != "$1" ]; do shift; done\nexec "$@"\n')
+    inhibit.chmod(0o755)
     homes = {name: BASE / name for name in ("desktop", "homelab", USER)}
     for home in homes.values():
         home.mkdir()

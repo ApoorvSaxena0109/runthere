@@ -54,7 +54,8 @@ class WorkerServer(ThreadingHTTPServer):
 
     def __init__(self, address: tuple[str, int], directory: Path, *, slots: int = 1,
                  docker_image: str | None = None, docker_gpus: bool = False,
-                 max_upload_mb: int = 4096, keep_days: float = 7):
+                 max_upload_mb: int = 4096, keep_days: float = 7, keeper=None):
+        self.keeper = keeper  # holds off sleep; None leaves sleep alone
         self.keep_days = keep_days
         self.next_purge = 0.0
         self.connections = threading.BoundedSemaphore(MAX_CONNECTIONS)
@@ -84,10 +85,20 @@ class WorkerServer(ThreadingHTTPServer):
 
     def service_actions(self) -> None:
         owner.apply_flags(self.control, self)  # what the owner asked for from a terminal
+        if self.keeper:  # never waits, never raises
+            self.keeper.update(self._has_work())
         if time.monotonic() >= self.next_purge:
             self.next_purge = time.monotonic() + 3600
             # Deleting can take long, and this is the thread that accepts connections.
             threading.Thread(target=self._collect, daemon=True).start()
+
+    def _has_work(self) -> bool:
+        """An upload or a job is under way. Waiting jobs of a paused worker are not."""
+        with self.uploading_lock:
+            if sum(self.uploading.values()):
+                return True
+        queued, running = self.jobs.waiting_and_running()
+        return running > 0 or (queued > 0 and self.control.paused() is None)
 
     def _collect(self) -> None:
         self.jobs.purge(self.keep_days)
@@ -148,6 +159,8 @@ class WorkerServer(ThreadingHTTPServer):
         super().server_close()
         if hasattr(self, "jobs"):
             self.jobs.shutdown()
+        if getattr(self, "keeper", None):  # after the jobs have stopped
+            self.keeper.close()
 
 
 def _linger(connection: socket.socket, limit: int) -> None:

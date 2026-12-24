@@ -20,8 +20,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import (DEFAULT_PORT, OutOfTime, RunthereError, __version__, access, agent, check,
-               download, owner, portable, records, report, security, system)
+               download, owner, portable, records, report, security, service, system)
 from .auth import WorkerAuth
+from .awake import Keeper
 from .client import Unreachable, Worker, pair
 from .jobs import FINISHED, SECRET_NAME, find_docker
 from .store import home, private_dir, read_json, server_dir, write_json
@@ -234,14 +235,29 @@ def serve_hints(bind: str, addresses: list, port: int) -> list:
     return lines
 
 
+def service_command(args) -> str:
+    """The `service install` that shares this machine the way `serve` was asked to."""
+    parts = ["runthere", "service", "install"]
+    if args.docker:
+        parts += ["--docker", args.docker]
+    if args.docker_gpus:
+        parts.append("--docker-gpus")
+    if args.slots != 1:
+        parts += ["--slots", str(args.slots)]
+    if args.stay_awake:
+        parts.append("--stay-awake")
+    return shlex.join(parts)
+
+
 def cmd_serve(args) -> int:
     from .server import WorkerServer
 
     directory = server_dir()
     instance = open(directory / "serve.lock", "a")
     if not owner.acquire_serve_lock(instance):  # retried: `worker status` probes it
-        raise RunthereError("`runthere serve` is already running on this machine. For a new "
-                            "pairing code:  runthere code")
+        raise RunthereError("`runthere serve` is already running on this machine (the "
+                            "background service, if `runthere service status` says so). For a "
+                            "new pairing code:  runthere code")
     control = owner.Control(directory)
     control.clear_stop()  # a request meant for an earlier server
     control.clear_running()
@@ -251,11 +267,12 @@ def cmd_serve(args) -> int:
     if args.docker_gpus and not args.docker:
         raise RunthereError("--docker-gpus only makes sense together with --docker")
 
+    keeper = None if args.no_keep_awake else Keeper(args.stay_awake)
     try:
         server = WorkerServer(
             (args.bind, args.port), directory, slots=args.slots, docker_image=args.docker,
             docker_gpus=args.docker_gpus, max_upload_mb=args.max_upload_mb,
-            keep_days=args.keep_days,
+            keep_days=args.keep_days, keeper=keeper,
         )
     except OSError as exc:
         other = (f". Try another port:  runthere serve --port {args.port + 1}"
@@ -269,11 +286,15 @@ def cmd_serve(args) -> int:
     say(f"  address      {', '.join(addresses)}   port {args.port}")
     say(f"  isolation    {'Docker image ' + args.docker if args.docker else 'none: jobs run as ' + getpass.getuser()}")
     say(f"  fingerprint  {server.fingerprint[:16]}...")
+    say(f"  sleep        {keeper.startup_line() if keeper else 'not managed (--no-keep-awake)'}")
     if not args.no_code:
         open_pairing(server.auth, args)
         for line in serve_hints(args.bind, addresses, args.port):
             say(line)
     say("\n  Or create a token here and paste it there:  runthere new-token")
+    if sys.stderr.isatty():  # not when a service or a log file is reading
+        say("  To keep it running after you close this window: Ctrl+C, then "
+            + service_command(args))
     say("\nWaiting for jobs. Press Ctrl+C to stop.")
 
     # One ignored from outside (nohup, a background shell) stays ignored.
@@ -1117,7 +1138,7 @@ def cmd_rm(args) -> int:
 
 
 WORKER_COMMANDS = (cmd_serve, cmd_code, cmd_new_token, cmd_tokens, cmd_revoke, cmd_tunnel,
-                   *owner.COMMANDS)
+                   *owner.COMMANDS, *service.COMMANDS)
 
 
 def refuse_on_windows(args) -> None:
@@ -1217,6 +1238,11 @@ def build_parser() -> Parser:
     sub.add_argument("--keep-days", type=number(float, 0, 100_000, "a number of days, 0 or more"),
                      default=7, help="delete finished jobs after this long (default 7)")
     sub.add_argument("--no-code", action="store_true", help="do not open pairing on start")
+    awake = sub.add_mutually_exclusive_group()
+    awake.add_argument("--stay-awake", action="store_true",
+                       help="do not sleep while on mains power, even when idle")
+    awake.add_argument("--no-keep-awake", action="store_true",
+                       help="leave sleep alone, even while a job runs")
     code_options(sub)
 
     code_options(command("code", cmd_code, "[worker] show a new pairing code"))
@@ -1231,6 +1257,10 @@ def build_parser() -> Parser:
     sub.add_argument("token_id", nargs="?")
     sub.add_argument("--all", action="store_true")
     owner.add_parser(commands)
+    background = "[worker] keep the worker running in the background (opt-in)"
+    sub = commands.add_parser("service", help=background, description=background)
+    sub.set_defaults(command_name="service")
+    service.add_arguments(sub)
     sub = command("tunnel", cmd_tunnel, "[worker] let an SSH server reach this machine")
     sub.add_argument("target", help="user@server, as you would give it to ssh")
     sub.add_argument("--port", type=port_number, default=DEFAULT_PORT)

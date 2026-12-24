@@ -65,7 +65,7 @@ Messages from runthere start with `runthere:`. Find yours below. `runthere check
 | Message | What to do |
 |---|---|
 | `'python' was not found on the worker (try python3)` | Write `python3`. |
-| `'...' was not found on the worker` | The program is not on the worker, or not on the `PATH` that `runthere serve` was started with. Install it there, or activate its environment and restart `serve`. |
+| `'...' was not found on the worker` | The program is not on the worker, or not on the `PATH` that `runthere serve` was started with. Install it there, or activate its environment and restart `serve` (for the background service, run `runthere service install` again from that shell). |
 | A Python module is missing | Jobs use the worker's Python. Activate the environment before `runthere serve`. See [Dependencies](getting-started.md#dependencies-and-large-data). |
 | `python3 -m venv` fails about `ensurepip` | On Debian and Ubuntu, run `sudo apt install python3-venv` on the worker. |
 | Under `--docker`, your command is passed to another program | The image has an entrypoint, which applies as with `docker run`. Use another image. |

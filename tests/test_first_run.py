@@ -111,7 +111,7 @@ class StartingOutTests(Command):
         lock = open(server_dir() / "serve.lock", "a")
         self.addCleanup(lock.close)
         fcntl.flock(lock, fcntl.LOCK_EX)
-        code, _, err = self.run_command("serve", "--bind", "127.0.0.1")
+        code, _, err = self.run_command("serve", "--bind", "127.0.0.1", "--no-keep-awake")
         self.assertEqual(code, 125)
         self.assertIn("runthere code", err)
 
@@ -120,7 +120,8 @@ class StartingOutTests(Command):
             taken.bind(("127.0.0.1", 0))
             taken.listen()
             port = taken.getsockname()[1]
-            code, _, err = self.run_command("serve", "--bind", "127.0.0.1", "--port", str(port))
+            code, _, err = self.run_command("serve", "--bind", "127.0.0.1", "--port", str(port),
+                                            "--no-keep-awake")
         self.assertEqual(code, 125)
         self.assertIn(f"runthere serve --port {port + 1}", err)
 

@@ -18,7 +18,7 @@ New to runthere? Read [Getting started](getting-started.md) first.
 
 ### `runthere serve`
 
-Share this machine. Runs until Ctrl+C, SIGTERM or a closed terminal, then cancels running jobs. If it is killed outright, jobs keep running until `serve` is started again, which stops them (see the [security model](security.md)).
+Share this machine. Runs until Ctrl+C, SIGTERM, a closed terminal or `runthere worker stop`, then cancels running jobs. If it is killed outright, jobs keep running until `serve` is started again, which stops them (see the [security model](security.md)).
 
 | Option | Default | Meaning |
 |---|---|---|
@@ -30,12 +30,16 @@ Share this machine. Runs until Ctrl+C, SIGTERM or a closed terminal, then cancel
 | `--max-upload-mb N` | `4096` | Largest project accepted, adding up the size of every file. Each token may keep twice this in uploaded files |
 | `--keep-days N` | `7` | Delete finished jobs after this long |
 | `--no-code` | off | Do not open pairing on start |
+| `--stay-awake` | off | Do not sleep while on mains power, even when idle |
+| `--no-keep-awake` | off | Leave sleep alone. By default the machine is kept from sleeping while a job or an upload is under way, on mains power |
 | `--code-ttl SECONDS` | `600` | Lifetime of the pairing code |
 | `--token-days N` | `30` | A token issued by pairing ends after this many days without use; `0` means no expiry |
 | `--max-days N` | `180` | However much it is used, that token ends this many days after pairing. With `--token-days` above this it keeps its `--token-days` date and is not renewed |
 | `--no-renew` | off | Fixed end date: use does not extend the token |
 
 One `serve` runs per `RUNTHERE_HOME`.
+
+**Sleep.** No power setting is changed: `serve` holds a sleep lock only while it needs one, with `systemd-inhibit` on Linux and `caffeinate` on macOS, and the lock ends with `serve`. The `sleep` line it prints says what it could get. Where the system refuses to block suspend (an ssh session, for example), only idle sleep is held off. A closed lid, a flat battery, the desktop's own power settings or a person can still suspend the machine.
 
 ### `runthere code`
 
@@ -80,6 +84,25 @@ The owner's view of the worker, and the controls. These act on the files of the 
 | `runthere worker log` | The last 40 events: pairings, jobs, cancellations, pauses, revocations. `--tail N` for more or fewer |
 
 `pause`, `resume` and `stop` refuse to run inside a runthere job. That prevents accidents only. Command lines in the log have what looks like a secret blanked; `--env` values and pairing codes are never written to it.
+
+### `runthere service install`
+
+Keep the worker running without a terminal: a systemd user service on Linux (`~/.config/systemd/user/runthere.service`, and `runthere-tunnel.service`), a launch agent on macOS (`~/Library/LaunchAgents/runthere.worker.plist`, and `runthere.tunnel.plist`). It is opt-in: no other command installs it. It lists what it will write and who can reach the worker, asks before writing anything, never runs as root, opens no pairing code, and undoes everything if the worker or the tunnel does not stay running.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--boot` | off | Linux: run from startup and after logout (`loginctl enable-linger`) |
+| `--tunnel USER@HOST` | none | Keep `ssh -R` to that server open; the worker then listens on `127.0.0.1`. Needs a key login that works without typing anything |
+| `--stay-awake` | off | Do not sleep while on mains power |
+| `--bind ADDRESS`, `--port N` | what `serve` last used | |
+| `--slots N`, `--docker IMAGE`, `--docker-gpus` | as for `serve` | |
+| `--yes` | off | Do not ask |
+
+`serve` options not listed here keep their defaults. The variables a job would inherit (such as `PATH`) are copied from your shell into the service file, leaving out names that look like secrets. On Linux, logs are in `journalctl --user -u runthere.service`; on macOS, in `server/service.log` under `RUNTHERE_HOME`, which is not rotated.
+
+### `runthere service status`, `runthere service remove`
+
+`status` says whether the service is installed and running, what it listens on and whether it survives a logout; `--json` prints that in the [usual envelope](#output-for-programs). `remove` stops it, deletes its files and turns lingering off if runthere turned it on. Tokens and job files are kept.
 
 ### `runthere tunnel user@server`
 
@@ -222,7 +245,7 @@ It can be exceeded by a few seconds: a request already under way gets at least 3
 
 ## Output for programs
 
-`check`, `run`, `wait`, `jobs`, `logs`, `pull`, `cancel`, `rm`, `hosts`, `agent install`, `agent show` and `worker status` accept `--json`. stdout then carries exactly one JSON object, also when the command line is wrong; messages for people stay on stderr. `run --json` does not stream the job's output.
+`check`, `run`, `wait`, `jobs`, `logs`, `pull`, `cancel`, `rm`, `hosts`, `agent install`, `agent show`, `worker status` and `service status` accept `--json`. stdout then carries exactly one JSON object, also when the command line is wrong; messages for people stay on stderr. `run --json` does not stream the job's output.
 
 | Field | Meaning |
 |---|---|
@@ -286,5 +309,6 @@ Without Docker, jobs also inherit a short list from the environment of `runthere
 | `hosts.json` | Saved workers and their tokens, readable only by you |
 | `server/` | The worker's certificate and key, token hashes, uploaded files, job files and caches |
 | `server/events.log` | The worker's event log, shown by `runthere worker log`; readable only by you. At 1 MB it becomes `events.log.1`, replacing the last one |
+| `server/service.json` | What `service install` set up |
 | `server/control/`, `server/running.json` | The owner's requests to a running `serve`, and what it says about itself |
 | `cache/` | On the client, hashes of project files, so unchanged ones are not read again. Safe to delete |
