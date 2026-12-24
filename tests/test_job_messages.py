@@ -94,6 +94,9 @@ class DockerMessageTests(Case):
         self.assertIn("nvidia-smi", notes[1])
         down = self.docker('echo "Cannot connect to the Docker daemon" >&2; exit 1')
         self.assertIn("Cannot connect", jobs.docker_notes(down, "x", False)[0])
+        no_socket = self.docker('echo "failed to connect to the docker API: dial unix /x.sock: '
+                                'connect: no such file or directory" >&2; exit 1')
+        self.assertIn("docker cannot be asked", jobs.docker_notes(no_socket, "x", False)[0])
         self.assertEqual(jobs.docker_notes(self.docker("echo sha256:1"), "x", False), [])
 
 

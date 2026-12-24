@@ -143,7 +143,8 @@ def docker_notes(docker: str, image: str, gpus: bool) -> list[str]:
         notes.append("docker does not answer; jobs will fail until it does")
     else:
         said = (found.stderr or "").strip()
-        if found.returncode and "no such" in said.lower():
+        # Not "no such" alone: a socket that is not there is "no such file or directory".
+        if found.returncode and re.search("no such (image|object)", said, re.IGNORECASE):
             notes.append(f"the image {image} is not on this machine: the first job fetches it, "
                          "and every job fails if there is none of that name")
         elif found.returncode:
