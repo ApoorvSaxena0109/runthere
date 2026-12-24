@@ -21,6 +21,7 @@ import contextlib
 import hashlib
 import os
 import re
+import secrets
 import shutil
 import stat
 import time
@@ -108,6 +109,35 @@ def _remove_old(root: int, path: str) -> None:
         parts.pop()
 
 
+def _recase(root: int, before: set, current: set) -> None:
+    """A folder that now has other capitals, on a disk that takes both for one name, keeps
+    its old ones if something that a job made kept it there, such as `__pycache__`. Give it
+    the new ones."""
+    def folders(paths: set) -> set:
+        return {"/".join(parts[:end]) for parts in (path.split("/") for path in paths)
+                for end in range(1, len(parts))}
+
+    now = folders(current)
+    wanted = {path.casefold(): path for path in now}
+    for path in sorted(folders(before) - now, key=lambda path: path.count("/")):  # outer first
+        new = wanted.get(path.casefold())
+        if not new:
+            continue
+        old_name, name = path.rsplit("/", 1)[-1], new.rsplit("/", 1)[-1]
+        if old_name == name:  # only a folder above it changed
+            continue
+        with _parent(root, new, create=False) as folder:
+            if folder is None:
+                continue
+            old, found = _status(old_name, folder), _status(name, folder)
+            if not (old and found and stat.S_ISDIR(old.st_mode)
+                    and (old.st_dev, old.st_ino) == (found.st_dev, found.st_ino)):
+                continue  # a disk that keeps the two apart
+            aside = f".runthere-recase-{secrets.token_hex(8)}"  # one step may change nothing
+            os.rename(old_name, aside, src_dir_fd=folder, dst_dir_fd=folder)
+            os.rename(aside, name, src_dir_fd=folder, dst_dir_fd=folder)
+
+
 def _holds(name: str, folder: int, info, size: int, digest: str) -> bool:
     """Whether what a job left under `name` already has the uploaded content."""
     if not (info and stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_size == size):
@@ -155,6 +185,7 @@ def _merge(fresh: Path, target: Path, record: list, before: list, delete, made: 
         current = {entry[0] for entry in record}
         for path in previous.keys() - current:  # first: a new name may differ in case only
             _remove_old(root, path)
+        _recase(root, set(previous), current)
         for path, size, digest, mtime_ns in record:
             name = path.rsplit("/", 1)[-1]
             with _parent(root, path) as folder:

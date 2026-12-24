@@ -48,6 +48,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 - With `serve --docker`, a program that the image does not have is reported as not found, and `serve` warns at the start about an image that is not there yet, a Docker that does not answer, or `--docker-gpus` with no `nvidia-smi`.
 - `service install` refuses a memory or CPU limit that cannot be enforced before it asks anything, instead of installing a worker that does not stay running and undoing it.
 - A line that Windows PowerShell 5.1 added with `>>` to an ASCII or UTF-8 `.runthereignore` is applied; before, it was silently ignored and the file uploaded.
+- On a disk that takes names differing in capitals for one, as a Mac's usually does, a `run --workspace` folder now takes the new capitals of a renamed folder, also when something a job made there, such as `__pycache__`, kept it.
 ## [0.1.0] - 2026-12-24
 
 First release.

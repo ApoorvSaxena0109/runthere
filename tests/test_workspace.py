@@ -52,6 +52,23 @@ class WorkspaceTests(Case):
         with self.assertRaisesRegex(RunthereError, "took over this workspace"):
             self.client.files(first["id"], ["built/count"])
 
+    def test_a_folder_renamed_in_capitals_only_is_renamed_there(self):
+        """On a case-insensitive disk the folder stays, held by what the job made in it."""
+        self.put("Utils/Deep/a.txt", "one")
+        first, said = self.run_("touch Utils/made Utils/Deep/made")
+        self.assertEqual(first["state"], "succeeded", said)
+        (self.project / "Utils" / "Deep").rename(self.project / "Utils" / "t")
+        (self.project / "Utils" / "t").rename(self.project / "Utils" / "deep")
+        (self.project / "Utils").rename(self.project / "t")
+        (self.project / "t").rename(self.project / "utils")
+        job, said = self.run_("cat utils/deep/a.txt; echo; ls; ls utils utils/deep")
+        self.assertEqual(job["state"], "succeeded", said)
+        same_name = (self.project / "UTILS").exists()  # this disk folds case
+        lines = said.splitlines()
+        self.assertEqual((lines[0], "utils" in lines), ("one", True), said)
+        self.assertIn("deep", lines)
+        self.assertEqual("Utils" in lines, not same_name, said)
+
     def test_only_changed_files_look_new(self):
         self.put("same", "s")
         self.put("edited", "e")
