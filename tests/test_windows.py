@@ -570,8 +570,9 @@ class ClientCommandTests(unittest.TestCase):
 
     def pair(self) -> str:
         code = self.server.auth.create_code()
-        return self.ok("pair", "--ip", "127.0.0.1", "--port", self.port,
-                       "--code", code).stdout.strip()
+        said = self.ok("pair", "--ip", "127.0.0.1", "--port", self.port, "--code", code)
+        self.assertNotIn("rt_", said.stdout + said.stderr)
+        return self.ok("token").stdout.strip()
 
     def pair_as(self, name: str) -> None:
         self.ok("pair", "--ip", "127.0.0.1", "--port", self.port, "--name", name,
@@ -579,7 +580,7 @@ class ClientCommandTests(unittest.TestCase):
 
     def test_pair_login_status_and_hosts(self):
         token = self.pair()
-        self.assertEqual(self.ok("token").stdout.strip(), token)
+        self.assertTrue(token.startswith("rt_"))
         self.assertIn(f"127.0.0.1:{self.port}", self.ok("hosts").stdout)
         self.assertIn("CPU", self.ok("status").stdout)
         other = self.root / "second client"
