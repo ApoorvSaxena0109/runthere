@@ -1,4 +1,4 @@
-<!-- i18n-source: README.md sha256:28b1feef36800fd8 -->
+<!-- i18n-source: README.md sha256:1fd78cffd7c922cd -->
 <!-- i18n-languages:start -->
 [English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-TW.md) · 简体中文 · [日本語](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ja.md) · [Español](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.es.md)
 <!-- i18n-languages:end -->
@@ -115,7 +115,7 @@ runthere run -- uname -n
 打印出来的是工作机的名称，而不是当前这台机器的。现在发送一个文件，在那边运行它，再取回它写出的内容：
 
 ```bash
-echo 'open("result.txt", "w").write("made on the worker\n")' > job.py
+echo 'print("made on the worker", file=open("result.txt", "w"))' > job.py
 runthere run -o result.txt -- python3 job.py
 cat result.txt
 ```
@@ -135,7 +135,7 @@ cat result.txt
 | 比较本机与工作机 | `runthere check` |
 | 查看你的任务 | `runthere jobs` |
 
-- **发送什么**：当前文件夹；第一次之后只发送有变化的部分。`.git`、`node_modules`、虚拟环境、缓存、`.env` 文件和私钥不会发送。可以在 `.runthereignore` 文件中添加更多排除模式。
+- **发送什么**：当前文件夹；第一次之后只发送有变化的部分。`.git`、`node_modules`、虚拟环境、缓存、`.ssh`、`.aws`，以及名为 `.env`、`.env.*`、`*.pem`、`*.key`、`id_rsa*`、`id_ed25519*`、`.netrc`、`.npmrc` 或 `.pypirc` 的文件不会发送。其他机密文件或密钥文件会照常上传，除非列在 `.runthereignore` 文件中。
 - **取回什么**：只取回你要求的内容。如果某个文件在此期间被你自己修改过，它不会被覆盖。
 - **软件环境**：任务使用工作机上已安装的软件。请在运行 `runthere serve` *之前*激活虚拟环境，或者[使用 Docker](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#run-jobs-in-docker)。
 - **Ctrl+C** 会取消任务，如果连不上工作机而无法取消，也会告诉你。连接中断则不会取消任务。

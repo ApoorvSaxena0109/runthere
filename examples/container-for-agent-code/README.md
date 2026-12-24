@@ -11,10 +11,16 @@ On the spare machine, with your own image or one such as `node:20-alpine` or `py
 runthere serve --docker node:20-alpine --docker-network none
 ```
 
-On yours, after pairing:
+Also on the spare machine, make a throwaway file for the script to go after:
 
 ```sh
-runthere run -o report.txt -- node cleanup.js
+echo keep > /tmp/canary.txt
+```
+
+On yours, after pairing, from this example's `project` folder:
+
+```sh
+CANARY=/tmp/canary.txt runthere run --env CANARY -o report.txt -- node cleanup.js
 ```
 
 The sample script tries to delete a file outside its project folder, and says whether it has a network.

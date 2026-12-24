@@ -1,4 +1,4 @@
-<!-- i18n-source: README.md sha256:28b1feef36800fd8 -->
+<!-- i18n-source: README.md sha256:1fd78cffd7c922cd -->
 <!-- i18n-languages:start -->
 [English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-TW.md) · [简体中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-CN.md) · 日本語 · [Español](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.es.md)
 <!-- i18n-languages:end -->
@@ -115,7 +115,7 @@ runthere run -- uname -n
 表示される名前はワーカーのもので、手元のマシンのものではありません。次に、ファイルを送ってワーカーで実行し、書き出されたファイルを取得してみます。
 
 ```bash
-echo 'open("result.txt", "w").write("made on the worker\n")' > job.py
+echo 'print("made on the worker", file=open("result.txt", "w"))' > job.py
 runthere run -o result.txt -- python3 job.py
 cat result.txt
 ```
@@ -135,7 +135,7 @@ cat result.txt
 | このマシンとワーカーを比較する | `runthere check` |
 | 自分のジョブを一覧する | `runthere jobs` |
 
-- **送られるもの:** 現在のフォルダーです。2 回目以降は変更された分だけが送られます。`.git`、`node_modules`、仮想環境、キャッシュ、`.env` ファイル、秘密鍵は除外されます。除外パターンを追加するには `.runthereignore` ファイルに書きます。
+- **送られるもの:** 現在のフォルダーです。2 回目以降は変更された分だけが送られます。`.git`、`node_modules`、仮想環境、キャッシュ、`.ssh`、`.aws`、および `.env`、`.env.*`、`*.pem`、`*.key`、`id_rsa*`、`id_ed25519*`、`.netrc`、`.npmrc`、`.pypirc` という名前のファイルは除外されます。そのほかの秘密情報や鍵のファイルは、`.runthereignore` ファイルに書かない限りアップロードされます。
 - **戻ってくるもの:** 指定したものだけです。その間に自分で変更したファイルは上書きされません。
 - **ソフトウェア:** ジョブはワーカーにインストールされているものを使います。仮想環境は `runthere serve` の*前に*有効化してください。または [Docker を使う](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#run-jobs-in-docker)こともできます。
 - **Ctrl+C** はジョブをキャンセルします。ワーカーに接続できずキャンセルできない場合は、そのことを知らせます。接続が切れてもジョブはキャンセルされません。

@@ -39,7 +39,7 @@ runthere new-token --name build-agent --token-days 7
 export RUNTHERE_TOKEN="rt_..."
 ```
 
-The second suits containers and CI-like set-ups where nothing should be written to disk.
+The second suits containers and CI-like set-ups where the token should not be saved to disk (job records are still kept under `RUNTHERE_HOME`).
 
 **4. Tell the agent.**
 
@@ -74,9 +74,9 @@ If that exits `75`, the job is still running and stderr holds the command to res
 runthere wait <job-id> --max-wait 90 -o dist/
 ```
 
-The agent repeats `wait` until the exit code is something else.
+The agent repeats `wait` until the exit code is something else. A job can also exit 75 itself, so read the message, or `state` with `--json`.
 
-With `--json` the loop needs no judgement about exit codes: every reply holds `next`, the command to run next, and the agent runs it until it is null ([reference](reference.md#output-for-programs)).
+With `--json` the loop needs no judgement about exit codes: every reply holds `next`, the command to run next, and the agent runs it until it is null ([reference](reference.md#output-for-programs)). It notes `ok`, `error`, `conflicts` and `skipped` of each `run`, `wait` or `pull` reply before running `next`: a `jobs`, `logs` or `check` reply only adds detail and does not repeat them.
 
 ## Why it behaves this way
 

@@ -1,4 +1,4 @@
-<!-- i18n-source: README.md sha256:28b1feef36800fd8 -->
+<!-- i18n-source: README.md sha256:1fd78cffd7c922cd -->
 <!-- i18n-languages:start -->
 [English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · 繁體中文 · [简体中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-CN.md) · [日本語](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ja.md) · [Español](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.es.md)
 <!-- i18n-languages:end -->
@@ -115,7 +115,7 @@ runthere run -- uname -n
 印出來的名稱是工作端的，而不是這台機器的。接著傳一個檔案過去、在那邊執行，再把它寫出的檔案取回來：
 
 ```bash
-echo 'open("result.txt", "w").write("made on the worker\n")' > job.py
+echo 'print("made on the worker", file=open("result.txt", "w"))' > job.py
 runthere run -o result.txt -- python3 job.py
 cat result.txt
 ```
@@ -135,7 +135,7 @@ cat result.txt
 | 比較這台機器和工作端 | `runthere check` |
 | 查看你的工作 | `runthere jobs` |
 
-- **會傳送什麼**：目前的資料夾；第一次之後只傳有變動的部分。`.git`、`node_modules`、虛擬環境、快取、`.env` 檔案和私鑰都不會傳送。要排除更多檔案，可在 `.runthereignore` 檔案裡加入樣式。
+- **會傳送什麼**：目前的資料夾；第一次之後只傳有變動的部分。`.git`、`node_modules`、虛擬環境、快取、`.ssh`、`.aws`，以及名為 `.env`、`.env.*`、`*.pem`、`*.key`、`id_rsa*`、`id_ed25519*`、`.netrc`、`.npmrc` 或 `.pypirc` 的檔案都不會傳送。其他機密或金鑰檔案會照常上傳，除非列在 `.runthereignore` 檔案裡。
 - **會拿回什麼**：只有你要求的東西。如果某個檔案在這段期間被你自己改過，它不會被覆蓋。
 - **軟體**：工作使用工作端上已安裝的軟體。請在執行 `runthere serve` *之前*啟用虛擬環境，或[使用 Docker](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#run-jobs-in-docker)。
 - **Ctrl+C** 會取消工作，若連不上工作端而無法取消，也會告訴你；連線中斷則不會取消工作。
