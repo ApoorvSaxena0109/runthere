@@ -60,7 +60,7 @@ class WorkerAuth:
         """Exchange a valid pairing proof for a new token. Each code works once.
 
         `identity` is what a client derives from a secret of its own. One that was
-        seen before gets the cache and uploads of its earlier token. Never the label:
+        seen before gets the cache, uploads and jobs of its earlier token. Never the label:
         the client chooses that.
         """
         with locked(self.lock_path):
@@ -108,6 +108,16 @@ class WorkerAuth:
             tokens[token_id]["store"] = max(earlier)[1]
         write_json(self.tokens_path, tokens)
         return bool(earlier)
+
+    def earlier(self, token_id: str) -> frozenset:
+        """The tokens the same computer paired before `token_id`, whose jobs it may
+        reach as its own. A revoked token is gone from the list, and its jobs with it."""
+        tokens = read_json(self.tokens_path, {})
+        mine = tokens.get(token_id) or {}
+        client, made = mine.get("client"), mine.get("created") or 0
+        return frozenset(other for other, entry in tokens.items()
+                         if client and other != token_id and entry.get("client") == client
+                         and (entry.get("created") or 0) <= made)
 
     def store_of(self, token_id: str) -> str:
         return _store(token_id, read_json(self.tokens_path, {}).get(token_id) or {})

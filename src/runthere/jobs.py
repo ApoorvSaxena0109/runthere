@@ -312,13 +312,14 @@ class JobManager:
                 self._update(job, state="queued")
         self.pending.put(job["id"])
 
-    def get(self, job_id: str, token_id: str) -> dict | None:
+    def get(self, job_id: str, token_id: str, earlier: frozenset = frozenset()) -> dict | None:
         job = self.jobs.get(job_id)
-        return job if job and job["token_id"] == token_id else None
+        return job if job and (job["token_id"] == token_id or job["token_id"] in earlier) else None
 
-    def list(self, token_id: str) -> list[dict]:
+    def list(self, token_id: str, earlier: frozenset = frozenset()) -> list[dict]:
         with self.lock:
-            mine = [job for job in self.jobs.values() if job["token_id"] == token_id]
+            mine = [job for job in self.jobs.values()
+                    if job["token_id"] == token_id or job["token_id"] in earlier]
         return sorted(mine, key=lambda job: job["created"])
 
     def cancel(self, job: dict) -> None:

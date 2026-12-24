@@ -19,7 +19,7 @@ First release.
 - **Messages that say what to do.** A failed job is reported with its exit code; an unknown worker, job or token ID names the command that lists them; an incomplete download says how to see what the job changed.
 - **Help and agent instructions.** `--help` describes every argument. The agent skill says that exit code 125 after a successful job means only the download is incomplete, and lists more commands that belong to the owner. The README has a prompt to paste to an agent.
 - **No token on screen.** `runthere pair` saves the token and does not print it; `runthere token` prints it on request.
-- **Pairing again keeps your cache.** A computer that pairs again gets the cache and uploaded files of its earlier token, known by a secret it holds and never by its label. Revoking the token ends that.
+- **Pairing again keeps your cache and jobs.** A computer that pairs again gets the cache, uploaded files and jobs of its earlier token, known by a secret it holds and never by its label. Revoking the token ends that.
 - **The owner stays in charge.** On the worker, `runthere worker status`, `pause`, `resume`, `cancel`, `stop` and `log` show and control what runs there.
 - **A worker that is there tomorrow, if you ask.** `runthere service install`, `status` and `remove` set up an opt-in background service (systemd or launchd), with `--boot`, `--tunnel` and `--stay-awake` as separate choices. Nothing is installed without a yes.
 - **Cleaning up and starting over.** On the worker, `runthere worker clean` shows what finished jobs, caches and uploads take and deletes them after a yes; `runthere worker reset` revokes everyone, replaces the certificate and deletes all job data, also only after a yes.

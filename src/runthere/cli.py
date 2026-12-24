@@ -522,8 +522,8 @@ def cmd_pair(args) -> int:
     terms = access.terms(result.get("expires"), result.get("hard_expires"), result.get("window"))
     say(f"\nPaired. Token {result['token_id']}: access {terms}.")
     if result.get("resumed") is True:
-        say("The worker knows this computer from before: its cache and uploaded files there "
-            "carry over. Jobs of the earlier token do not.")
+        say("The worker knows this computer from before: its cache, uploaded files and jobs "
+            "there carry over.")
     announce(name)
     # Not printed: a terminal log, a recording or an agent reading this would keep it.
     which = "" if load_hosts()["default"] == name else f" --host {shlex.quote(name)}"

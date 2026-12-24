@@ -60,7 +60,7 @@ class IdentityTests(IdentityCase):
         # A change that no job had yet: nothing is uploaded for what was there before.
         job = second.submit(self.project, ["true"])
         self.assertEqual(job.sent_files, 0)
-        self.assertEqual(second.jobs().__len__(), 2)  # its own jobs only
+        self.assertEqual(second.jobs().__len__(), 3)  # its own two and the earlier one
 
     def test_neither_the_label_nor_another_secret_gets_it(self):
         self.fill(self.pair()[0])

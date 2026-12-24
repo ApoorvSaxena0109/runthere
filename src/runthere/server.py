@@ -282,14 +282,15 @@ class Handler(BaseHTTPRequestHandler):
         if (method, url.path) == ("POST", "/v1/echo"):
             return self._echo()
         if (method, url.path) == ("GET", "/v1/jobs"):
-            return self._json({"jobs": [_public(job) for job in jobs.list(token_id)]})
+            listed = jobs.list(token_id, self.server.auth.earlier(token_id))
+            return self._json({"jobs": [_public(job) for job in listed]})
         if (method, url.path) == ("POST", "/v1/jobs"):
             return self._submit(token_id)
         if (method, url.path) == ("POST", "/v1/blobs"):
             return self._blobs(token_id)
 
         match = JOB_ROUTE.match(url.path)
-        job = match and jobs.get(match[1], token_id)
+        job = match and jobs.get(match[1], token_id, self.server.auth.earlier(token_id))
         if not job:
             raise ApiError(404, f"job {match[1]} not found on this worker; see `runthere jobs`"
                                 if match else "not found")
@@ -313,7 +314,8 @@ class Handler(BaseHTTPRequestHandler):
         if method == "DELETE" and action is None:
             if job["state"] not in FINISHED:
                 raise ApiError(409, "cancel the job before removing it")
-            with self.server.blobs.lock(self.server.auth.store_of(token_id)):  # not while its files are being written
+            store = job.get("store") or self.server.auth.store_of(token_id)
+            with self.server.blobs.lock(store):  # not while its files are being written
                 if not jobs.remove(job["id"]):
                     raise ApiError(500, "some files of this job could not be deleted on the "
                                         "worker; delete them there, then remove it again")
@@ -382,7 +384,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.control.log("refused", address=self.client_address[0], reason=str(exc))
             raise ApiError(403, str(exc)) from None
         terms = access.terms(result["expires"], result["hard_expires"], result["window"])
-        again = ("; it takes over the cache and uploads of an earlier pairing of that client"
+        again = ("; it takes over the cache, uploads and jobs of an earlier pairing of that client"
                  if result["resumed"] else "")
         self._event(f"paired new token {result['token_id']} ({label!r}); its access {terms}{again}")
         self.server.control.log("paired", token=result["token_id"], label=label,

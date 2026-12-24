@@ -78,9 +78,9 @@ A token from pairing is renewed by use: each request that it authenticates, a `c
 
 A client makes a random secret at its first pairing and keeps it in `identity.json`. While pairing it tells the worker a value derived from that secret and the worker's certificate, so a worker never learns the secret and what one worker is told is no use with another. The label plays no part.
 
-A worker that has seen the value gives the new token the earlier one's `$RUNTHERE_CACHE` and uploaded files, and says so on both machines. Jobs do not carry over: download results first. For this, the cache of a paired token that ran out is kept for 30 days more.
+A worker that has seen the value gives the new token the earlier one's `$RUNTHERE_CACHE`, uploaded files and jobs, and says so on both machines, so `jobs`, `logs` and `pull` still reach earlier results. For this, the cache of a paired token that ran out is kept for 30 days more.
 
-Revoking wins. A revoked token is forgotten with its secret, so its cache is not handed on, unless another token of that computer still works and is using it: revoke all of them (or `--all`) to be rid of it. A token from `new-token` or `login` carries nothing over.
+Revoking wins. A revoked token is forgotten with its secret, so its jobs can no longer be reached and its cache is not handed on, unless another token of that computer still works and is using it: revoke all of them (or `--all`) to be rid of it. A token from `new-token` or `login` carries nothing over.
 
 ### `runthere worker`
 
