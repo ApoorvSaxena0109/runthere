@@ -47,6 +47,7 @@ if [ "$1 $2" = "service install" ]; then
   echo "$*" >> "$HOME/service.log"
   [ -f "$HOME/refuse" ] && exit 125
   shift 2
+  trap '' HUP  # or the terminal that ssh -t made can close before nohup has acted
   nohup %(python)s -m runthere serve --no-code --no-keep-awake --bind 127.0.0.1 "$@" \\
     > "$HOME/serve.out" 2>&1 &
   echo $! > "$HOME/serve.pid"
