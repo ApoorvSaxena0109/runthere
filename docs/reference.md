@@ -299,7 +299,7 @@ The client remembers, for each job, the saved worker and the project folder it c
 
 ### `runthere cancel JOB_ID`, `runthere rm JOB_ID`
 
-Stop a job; delete a finished job and its files from the worker. If some files cannot be deleted, `rm` says so and keeps the job.
+Stop a job; delete a finished job and its files from the worker. `cancel` waits up to 10 seconds to see the job stop. If some files cannot be deleted, `rm` says so and keeps the job.
 
 ### `runthere agent install`, `runthere agent show`
 
