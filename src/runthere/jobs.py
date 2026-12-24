@@ -114,6 +114,46 @@ def _not_started(work: Path, program: str, not_found: bool) -> str | None:
     return f"{reason}, which is not on the worker"
 
 
+def _missing_in_image(log_path: Path, program: str) -> str | None:
+    """What to add to a job's output when its Docker image does not have the program, of
+    which the process Docker starts first (`--init`) says only that it could not run it."""
+    if "/" in program:  # it may be there, and its interpreter not
+        return None
+    try:
+        with open(log_path, "rb") as handle:
+            handle.seek(max(0, os.fstat(handle.fileno()).st_size - 4096))
+            said = handle.read()
+    except OSError:
+        return None
+    failed = f"exec {program} failed: No such file or directory".encode("utf-8", "replace")
+    if failed not in said:
+        return None
+    return (f"'{program}' was not found on the worker: the Docker image it runs jobs in does "
+            "not have it" + (" (try python3)" if program == "python" else ""))
+
+
+def docker_notes(docker: str, image: str, gpus: bool) -> list[str]:
+    """What `serve` warns about, so that not every job is the first to find out."""
+    notes = []
+    try:
+        found = subprocess.run([docker, "image", "inspect", "--format", "{{.Id}}", image],
+                               capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        notes.append("docker does not answer; jobs will fail until it does")
+    else:
+        said = (found.stderr or "").strip()
+        if found.returncode and "no such" in said.lower():
+            notes.append(f"the image {image} is not on this machine: the first job fetches it, "
+                         "and every job fails if there is none of that name")
+        elif found.returncode:
+            line = said.splitlines()[0] if said else f"exit {found.returncode}"
+            notes.append(f"docker cannot be asked, so jobs are likely to fail: {line}")
+    if gpus and not shutil.which("nvidia-smi"):
+        notes.append("--docker-gpus, but there is no nvidia-smi here: without an NVIDIA GPU and "
+                     "the NVIDIA Container Toolkit every job fails")
+    return notes
+
+
 def _readable(job, job_id: str) -> bool:
     """Whether a job record read from disk is one we can work with."""
     keys = ("id", "token_id", "command", "state", "created", "started", "finished",
@@ -586,6 +626,10 @@ class JobManager:
                            f"{self.limits.memory_mb} MB of memory, which may be why")
         for reason in stopped:
             self._say(job, reason)
+        if self.docker_image and state == "failed" and code == 127:
+            missing = _missing_in_image(directory / "output.log", job["command"][0])
+            if missing:
+                self._note(job, missing)
         if state == "cancelled":  # say so if it was not the client, which would try again
             if job["id"] in self.cancelled_by_owner:
                 self._note(job, "cancelled by the worker's owner")

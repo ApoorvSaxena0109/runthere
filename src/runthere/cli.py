@@ -25,7 +25,8 @@ from . import (DEFAULT_PORT, OutOfTime, RunthereError, __version__, access, agen
 from .auth import WorkerAuth
 from .awake import Keeper
 from .client import ADDRESS_REPLACED, Unreachable, Worker, pair
-from .jobs import DOCKER_NETWORKS, FINISHED, SECRET_NAME, find_docker, job_environment
+from .jobs import (DOCKER_NETWORKS, FINISHED, SECRET_NAME, docker_notes, find_docker,
+                   job_environment)
 from .store import home, locked, private_dir, read_json, server_dir, write_json
 
 EXIT_USAGE = 2
@@ -437,6 +438,9 @@ def cmd_serve(args) -> int:
     say(f"  fingerprint  {server.fingerprint[:16]}...")
     say(f"  sleep        {keeper.startup_line() if keeper else 'not managed (--no-keep-awake)'}")
     say(f"  limits       {bounded.summary()}")
+    if args.docker:
+        for note_ in docker_notes(find_docker(), args.docker, args.docker_gpus):
+            say(f"  warning      {note_}")
     if server.jobs.holding_for_power():
         say("  power        on battery: no new jobs until it is plugged in (--allow-battery)")
     if control.paused() is not None:  # the pause outlasts `serve`, and may be forgotten

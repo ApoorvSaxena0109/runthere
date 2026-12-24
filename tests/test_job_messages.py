@@ -6,10 +6,11 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from workercase import WorkerCase
 
-from runthere import workspace
+from runthere import jobs, workspace
 from runthere.jobs import JobManager
 
 
@@ -60,6 +61,40 @@ class NotStartedTests(Case):
 
     def test_a_program_that_is_missing_is_still_not_found(self):
         self.assertIn("'./absent' was not found on the worker", self.said(["./absent"]))
+
+
+@unittest.skipUnless(workspace.supported(), "the worker needs Linux or macOS")
+class DockerMessageTests(Case):
+    """With a stand-in for the docker command."""
+
+    def docker(self, script: str) -> str:
+        path = self.root / "docker"
+        path.write_text(f"#!/bin/sh\n{script}\n")
+        path.chmod(0o755)
+        return str(path)
+
+    def test_a_program_that_the_image_does_not_have_is_named(self):
+        self.server.jobs.docker = self.docker(
+            'case "$1" in run) echo "[FATAL tini (7)] exec make failed: No such file or '
+            'directory"; exit 127;; esac')
+        self.server.jobs.docker_image = "img"
+        self.assertIn("'make' was not found on the worker: the Docker image", self.said(["make"]))
+
+    def test_a_job_that_exits_127_by_itself_gets_no_such_line(self):
+        self.server.jobs.docker = self.docker('case "$1" in run) exit 127;; esac')
+        self.server.jobs.docker_image = "img"
+        self.assertNotIn("not found", self.said(["sh", "-c", "exit 127"]))
+
+    def test_serve_warns_of_what_will_fail_every_job(self):
+        absent = self.docker('echo "Error response from daemon: No such image: x" >&2; exit 1')
+        with mock.patch.object(jobs.shutil, "which", return_value=None):
+            notes = jobs.docker_notes(absent, "x", True)
+        self.assertEqual(len(notes), 2, notes)
+        self.assertIn("the image x is not on this machine", notes[0])
+        self.assertIn("nvidia-smi", notes[1])
+        down = self.docker('echo "Cannot connect to the Docker daemon" >&2; exit 1')
+        self.assertIn("Cannot connect", jobs.docker_notes(down, "x", False)[0])
+        self.assertEqual(jobs.docker_notes(self.docker("echo sha256:1"), "x", False), [])
 
 
 class LostTests(unittest.TestCase):
