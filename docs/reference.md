@@ -123,7 +123,7 @@ Keep the worker running without a terminal: a systemd user service on Linux (`~/
 
 ### `runthere tunnel user@server`
 
-Forward port `--port` (default 7722) on the server's loopback address back to this machine, using `ssh -R`. On the server, use the IP `127.0.0.1`. Runs until Ctrl+C. SSH options such as keys and jump hosts come from your `~/.ssh/config`.
+Forward port `--port` (default 7722) on the server's loopback address back to this machine, using `ssh -R`. On the server, use the IP `127.0.0.1`. Runs until Ctrl+C, or until the SSH connection drops: it does not reconnect, `service install --tunnel` does. SSH options such as keys and jump hosts come from your `~/.ssh/config`.
 
 Two machines that tunnel into the same server need different ports: give the second one, for example, `runthere serve --bind 127.0.0.1 --port 7723` and `runthere tunnel user@server --port 7723`.
 
