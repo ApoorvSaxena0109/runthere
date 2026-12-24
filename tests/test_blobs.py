@@ -268,6 +268,21 @@ class MaterialiseTests(StoreCase):
         self.assertEqual((work / "copy").stat().st_nlink, 1)
         self.assertEqual(self.store.path("one", sha(script)).stat().st_nlink, 1)
 
+    def test_only_large_blobs_are_forced_to_disk(self):
+        synced = []
+        with mock.patch.object(blobs, "SYNC_MIN", 8), \
+                mock.patch.object(blobs.os, "fsync", synced.append):
+            self.send(frame(b"small"))
+            self.assertEqual(synced, [])
+            self.send(frame(b"long enough"))
+        self.assertEqual(len(synced), 1)
+
+    def test_a_blob_cut_short_by_a_crash_is_asked_for_again(self):
+        data = b"never forced to disk"
+        self.send(frame(data))
+        self.store.path("one", sha(data)).write_bytes(b"")
+        self.assertEqual(self.store.missing("one", files_of(data)), [[sha(data), 0]])
+
     def test_a_damaged_or_replaced_blob_is_dropped(self):
         work = self.root / "work"
         for n, damage in enumerate(("content", "link")):

@@ -23,6 +23,10 @@ from .store import private_dir
 
 MAX_HEADER = 256
 PARTIAL_MIN = 16 << 20  # smaller files are cheaper to send again than to resume
+# Smaller blobs are not forced to disk one by one, which takes far longer than writing
+# them. Every copy into a job checks its hash, so one that a power cut damaged is
+# found there and asked for again.
+SYNC_MIN = 1 << 20
 MIN_CHARGE = 4096  # what a tiny file costs against the quota
 RECHECK_BYTES = 16 << 20  # one frame may be gigabytes: look again for a revocation this often
 
@@ -222,7 +226,8 @@ class BlobStore:
                 if _size(blob) == size:
                     os.utime(blob)  # in use: the last to be evicted
                     continue
-                kept = _size(blob.with_name(digest + ".part"))
+                # Only files this large leave a partial upload to resume.
+                kept = _size(blob.with_name(digest + ".part")) if size >= PARTIAL_MIN else None
                 answer.append([digest, kept if kept and kept < size else 0])
         return answer
 
@@ -291,6 +296,7 @@ class BlobStore:
     def _write(self, temporary: Path, body: Body, size: int, offset: int, live) -> str:
         """Append `size` bytes and return the hash of the whole file."""
         hasher = hashlib.sha256()
+        whole = offset + size
         with open(temporary, "r+b" if offset else "xb") as handle:
             if offset:
                 for chunk in iter(lambda: handle.read(manifest.CHUNK), b""):
@@ -307,7 +313,8 @@ class BlobStore:
                         raise Revoked("token revoked")
                     unchecked = 0
             handle.flush()
-            os.fsync(handle.fileno())
+            if whole >= SYNC_MIN:
+                os.fsync(handle.fileno())
         return hasher.hexdigest()
 
     def _abandon(self, token_id: str, temporary: Path, reserved: int,
@@ -428,7 +435,8 @@ class Copy:
             return
         try:
             self.handle.flush()
-            os.fsync(self.handle.fileno())
+            if self.size >= SYNC_MIN:
+                os.fsync(self.handle.fileno())
             self.handle.close()
             with self.store.lock(self.token_id):
                 self.store._delete(self.token_id, self.blob)
