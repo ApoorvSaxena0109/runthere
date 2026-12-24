@@ -431,7 +431,7 @@ def cmd_serve(args) -> int:
     say(f"runthere {__version__} is sharing this machine ({socket.gethostname()})")
     say(f"  address      {', '.join(addresses)}   port {args.port}")
     offline = ", no network" if args.docker_network == "none" else ""
-    say(f"  isolation    {'Docker image ' + args.docker + offline if args.docker else 'none: jobs run as ' + getpass.getuser()}")
+    say(f"  isolation    {'Docker image ' + args.docker + offline if args.docker else 'none: jobs run as ' + portable.user_name()}")
     say(f"  fingerprint  {server.fingerprint[:16]}...")
     say(f"  sleep        {keeper.startup_line() if keeper else 'not managed (--no-keep-awake)'}")
     say(f"  limits       {bounded.summary()}")
@@ -591,7 +591,7 @@ def cmd_pair(args) -> int:
         raise RunthereError("both the IP address and the code are needed; `runthere serve` on "
                             "the other machine shows them")
     ip, port = split_address(ip, args.port)
-    label = f"{getpass.getuser()}@{socket.gethostname()}"
+    label = f"{portable.user_name()}@{socket.gethostname()}"
     name, _, result = pair_and_save(ip, port, code, label, secret, args.name)
     terms = access.terms(result.get("expires"), result.get("hard_expires"), result.get("window"))
     say(f"\nPaired. Token {result['token_id']}: access {terms}.")
@@ -691,7 +691,7 @@ def cmd_forget(args) -> int:
             raise RunthereError(f"no saved worker called {args.name!r} (see `runthere hosts`)", "usage")
         if config["default"] == args.name:
             config["default"] = next(iter(config["hosts"]), None)
-    label = f"{getpass.getuser()}@{socket.gethostname()}"
+    label = f"{portable.user_name()}@{socket.gethostname()}"
     say(f"Forgot '{args.name}'. Its token stays valid until revoked. To end this machine's "
         "access too, run on that machine:\n"
         f"    runthere tokens         (if you paired by code, this one is {label})\n"

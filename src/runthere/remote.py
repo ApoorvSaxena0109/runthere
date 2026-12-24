@@ -12,7 +12,6 @@ background service asks its own question there before it is installed.
 from __future__ import annotations
 
 import contextlib
-import getpass
 import json
 import os
 import re
@@ -228,7 +227,7 @@ def _pair(args, ssh: Ssh, there: dict, server: dict) -> int:
         raise RunthereError(f"the worker on {args.target} listens to that machine only; use "
                             "`runthere tunnel` there, or serve on the network")
     secret = cli.client_secret()
-    label = f"{getpass.getuser()}@{socket.gethostname()}"
+    label = f"{portable.user_name()}@{socket.gethostname()}"
     for number, address in enumerate(addresses, 1):
         try:
             name = cli.pair_and_save(address, server["port"], code[1], label, secret, args.name)[0]

@@ -1,17 +1,20 @@
 """Fixes in the client, the listing of results and `setup`."""
 
+import contextlib
+import io
 import json
 import os
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
-from test_cli import environment
+from test_cli import environment, free_port
 from test_next import JsonCase
 from test_results_cli import ResultCommandCase
 from workercase import WorkerCase
 
-from runthere import RunthereError
+from runthere import RunthereError, cli, portable
 
 
 @unittest.skipIf(os.name == "nt", "the worker needs Linux or macOS")
@@ -111,6 +114,36 @@ class OutputEncodingTests(JsonCase):
                 result = self.cli(*command, env={"PYTHONIOENCODING": encoding})
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn("true", result.stdout)
+
+
+class NoAccountTests(WorkerCase):
+    """A user ID with no passwd entry, as in some containers, and no USER set."""
+
+    def run_without_a_name(self, *argv) -> str:
+        said = io.StringIO()
+        with mock.patch("getpass.getuser", side_effect=KeyError("getpwuid(): uid not found")), \
+                contextlib.redirect_stderr(said):
+            self.assertEqual(cli.main(list(argv)), 0, said.getvalue())
+        return said.getvalue()
+
+    @unittest.skipIf(os.name == "nt", "the worker needs Linux or macOS")
+    def test_pair_serve_and_forget(self):
+        code = self.server.auth.create_code()
+        self.run_without_a_name("pair", "--ip", "127.0.0.1",
+                                "--port", str(self.server.server_address[1]),
+                                "--code", code, "--name", "box")
+        said = self.run_without_a_name("forget", "box")
+        self.assertIn(f"{os.getuid()}@", said)
+        with mock.patch("runthere.server.WorkerServer.serve_forever"), \
+                mock.patch("signal.signal"):
+            said = self.run_without_a_name("serve", "--port", str(free_port()), "--bind", "127.0.0.1",
+                                           "--no-code", "--no-keep-awake")
+        self.assertIn(f"jobs run as {os.getuid()}", said)
+
+    def test_the_other_ways_of_not_knowing(self):
+        for error in (KeyError, OSError, ImportError):
+            with mock.patch("getpass.getuser", side_effect=error):
+                self.assertTrue(portable.user_name())
 
 
 if __name__ == "__main__":

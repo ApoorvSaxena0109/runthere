@@ -10,6 +10,7 @@ into the operating system look at `os.name` instead.
 from __future__ import annotations
 
 import errno
+import getpass
 import os
 import re
 import shlex
@@ -118,6 +119,17 @@ def _stays_refused(name) -> bool:
 
 def replace(source, target) -> None:
     retry(os.replace, source, target)
+
+
+# --- who is at the keyboard -------------------------------------------------
+
+def user_name() -> str:
+    """Who runs this. A user ID with no passwd entry, as some containers use, has no
+    name unless a variable gives one: its number stands for it then."""
+    try:
+        return getpass.getuser()
+    except (KeyError, OSError, ImportError):  # by the version and system of Python
+        return str(os.getuid()) if hasattr(os, "getuid") else "user"
 
 
 # --- reading without being led elsewhere ------------------------------------
