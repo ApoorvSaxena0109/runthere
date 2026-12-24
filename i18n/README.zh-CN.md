@@ -1,4 +1,4 @@
-<!-- i18n-source: README.md sha256:f4213871ac622a81 -->
+<!-- i18n-source: README.md sha256:9f0e24e205b57713 -->
 <!-- i18n-languages:start -->
 [English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-TW.md) · 简体中文 · [日本語](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ja.md) · [Español](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.es.md)
 <!-- i18n-languages:end -->
@@ -9,7 +9,11 @@
 </picture>
 
 [![CI](https://github.com/ApoorvSaxena0109/runthere/actions/workflows/ci.yml/badge.svg)](https://github.com/ApoorvSaxena0109/runthere/actions/workflows/ci.yml)
-[![许可证：MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/ApoorvSaxena0109/runthere/blob/main/LICENSE)
+[![发布版本](https://img.shields.io/github/v/release/ApoorvSaxena0109/runthere)](https://github.com/ApoorvSaxena0109/runthere/releases/latest)
+[![PyPI](https://img.shields.io/pypi/v/runthere)](https://pypi.org/project/runthere/)
+[![许可证：Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](https://github.com/ApoorvSaxena0109/runthere/blob/main/LICENSE)
+[![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://github.com/ApoorvSaxena0109/runthere/blob/main/pyproject.toml)
+[![平台：Linux、macOS、Windows 客户端](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows%20client-blue.svg)](https://github.com/ApoorvSaxena0109/runthere#readme)
 
 > 本文是译文。如与英文版 README 有出入，以英文版为准。
 
@@ -20,6 +24,10 @@ runthere run -o model/ -- python3 train.py
 ```
 
 > **状态**：版本 0.1.0，命令仍可能变化。支持在 Linux 和 macOS 上运行，并提供 Windows 客户端。
+
+![两个终端：台式机上的 runthere serve 显示配对码；笔记本上的 runthere pair 输入配对码，然后 runthere run 在台式机上运行测试，并把报告带回来。](https://raw.githubusercontent.com/ApoorvSaxena0109/runthere/main/docs/assets/demo.svg)
+
+*真实输出，录制于同一台电脑上名为 laptop 和 desktop 的两个容器。部分行用 "..." 做了省略；打字和停顿的节奏经过调整，便于阅读。*
 
 ## 目录
 
@@ -87,7 +95,7 @@ runthere 0.1.0 is sharing this machine (laptop)
 runthere pair --ip 192.168.1.42
 ```
 
-它会回复 `Paired.`，告诉你访问权限的有效期，并打印一个令牌。令牌会自动为你保存；请像对待密码一样对待它。
+它会回复 `Paired.`，并告诉你访问权限的有效期。令牌会自动为你保存，不会显示出来；需要在别处使用时，可以用 `runthere token` 打印它，并应像对待密码一样对待它。
 
 如果你已经能通过 SSH 访问工作机，可以在客户端上运行 `runthere setup user@host`，它会先说明将要执行的操作并征求你的同意，然后完成第 1 步和第 2 步。该功能目前是[实验性的](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#both-ends-at-once-over-ssh-experimental)。
 
@@ -115,6 +123,7 @@ cat result.txt
 | 运行命令并取回某个文件或文件夹 | `runthere run -o dist/ -- make release` |
 | 取回任务新增或修改的所有内容 | `runthere run --changed -- make` |
 | 使用 `&&` 或管道等 shell 语法 | `runthere run -- sh -c 'make && make test'` |
+| 从上次运行停下的地方继续构建 | `runthere run --workspace --tail 30 -- make` |
 | 启动一个耗时任务后离开 | `runthere run --detach -- python3 train.py` |
 | 回头取结果（启动时会打印任务 ID） | `runthere wait <job-id> -o checkpoints/` |
 | 比较本机与工作机 | `runthere check` |
@@ -123,7 +132,7 @@ cat result.txt
 - **发送什么**：当前文件夹；第一次之后只发送有变化的部分。`.git`、`node_modules`、虚拟环境、缓存、`.env` 文件和私钥不会发送。可以在 `.runthereignore` 文件中添加更多排除模式。
 - **取回什么**：只取回你要求的内容。如果某个文件在此期间被你自己修改过，它不会被覆盖。
 - **软件环境**：任务使用工作机上已安装的软件。请在运行 `runthere serve` *之前*激活虚拟环境，或者[使用 Docker](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#run-jobs-in-docker)。
-- **Ctrl+C** 会取消任务。连接中断则不会。
+- **Ctrl+C** 会取消任务，如果连不上工作机而无法取消，也会告诉你。连接中断则不会取消任务。
 - **工作机仍可正常使用**：任务以低优先级运行，输出量有上限，使用电池供电的笔记本不接收新任务（`serve --allow-battery` 可以改变这一点）。你还可以[限制时间、磁盘、内存和 CPU](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/reference.md#limits-on-jobs)。
 - **IP 地址变了**也不需要重新配对：`runthere find` 会根据证书在本地网络中查找工作机，`runthere address NAME new-ip` 用来设置新地址。
 
@@ -159,7 +168,12 @@ runthere run --host desktop -- uname -n
 runthere agent install
 ```
 
-3. 向智能体提出类似 "run the tests on my other machine"（在我的另一台机器上运行测试）这样的请求。
+3. 让它在那台机器上运行点什么，例如粘贴下面这段：
+
+```text
+Run `runthere check`. Then run this project's tests on my other machine with runthere and tell me the result.
+If this computer is not paired yet, stop and tell me. I will pair it myself.
+```
 
 该 skill 会安装到 Claude Code、Codex、Cursor 和 Gemini CLI 查找 skill 的位置；对于其他智能体，可用 `runthere agent show` 打印其内容。面向程序调用时，`--json` 返回一个对象，包含执行结果和下一步应运行的命令；`--max-wait` 可让命令在智能体自身的命令超时之前返回。[智能体使用指南](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/agents.md)。
 
@@ -185,6 +199,7 @@ runthere agent install
 | [命令参考](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/reference.md) | 所有命令、选项、退出码和环境变量 |
 | [AI 智能体](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/agents.md) | 配置智能体并限制它能做的事 |
 | [安全模型](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/security.md) | 防护措施、局限以及各类数据的存储位置 |
+| [示例](https://github.com/ApoorvSaxena0109/runthere/tree/main/examples) | 可直接运行的脚本：从笔记本运行测试、长时间任务、在无网络的容器中运行智能体的代码 |
 
 如果 SSH 和 rsync 已经能很好地满足你的需求，就继续用它们：[何时用哪个](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#runthere-or-plain-ssh)。
 
@@ -192,4 +207,4 @@ runthere agent install
 
 欢迎提交错误报告和修复：请参阅 [CONTRIBUTING.md](https://github.com/ApoorvSaxena0109/runthere/blob/main/CONTRIBUTING.md) 和[行为准则](https://github.com/ApoorvSaxena0109/runthere/blob/main/CODE_OF_CONDUCT.md)。变更记录见 [CHANGELOG.md](https://github.com/ApoorvSaxena0109/runthere/blob/main/CHANGELOG.md)。
 
-runthere 以 [MIT 许可证](https://github.com/ApoorvSaxena0109/runthere/blob/main/LICENSE)发布。它唯一的直接依赖是 [cryptography](https://github.com/pyca/cryptography)，由你的包管理器安装。
+runthere 以 [Apache License 2.0](https://github.com/ApoorvSaxena0109/runthere/blob/main/LICENSE) 许可证发布。它唯一的直接依赖是 [cryptography](https://github.com/pyca/cryptography)，由你的包管理器安装。

@@ -1,4 +1,4 @@
-<!-- i18n-source: README.md sha256:f4213871ac622a81 -->
+<!-- i18n-source: README.md sha256:9f0e24e205b57713 -->
 <!-- i18n-languages:start -->
 [English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-TW.md) · [简体中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-CN.md) · 日本語 · [Español](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.es.md)
 <!-- i18n-languages:end -->
@@ -11,7 +11,11 @@
 </picture>
 
 [![CI](https://github.com/ApoorvSaxena0109/runthere/actions/workflows/ci.yml/badge.svg)](https://github.com/ApoorvSaxena0109/runthere/actions/workflows/ci.yml)
-[![ライセンス: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/ApoorvSaxena0109/runthere/blob/main/LICENSE)
+[![リリース](https://img.shields.io/github/v/release/ApoorvSaxena0109/runthere)](https://github.com/ApoorvSaxena0109/runthere/releases/latest)
+[![PyPI](https://img.shields.io/pypi/v/runthere)](https://pypi.org/project/runthere/)
+[![ライセンス: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](https://github.com/ApoorvSaxena0109/runthere/blob/main/LICENSE)
+[![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://github.com/ApoorvSaxena0109/runthere/blob/main/pyproject.toml)
+[![対応環境: Linux、macOS、Windows クライアント](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows%20client-blue.svg)](https://github.com/ApoorvSaxena0109/runthere#readme)
 
 runthere は、自分が所有する別のマシンでコマンドを実行するためのコマンドラインツールです。プロジェクトのフォルダーをそのマシンに送り、コマンドを実行し、出力をストリーミングで表示して、結果を持ち帰ります。コマンドは自分で入力することも、AI コーディングエージェントに任せることもできます。2 台のマシンは TLS で直接通信し、アカウントもホスト型サービスも必要ありません。
 
@@ -20,6 +24,10 @@ runthere run -o model/ -- python3 train.py
 ```
 
 > **ステータス:** バージョン 0.1.0 です。コマンドは今後変わる可能性があります。Linux と macOS で動作し、Windows 用のクライアントもあります。
+
+![2 つのターミナル。デスクトップの runthere serve がペアリングコードを表示し、ノートパソコンの runthere pair がそのコードを受け取り、runthere run がデスクトップでテストを実行してレポートを持ち帰ります。](https://raw.githubusercontent.com/ApoorvSaxena0109/runthere/main/docs/assets/demo.svg)
+
+*実際の出力です。1 台のコンピューター上の laptop と desktop という 2 つのコンテナの間で記録しました。行は "..." で省略している箇所があり、入力と間の速さは読みやすいように調整しています。*
 
 ## 目次
 
@@ -87,7 +95,7 @@ runthere 0.1.0 is sharing this machine (laptop)
 runthere pair --ip 192.168.1.42
 ```
 
-`Paired.` と返され、アクセスがいつまで有効かが示され、トークンが表示されます。トークンは自動的に保存されます。パスワードと同じように扱ってください。
+`Paired.` と返され、アクセスがいつまで有効かが示されます。トークンは自動的に保存され、画面には表示されません。ほかの場所で必要なときは `runthere token` で表示できます。パスワードと同じように扱ってください。
 
 ワーカーにすでに SSH でアクセスできる場合は、クライアントで `runthere setup user@host` を実行すると、これから行う内容を表示して確認を求めたうえで、手順 1 と 2 を実行します。これは[実験的な機能](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#both-ends-at-once-over-ssh-experimental)です。
 
@@ -115,6 +123,7 @@ cat result.txt
 | コマンドを実行して、ファイルやフォルダーを取得する | `runthere run -o dist/ -- make release` |
 | ジョブが追加・変更したものをすべて取得する | `runthere run --changed -- make` |
 | `&&` やパイプなどのシェル構文を使う | `runthere run -- sh -c 'make && make test'` |
+| 前回の実行が終わった状態からビルドし直す | `runthere run --workspace --tail 30 -- make` |
 | 時間のかかるジョブを開始して離れる | `runthere run --detach -- python3 train.py` |
 | 後で結果を受け取る(開始時にジョブ ID が表示されます) | `runthere wait <job-id> -o checkpoints/` |
 | このマシンとワーカーを比較する | `runthere check` |
@@ -123,7 +132,7 @@ cat result.txt
 - **送られるもの:** 現在のフォルダーです。2 回目以降は変更された分だけが送られます。`.git`、`node_modules`、仮想環境、キャッシュ、`.env` ファイル、秘密鍵は除外されます。除外パターンを追加するには `.runthereignore` ファイルに書きます。
 - **戻ってくるもの:** 指定したものだけです。その間に自分で変更したファイルは上書きされません。
 - **ソフトウェア:** ジョブはワーカーにインストールされているものを使います。仮想環境は `runthere serve` の*前に*有効化してください。または [Docker を使う](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#run-jobs-in-docker)こともできます。
-- **Ctrl+C** はジョブをキャンセルします。接続が切れてもジョブはキャンセルされません。
+- **Ctrl+C** はジョブをキャンセルします。ワーカーに接続できずキャンセルできない場合は、そのことを知らせます。接続が切れてもジョブはキャンセルされません。
 - **ワーカーは引き続き使えます:** ジョブは低い優先度で実行され、出力量には上限があり、バッテリー駆動中のノートパソコンは新しいジョブを受け付けません(`serve --allow-battery` で変更できます)。[時間、ディスク、メモリ、CPU を制限する](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/reference.md#limits-on-jobs)こともできます。
 - **IP アドレスが変わっても**、ペアリングし直す必要はありません。`runthere find` はローカルネットワーク上のワーカーを証明書を手がかりに探し、`runthere address NAME new-ip` はアドレスを設定します。
 
@@ -159,7 +168,12 @@ runthere run --host desktop -- uname -n
 runthere agent install
 ```
 
-3. エージェントに「別のマシンでテストを実行して」のように依頼します。
+3. そのマシンで何かを実行するように依頼します。たとえば次の文を貼り付けます。
+
+```text
+Run `runthere check`. Then run this project's tests on my other machine with runthere and tell me the result.
+If this computer is not paired yet, stop and tell me. I will pair it myself.
+```
 
 スキルは、Claude Code、Codex、Cursor、Gemini CLI がスキルを探す場所に配置されます。その他のエージェント向けには、`runthere agent show` で内容を表示できます。プログラムから使う場合、`--json` は実行結果と次に実行すべきコマンドをまとめた 1 つのオブジェクトを出力し、`--max-wait` はエージェント側のコマンドタイムアウトより前に制御を返します。[エージェント向けガイド](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/agents.md)。
 
@@ -185,6 +199,7 @@ runthere agent install
 | [コマンドリファレンス](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/reference.md) | すべてのコマンド、オプション、終了コード、環境変数 |
 | [AI エージェント](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/agents.md) | エージェントの設定と、できることの制限 |
 | [セキュリティモデル](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/security.md) | 保護の仕組み、限界、何がどこに保存されるか |
+| [サンプル](https://github.com/ApoorvSaxena0109/runthere/tree/main/examples) | 実行できるスクリプト: ノートパソコンからのテスト、長時間のジョブ、ネットワークのないコンテナでのエージェントのコード実行 |
 
 SSH と rsync で十分に間に合っているなら、そのまま使い続けてください。[どちらを使うべきか](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#runthere-or-plain-ssh)。
 
@@ -192,4 +207,4 @@ SSH と rsync で十分に間に合っているなら、そのまま使い続け
 
 バグ報告と修正を歓迎します。[CONTRIBUTING.md](https://github.com/ApoorvSaxena0109/runthere/blob/main/CONTRIBUTING.md) と[行動規範](https://github.com/ApoorvSaxena0109/runthere/blob/main/CODE_OF_CONDUCT.md)をご覧ください。変更点は [CHANGELOG.md](https://github.com/ApoorvSaxena0109/runthere/blob/main/CHANGELOG.md) に記載しています。
 
-runthere は [MIT License](https://github.com/ApoorvSaxena0109/runthere/blob/main/LICENSE) で公開されています。直接の依存パッケージは [cryptography](https://github.com/pyca/cryptography) の 1 つだけで、パッケージマネージャーがインストールします。
+runthere は [Apache License 2.0](https://github.com/ApoorvSaxena0109/runthere/blob/main/LICENSE) で公開されています。直接の依存パッケージは [cryptography](https://github.com/pyca/cryptography) の 1 つだけで、パッケージマネージャーがインストールします。

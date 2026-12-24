@@ -1,4 +1,4 @@
-<!-- i18n-source: README.md sha256:f4213871ac622a81 -->
+<!-- i18n-source: README.md sha256:9f0e24e205b57713 -->
 <!-- i18n-languages:start -->
 [English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-TW.md) · [简体中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-CN.md) · [日本語](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ja.md) · Español
 <!-- i18n-languages:end -->
@@ -9,7 +9,11 @@
 </picture>
 
 [![CI](https://github.com/ApoorvSaxena0109/runthere/actions/workflows/ci.yml/badge.svg)](https://github.com/ApoorvSaxena0109/runthere/actions/workflows/ci.yml)
-[![Licencia: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/ApoorvSaxena0109/runthere/blob/main/LICENSE)
+[![Versión publicada](https://img.shields.io/github/v/release/ApoorvSaxena0109/runthere)](https://github.com/ApoorvSaxena0109/runthere/releases/latest)
+[![PyPI](https://img.shields.io/pypi/v/runthere)](https://pypi.org/project/runthere/)
+[![Licencia: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](https://github.com/ApoorvSaxena0109/runthere/blob/main/LICENSE)
+[![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://github.com/ApoorvSaxena0109/runthere/blob/main/pyproject.toml)
+[![Plataformas: Linux, macOS, cliente de Windows](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows%20client-blue.svg)](https://github.com/ApoorvSaxena0109/runthere#readme)
 
 > Esta es una traducción. El README en inglés es la versión de referencia.
 
@@ -20,6 +24,10 @@ runthere run -o model/ -- python3 train.py
 ```
 
 > **Estado:** versión 0.1.0; los comandos todavía pueden cambiar. Funciona en Linux y macOS, y tiene un cliente para Windows.
+
+![Dos terminales: runthere serve en el equipo de sobremesa muestra un código de emparejamiento; en el portátil, runthere pair lo recibe y runthere run ejecuta los tests en el sobremesa y trae de vuelta el informe.](https://raw.githubusercontent.com/ApoorvSaxena0109/runthere/main/docs/assets/demo.svg)
+
+*Salida real, grabada entre dos contenedores llamados laptop y desktop en un mismo ordenador. Las líneas se acortan con "..."; el ritmo de escritura y las pausas está ajustado para facilitar la lectura.*
 
 ## Contenido
 
@@ -87,7 +95,7 @@ Usa la dirección que mostró tu worker y escribe el código cuando se te pida:
 runthere pair --ip 192.168.1.42
 ```
 
-Responde `Paired.`, indica hasta cuándo dura el acceso e imprime un token. El token se guarda automáticamente; trátalo como una contraseña.
+Responde `Paired.` e indica hasta cuándo dura el acceso. El token se guarda automáticamente y no se muestra; `runthere token` lo imprime cuando lo necesites en otro sitio, y debes tratarlo como una contraseña.
 
 Si ya tienes acceso SSH al worker, `runthere setup user@host` en el cliente hace los pasos 1 y 2 después de mostrar lo que va a hacer y preguntarte. Es [experimental](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#both-ends-at-once-over-ssh-experimental).
 
@@ -115,6 +123,7 @@ Ejecuta estos comandos en el cliente, dentro de la carpeta de tu proyecto.
 | Ejecutar un comando y traer un archivo o carpeta | `runthere run -o dist/ -- make release` |
 | Traer todo lo que el trabajo añadió o cambió | `runthere run --changed -- make` |
 | Usar sintaxis de shell como `&&` o tuberías | `runthere run -- sh -c 'make && make test'` |
+| Volver a compilar desde donde quedó la última ejecución | `runthere run --workspace --tail 30 -- make` |
 | Iniciar un trabajo largo y marcharte | `runthere run --detach -- python3 train.py` |
 | Volver más tarde a por él (su ID se muestra al iniciarlo) | `runthere wait <job-id> -o checkpoints/` |
 | Comparar esta máquina con el worker | `runthere check` |
@@ -123,7 +132,7 @@ Ejecuta estos comandos en el cliente, dentro de la carpeta de tu proyecto.
 - **Qué se envía:** la carpeta actual; después de la primera vez, solo lo que cambió. Se excluyen `.git`, `node_modules`, los entornos virtuales, las cachés, los archivos `.env` y las claves privadas. Añade más patrones en un archivo `.runthereignore`.
 - **Qué vuelve:** solo lo que pidas. Un archivo que hayas cambiado tú mientras tanto no se sobrescribe.
 - **Software:** los trabajos usan lo que está instalado en el worker. Activa un entorno virtual *antes* de `runthere serve`, o [usa Docker](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#run-jobs-in-docker).
-- **Ctrl+C** cancela el trabajo. Perder la conexión no lo cancela.
+- **Ctrl+C** cancela el trabajo, y te avisa si no se puede contactar con el worker para hacerlo. Perder la conexión no lo cancela.
 - **Tu worker sigue siendo utilizable:** los trabajos se ejecutan con prioridad baja, su salida tiene un tope y un portátil con batería no acepta trabajos nuevos (`serve --allow-battery` cambia eso). También puedes [limitar el tiempo, el disco, la memoria y las CPU](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/reference.md#limits-on-jobs).
 - **Una dirección IP nueva** no requiere volver a emparejar: `runthere find` busca el worker en la red local por su certificado, y `runthere address NAME new-ip` la establece.
 
@@ -159,7 +168,12 @@ Sin `--host`, se usa la predeterminada (marcada con `*`; cámbiala con `runthere
 runthere agent install
 ```
 
-3. Pídele al agente algo como "ejecuta los tests en mi otra máquina".
+3. Pídele que ejecute algo allí, por ejemplo pegando esto:
+
+```text
+Run `runthere check`. Then run this project's tests on my other machine with runthere and tell me the result.
+If this computer is not paired yet, stop and tell me. I will pair it myself.
+```
 
 La skill se instala donde Claude Code, Codex, Cursor y Gemini CLI buscan las skills; `runthere agent show` la imprime para cualquier otro agente. Para programas, `--json` devuelve un objeto con el resultado y el siguiente comando que ejecutar, y `--max-wait` retorna antes de que venza el tiempo límite de comandos del propio agente. [Guía para agentes](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/agents.md).
 
@@ -185,6 +199,7 @@ La skill se instala donde Claude Code, Codex, Cursor y Gemini CLI buscan las ski
 | [Referencia de comandos](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/reference.md) | Cada comando, opción, código de salida y variable de entorno |
 | [Agentes de IA](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/agents.md) | Configurar un agente y limitar lo que puede hacer |
 | [Modelo de seguridad](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/security.md) | Protecciones, límites y qué se guarda dónde |
+| [Ejemplos](https://github.com/ApoorvSaxena0109/runthere/tree/main/examples) | Scripts para ejecutar: tests desde un portátil, un trabajo largo, código de un agente en un contenedor sin red |
 
 Si SSH y rsync ya te sirven bien, sigue usándolos: [cuándo usar cada uno](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#runthere-or-plain-ssh).
 
@@ -192,4 +207,4 @@ Si SSH y rsync ya te sirven bien, sigue usándolos: [cuándo usar cada uno](http
 
 Los informes de errores y las correcciones son bienvenidos: consulta [CONTRIBUTING.md](https://github.com/ApoorvSaxena0109/runthere/blob/main/CONTRIBUTING.md) y el [Código de conducta](https://github.com/ApoorvSaxena0109/runthere/blob/main/CODE_OF_CONDUCT.md). Los cambios se registran en [CHANGELOG.md](https://github.com/ApoorvSaxena0109/runthere/blob/main/CHANGELOG.md).
 
-runthere se publica bajo la [licencia MIT](https://github.com/ApoorvSaxena0109/runthere/blob/main/LICENSE). Su única dependencia directa es [cryptography](https://github.com/pyca/cryptography), que instala tu gestor de paquetes.
+runthere se publica bajo la [licencia Apache 2.0](https://github.com/ApoorvSaxena0109/runthere/blob/main/LICENSE). Su única dependencia directa es [cryptography](https://github.com/pyca/cryptography), que instala tu gestor de paquetes.
