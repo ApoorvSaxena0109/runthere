@@ -9,6 +9,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 - When more than one worker is saved, the line that shows the job ID also names the worker.
 - The `--json` replies of `run` and `wait` name the worker in `job.worker`.
 - With several workers, `check --json` includes each worker's limits in `data.workers`.
+- The agent skill says how to get runthere where it is missing, and `skills/runthere/SKILL.md` is a copy of it for skill directories.
 
 ### Fixed
 
