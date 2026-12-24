@@ -65,6 +65,11 @@ class InstallScriptTests(unittest.TestCase):
         self.assertEqual((done.returncode, ran), (1, []))
         self.assertIn("uv is needed", done.stderr)
 
+    def test_the_pipx_way_it_gives_without_uv_needs_no_git(self):
+        stderr = self.run_script()[0].stderr
+        self.assertIn("pipx install runthere\n", stderr)
+        self.assertNotIn("git+", stderr)
+
     def test_an_option_is_not_a_thing_to_install(self):
         self.uv()
         done, ran = self.run_script("--index-url=http://example.invalid")

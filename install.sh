@@ -23,7 +23,7 @@ main() {
 
     command -v uv >/dev/null 2>&1 || stop "uv is needed and was not found. This script does not install it for you.
 See https://docs.astral.sh/uv/getting-started/installation/ and run this again,
-or install runthere with pipx:  pipx install git+$REPOSITORY"
+or install the latest release with pipx:  pipx install runthere"
 
     source=${1:-}
     if [ -z "$source" ]; then
