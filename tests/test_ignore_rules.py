@@ -63,3 +63,23 @@ class FolderPatternTests(Project):
         self.assertEqual(self.sent(), ["main.py"])
 
 
+class SpellingTests(Project):
+    def setUp(self):
+        super().setUp()
+        for name in ("data/1", "out/cache/1", "main.py", "src/main.py"):
+            self.write(name)
+
+    def test_a_leading_dot_slash_means_the_top_folder(self):
+        self.write(manifest.IGNORE_FILE, b"./data\n./main.py\n")
+        self.assertEqual(self.sent(), ["out/cache/1", "src/main.py"])
+
+    def test_backslashes_separate_folders_on_windows(self):
+        # What Windows does, wherever this runs.
+        with mock.patch.object(portable, "WINDOWS", True):
+            for spelling in ("data\\", ".\\data", "\\data", "data"):
+                self.write(manifest.IGNORE_FILE, spelling.encode() + b"\nout\\cache\\\n")
+                self.assertEqual(self.sent(), ["main.py", "src/main.py"], spelling)
+            self.write(manifest.IGNORE_FILE, b".\\main.py\r\n")
+            self.assertEqual(self.sent(), ["data/1", "out/cache/1", "src/main.py"])
+
+

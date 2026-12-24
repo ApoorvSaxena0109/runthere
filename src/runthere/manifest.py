@@ -55,6 +55,9 @@ def load_ignores(root: Path) -> list[str]:
         for line in text.splitlines():
             line = line.strip()
             if line and not line.startswith("#"):
+                line = portable.typed_path(line)  # `data\\` is `data/` on Windows
+                if line.startswith("./"):  # from the top folder
+                    line = line[1:]
                 patterns.append(line)
     return patterns
 
