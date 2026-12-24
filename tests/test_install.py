@@ -50,6 +50,14 @@ class InstallScriptTests(unittest.TestCase):
                          [f"tool install {REPOSITORY}/archive/refs/heads/main.tar.gz"])
         self.assertEqual(self.run_script("runthere==0.1.0")[1][-1], "tool install runthere==0.1.0")
 
+    def test_a_mac_git_without_the_developer_tools_is_not_used(self):
+        self.uv()
+        self.fake("git")
+        self.fake("uname", "echo Darwin")
+        self.fake("xcode-select", "exit 2")
+        self.assertEqual(self.run_script()[1],
+                         [f"tool install {REPOSITORY}/archive/refs/heads/main.tar.gz"])
+
     def test_without_uv_it_stops_and_fetches_nothing(self):
         for name in ("curl", "wget", "pipx"):
             self.fake(name, f'echo {name} >> "{self.root}/uv.log"')

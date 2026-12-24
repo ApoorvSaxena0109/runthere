@@ -27,7 +27,9 @@ or install runthere with pipx:  pipx install git+$REPOSITORY"
 
     source=${1:-}
     if [ -z "$source" ]; then
-        if command -v git >/dev/null 2>&1; then
+        # A Mac without the developer tools has a git that only offers to install them.
+        if command -v git >/dev/null 2>&1 &&
+            { [ "$(uname -s 2>/dev/null)" != Darwin ] || xcode-select -p >/dev/null 2>&1; }; then
             source=git+$REPOSITORY
         else
             source=$REPOSITORY/archive/refs/heads/main.tar.gz
