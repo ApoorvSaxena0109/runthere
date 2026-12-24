@@ -397,5 +397,43 @@ class ShortFormTests(ResultCommandCase):
         self.assertEqual(self.cli("jobs", "--", "nonsense").returncode, 125)
 
 
+class AgentTests(JsonCase):
+    def test_run_says_which_folder_was_sent(self):
+        self.old("data")
+        reply = self.json("run", "--json", "--", "true")
+        self.assertEqual(reply["data"]["project"], {"dir": str(self.project), "files": 1})
+
+    def test_one_quoted_line_is_told_about_sh(self):
+        reply = self.json("run", "--json", "--", "echo a && echo b")
+        self.assertEqual(reply["exit_code"], 127)
+        self.assertIn("use: -- sh -c", reply["output_tail"])
+
+    def test_cancel_replies_once_the_job_has_stopped(self):
+        job = self.json("run", "-d", "--json", "--", "sleep", "30")["job"]["id"]
+        self.assertEqual(self.json("cancel", job, "--json")["state"], "cancelled")
+
+    def test_an_owner_cancel_is_told_apart(self):
+        job = self.json("run", "-d", "--json", "--", "sleep", "30")["job"]["id"]
+        self.server.jobs.cancel(self.server.jobs.jobs[job], by_owner=True)
+        reply = self.json("wait", job, "--json")
+        self.assertEqual(reply["state"], "cancelled")
+        self.assertIn("cancelled by the worker's owner", reply["output_tail"])
+
+    def test_an_unreachable_default_points_at_all_workers(self):
+        hosts = self.root / "home" / "hosts.json"
+        config = json.loads(hosts.read_text())
+        config["hosts"]["spare"] = config["hosts"]["box"]
+        config["hosts"]["box"] = {"token": CLOSED_TOKEN}
+        hosts.write_text(json.dumps(config))
+        first = self.json("run", "--json", "--", "true")
+        self.assertEqual((first["error"]["type"], first["next"]),
+                         ("unreachable", "runthere check --json"))
+
+    def test_a_program_without_run_is_pointed_at_run(self):
+        result = self.cli("make", "test")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("runthere run -- PROGRAM", result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
