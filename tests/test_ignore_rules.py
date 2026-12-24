@@ -103,7 +103,6 @@ class CapitalsTests(Project):
         with mock.patch.object(sys, "platform", "darwin"):
             self.assertEqual(self.sent(), ["kept.txt"])
         with mock.patch.object(sys, "platform", "linux"):
-            # Read back by name: a Mac's disk may hold them under these spellings only.
             self.assertEqual(len(self.sent()), len(self.NAMES))
 
 

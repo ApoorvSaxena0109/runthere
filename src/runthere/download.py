@@ -300,6 +300,28 @@ def _gather(worker, job_id: str, roots: list, changed: bool, succeeded: bool,
     return [wanted[path] for path in sorted(wanted)]
 
 
+def _folded_path(path: str) -> str:
+    """A path as a disk that ignores case, and the form of an accent, reads it."""
+    return unicodedata.normalize("NFC", path).casefold()
+
+
+def _same_file(plan: _Wanted, plans: list, destination: Path | None = None) -> str | None:
+    """Another of the job's files that this disk keeps as the very same file, as a
+    Mac's usually does with two names that differ only in capitals."""
+    for other in plans:
+        if other is not plan and _folded_path(other.path) == _folded_path(plan.path):
+            try:
+                if os.path.samefile(other.target or destination / other.path, plan.target):
+                    return other.path
+            except OSError:
+                pass
+    return None
+
+
+def _shared(path: str) -> str:
+    return f"on this disk it is the same file as {printable(path)}"
+
+
 def _decide(plans: list, report: Report, submitted: float | None,
             cache: manifest.StatCache, uploaded: dict | None) -> list:
     """The files to fetch: the conflict rule."""
@@ -324,9 +346,7 @@ def _decide(plans: list, report: Report, submitted: float | None,
         if portable.WINDOWS:  # `Data.txt` was uploaded and `data.txt` is that same file
             return portable.name_key(there) not in map(portable.name_key, uploaded)
         if sys.platform == "darwin":  # nor are the two forms of an accent, on a Mac
-            def folded(path: str) -> str:
-                return unicodedata.normalize("NFC", path).casefold()
-            return folded(there) not in map(folded, uploaded)
+            return _folded_path(there) not in map(_folded_path, uploaded)
         return there not in uploaded
 
     fetch = []
@@ -349,7 +369,8 @@ def _decide(plans: list, report: Report, submitted: float | None,
               or old_result(plan, info)):
             fetch.append(plan)
         else:
-            report.conflicts.append((plan.path, "changed here too"))
+            other = _same_file(plan, plans, destination)
+            report.conflicts.append((plan.path, _shared(other) if other else "changed here too"))
     return fetch
 
 
@@ -451,7 +472,8 @@ def _new_mode(mode: int) -> int:
     return manifest.permissions(mode) & ~mask | 0o600
 
 
-def _receive(response, plan: _Wanted, offset: int, deadline: float | None) -> bool:
+def _receive(response, plan: _Wanted, offset: int, deadline: float | None,
+             plans: list) -> bool:
     """Take one file from the stream and put it in place; False if it did not verify."""
     left = _header(response, plan, offset)
     partial = _partial(plan)
@@ -497,7 +519,9 @@ def _receive(response, plan: _Wanted, offset: int, deadline: float | None) -> bo
         try:
             current, info = _local(plan.target)  # once more, just before replacing it
             if current != plan.local:
-                raise _Conflict("changed here while it was being fetched")
+                other = _same_file(plan, plans)
+                raise _Conflict(_shared(other) if other
+                                else "changed here while it was being fetched")
             # Never set-id: the content is the worker's.
             mode = info.st_mode & 0o777 if info else _new_mode(plan.mode)
             if os.name != "nt":  # there chmod only sets read-only, which blocks the rename
@@ -537,7 +561,7 @@ def _fetch(worker, job_id: str, plans: list, report: Report, cache: manifest.Sta
             try:
                 for plan, offset in zip(batch, offsets):
                     try:
-                        if _receive(response, plan, offset, deadline):
+                        if _receive(response, plan, offset, deadline, plans):
                             report.written.append(plan.path)
                             cache.record_download(plan.path, plan.sha256)
                         elif plan.path in restarted:
