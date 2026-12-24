@@ -1075,6 +1075,8 @@ def cmd_run(args) -> int:
     sent = worker.submit(directory, command, env, args.timeout, args.no_queue, args.new,
                          args.workspace)
     job = sent.job
+    # Which folder went, for a caller that reads only the reply: the wrong one is easy to miss.
+    out.data["project"] = {"dir": str(directory), "files": sent.files}
     job_id = download.check_job_id(job["id"])
     set_job(args, job)
     out.into = str(directory)
