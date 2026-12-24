@@ -289,8 +289,9 @@ def parse_interfaces(text: str) -> list[str]:
     return found
 
 
-def local_addresses() -> list[str]:
-    """Addresses another machine might use to reach this one."""
+def local_addresses(every_interface: bool = True) -> list[str]:
+    """Addresses another machine might use to reach this one. Without `every_interface`,
+    only that of the network with the way out, and of Tailscale."""
     found = []
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
         try:
@@ -311,7 +312,8 @@ def local_addresses() -> list[str]:
         except (subprocess.SubprocessError, OSError):
             pass
     # The probe above sees one network, the one with the way out, and none without such a way.
-    found += parse_interfaces(_output("ip", "-4", "-o", "addr", "show", "up")
-                              or _output("ifconfig"))
+    if every_interface:
+        found += parse_interfaces(_output("ip", "-4", "-o", "addr", "show", "up")
+                                  or _output("ifconfig"))
     usable = [address for address in found if not address.startswith("169.254.")] or found
     return list(dict.fromkeys(usable)) or ["127.0.0.1"]

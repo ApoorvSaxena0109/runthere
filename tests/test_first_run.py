@@ -49,6 +49,8 @@ class AddressTests(unittest.TestCase):
                 mock.patch.object(system.portable, "find_program", return_value=None), \
                 mock.patch.object(system, "_output", return_value=self.IP):
             self.assertEqual(system.local_addresses(), ["10.0.2.15", "10.77.0.2"])
+            # What `find` searches unasked is no wider for it.
+            self.assertEqual(system.local_addresses(every_interface=False), ["127.0.0.1"])
 
 
 class Command(unittest.TestCase):

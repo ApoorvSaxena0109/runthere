@@ -200,7 +200,7 @@ class FindTests(ReachCase):
         super().setUp()
         # Never the real network of the machine the tests run on.
         patch = mock.patch("runthere.system.local_addresses", return_value=["127.0.0.1"])
-        patch.start()
+        self.local_addresses = patch.start()
         self.addCleanup(patch.stop)
 
     def test_searching_a_network_for_the_certificate(self):
@@ -231,6 +231,7 @@ class FindTests(ReachCase):
         code, _, err = invoke("find", "box")
         self.assertEqual(code, cli.EXIT_RUNTHERE_ERROR)
         self.assertIn("--network", err)
+        self.local_addresses.assert_called_once_with(every_interface=False)
 
     def test_only_small_private_networks_are_searched(self):
         cli.save_host("box", self.token)

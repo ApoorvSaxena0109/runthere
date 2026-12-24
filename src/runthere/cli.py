@@ -764,7 +764,9 @@ def cmd_find(args) -> int:
                       if reach.probe(address, fingerprint, timeout=5) == "yes"), None)
     if not found:
         ports = [args.port] if args.port else list(dict.fromkeys(p for _, p in addresses))[:2]
-        networks = given or reach.nearby(system.local_addresses() + [h for h, _ in addresses])
+        # Not every interface: nobody asked to have a VPN or a second network searched.
+        networks = given or reach.nearby(system.local_addresses(every_interface=False)
+                                         + [h for h, _ in addresses])
         if not networks:
             raise RunthereError("this computer has no private network address to search from; "
                                 "connect to the network, or give --network", "unreachable")
