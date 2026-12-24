@@ -39,6 +39,7 @@ INTERRUPT_SECONDS = 2.0  # Windows: how long a long poll may hold Ctrl+C up
 SHOWN = 20  # entries of a list of files
 QUEUED_AFTER = 1.0  # seconds in the queue before that is mentioned
 TAIL = 40  # lines of output `wait` shows
+SEEN_BYTES = 64  # of followed output, compared after a lost connection
 TAIL_REACH = 4 << 20  # the most output that --tail reads back to make up its lines
 DOWNLOAD_SECONDS = 5  # the least time given to downloading, however late the job ended
 CANCEL_SECONDS = 10  # how long `cancel` waits to see the job stop
@@ -845,6 +846,7 @@ def follow(worker: Worker, job_id: str, again: str,
     """Stream a job's output. Returns its state and exit status; the status is None
     if the time ran out first. `again` is how to resume."""
     offset, failures, state, said = start, 0, None, False
+    seen = b""  # the end of what was read, to know the output again by
     while True:
         remaining = worker.remaining()
         pause = None if remaining is None else min(remaining, 20)
@@ -852,8 +854,11 @@ def follow(worker: Worker, job_id: str, again: str,
             pause = INTERRUPT_SECONDS if pause is None else min(pause, INTERRUPT_SECONDS)
         if not said and state in (None, "queued"):  # soon know whether it has to wait
             pause = QUEUED_AFTER if pause is None else min(pause, QUEUED_AFTER)
+        # After a lost connection the worker may have restarted: read the end again, since
+        # a power cut takes the last of the output with it.
+        again_from = len(seen) if failures else 0
         try:
-            data, offset, state, code = worker.read_log(job_id, offset, pause)
+            data, end, state, code = worker.read_log(job_id, offset - again_from, pause)
             failures = 0
         except OutOfTime:
             worker.dropped = True  # it did not answer in the time there was
@@ -865,6 +870,13 @@ def follow(worker: Worker, job_id: str, again: str,
             worker.retrying()
             time.sleep(3 if remaining is None else min(3, remaining))
             continue
+        if data[:again_from] != seen[len(seen) - again_from:]:
+            say("\nrunthere: the worker lost some of this job's output when it stopped; "
+                "what it has now ends:")
+            offset, seen = print_tail(worker, job_id, TAIL), b""
+            continue
+        offset, data = end, data[again_from:]
+        seen = (seen + data)[-SEEN_BYTES:]
         if state == "queued" and not said:
             said = say_queued(job_id)
         if data:

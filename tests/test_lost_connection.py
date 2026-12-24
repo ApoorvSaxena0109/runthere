@@ -134,6 +134,58 @@ class InterruptTests(WorkerCase):
                 self.assertNotIn("runthere: cancelled job", said)
 
 
+class FollowAcrossARestartTests(unittest.TestCase):
+    NOTE = b"runthere: the worker stopped or restarted before this job finished; it had started\n"
+
+    def followed(self, after: bytes) -> str:
+        """What `follow` prints: ticks, a lost connection, then `after` as the log."""
+        ticks = b"".join(b"tick %d\n" % n for n in range(1, 9))
+
+        class Worker:
+            deadline, dropped, calls = None, False, 0
+
+            def remaining(self):
+                return None
+
+            def out_of_time(self):
+                return False
+
+            def retrying(self):
+                pass
+
+            def read_log(self, job_id, offset, wait=None):
+                self.calls += 1
+                if self.calls == 2:
+                    raise client.Unreachable("cannot reach it")
+                log, state = (ticks, "running") if self.calls == 1 else (after, "lost")
+                offset = max(0, len(log) + offset) if offset < 0 else offset
+                data = log[offset:]
+                return data, offset + len(data), state, None
+
+        written = io.BytesIO()
+        stdout = mock.Mock(buffer=written)
+        said = io.StringIO()
+        with mock.patch.object(cli.sys, "stdout", stdout), \
+                mock.patch.object(cli.time, "sleep"), contextlib.redirect_stderr(said):
+            state, _ = cli.follow(Worker(), "0" * 12, "again")
+        self.assertEqual(state, "lost")
+        self.said = said.getvalue()
+        return written.getvalue().decode()
+
+    def test_output_that_is_all_there_carries_on(self):
+        ticks = "".join(f"tick {n}\n" for n in range(1, 9))
+        text = self.followed(ticks.encode() + self.NOTE)
+        self.assertEqual(text, ticks + self.NOTE.decode())
+        self.assertNotIn("lost some", self.said)
+
+    def test_output_cut_short_by_a_power_cut_is_not_read_from_the_middle(self):
+        for after in (self.NOTE, b"tick 1\n" + self.NOTE):
+            with self.subTest(after=after):
+                text = self.followed(after)
+                self.assertTrue(text.endswith(after.decode()), text)
+                self.assertIn("lost some of this job's output", self.said)
+
+
 class SilentWorkerReplyTests(WorkerCase):
     """What `--json` says of a job once its worker has stopped answering."""
 
