@@ -1000,7 +1000,7 @@ def note(out: report.Outcome, found: download.Report | None) -> None:
                    for path, why in [*found.skipped, *found.refused]]
     out.unchanged = found.unchanged
     out.data["into"] = str(found.into)
-    for key in ("deleted", "listed", "unmatched", "unreadable", "links"):
+    for key in ("deleted", "recased", "listed", "unmatched", "unreadable", "links"):
         if getattr(found, key):
             out.data[key] = getattr(found, key)
 
@@ -1071,6 +1071,8 @@ def tell(report_: download.Report, job_id: str, host: str | None, outputs: list[
         say(f"runthere: {report_.too_large}")
     if report_.deleted:
         say_list("deleted by the job and kept here:", report_.deleted)
+    if report_.recased:
+        say_list("renamed by the job in capitals only; the old name stays here:", report_.recased)
     if report_.unreadable:
         say_list("could not download, the worker cannot read these (permissions):",
                  report_.unreadable)

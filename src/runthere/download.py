@@ -52,6 +52,7 @@ class Report:
     refused: list = field(default_factory=list)  # (path, why): Windows cannot hold the name
     listed: list = field(default_factory=list)  # changed, but the job did not succeed
     deleted: list = field(default_factory=list)  # by the job; never applied
+    recased: list = field(default_factory=list)  # "old to new", which this disk keeps as old
     unmatched: list = field(default_factory=list)  # asked for, and not there
     too_large: str | None = None
     unreadable: list = field(default_factory=list)  # the worker may not read them
@@ -330,6 +331,23 @@ def _same_file(plan: _Wanted, plans: list, destination: Path | None = None) -> s
 
 def _shared(path: str) -> str:
     return f"on this disk it is the same file as {printable(path)}"
+
+
+def _recased(plans: list, report: Report) -> None:
+    """A name the job changed in capitals only is, on a disk that ignores them, a file that
+    is here already under the old name: say so, not that the old one was deleted."""
+    new_names = {_folded_path(plan.path): plan.path for plan in plans}
+    for old in list(report.deleted):
+        new = new_names.get(_folded_path(old))
+        if new is None or printable(new) == old:
+            continue
+        try:
+            same = os.path.samefile(report.into / old, report.into / new)
+        except OSError:
+            continue
+        if same:
+            report.deleted.remove(old)
+            report.recased.append(f"{old} to {printable(new)}")
 
 
 def _decide(plans: list, report: Report, submitted: float | None,
@@ -654,6 +672,7 @@ def download(worker, job_id: str, destination: Path, paths=(), changed: bool = F
     cache = manifest.StatCache(report.into)
     try:
         fetch = _decide(allowed, report, submitted, cache, uploaded)
+        _recased(allowed, report)
         _fetch(worker, job_id, fetch, report, cache, deadline)
     except OutOfTime as exc:
         exc.progress = exc.progress or bool(report.written)

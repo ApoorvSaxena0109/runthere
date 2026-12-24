@@ -49,6 +49,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 - `service install` refuses a memory or CPU limit that cannot be enforced before it asks anything, instead of installing a worker that does not stay running and undoing it.
 - A line that Windows PowerShell 5.1 added with `>>` to an ASCII or UTF-8 `.runthereignore` is applied; before, it was silently ignored and the file uploaded.
 - On a disk that takes names differing in capitals for one, as a Mac's usually does, a `run --workspace` folder now takes the new capitals of a renamed folder, also when something a job made there, such as `__pycache__`, kept it.
+- A job's rename that changes only capitals, on a disk that ignores them, is named after a download, where the old name was listed as deleted and the new one not at all. The name here is left as it is.
 ## [0.1.0] - 2026-12-24
 
 First release.

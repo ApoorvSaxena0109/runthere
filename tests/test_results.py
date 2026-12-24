@@ -435,6 +435,19 @@ class HostileWorkerTests(ClientCase):
         self.assertEqual(self.written(), [])
         self.assertEqual(sorted(p.name for p in self.root.iterdir() if p.name != "home"), ["into"])
 
+    def test_a_rename_in_capitals_only_is_said_on_a_disk_that_ignores_them(self):
+        (self.into / "Notes.txt").write_bytes(b"same")
+        if not (self.into / "NOTES.TXT").exists():  # a disk that keeps the two apart
+            os.link(self.into / "Notes.txt", self.into / "NOTES.TXT")
+        report = self.get(FakeWorker({"NOTES.TXT": b"same"}, deleted=["Notes.txt"]),
+                          changed=True)
+        self.assertEqual((report.recased, report.deleted), (["Notes.txt to NOTES.TXT"], []))
+
+    def test_a_file_that_was_deleted_is_still_listed(self):
+        (self.into / "Notes.txt").write_bytes(b"old")
+        report = self.get(FakeWorker({"other": b"x"}, deleted=["Notes.txt"]), changed=True)
+        self.assertEqual((report.recased, report.deleted), ([], ["Notes.txt"]))
+
     def test_paths_that_leave_the_destination(self):
         for path in ("../escape", "/absolute", "a/../../escape", "a//b", ""):
             self.refused(FakeWorker({path: b"x"}))
