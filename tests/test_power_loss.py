@@ -9,6 +9,8 @@ from unittest import mock
 
 from workercase import WorkerCase
 
+from runthere import download
+
 
 class FlushTests(WorkerCase):
     """The job record is flushed by itself; the job's files need a flush too."""
@@ -48,6 +50,22 @@ class FlushTests(WorkerCase):
         for path in (work / "out.txt", work / "node_modules" / "x", work / "node_modules",
                      directory / "output.log", directory / "changes.json"):
             self.assertTrue(flushed(path, "running"), path)
+
+
+class NeverStartedTests(WorkerCase):
+    server_options = {"slots": 0}  # the job stays queued
+
+    def test_a_lost_job_that_never_started_offers_no_files(self):
+        (self.project / "data.txt").write_text("good\n")
+        worker = self.worker()
+        job_id = worker.submit(self.project, ["true"]).job["id"]
+        jobs = self.server.jobs
+        jobs._update(jobs.jobs[job_id], state="lost", finished=time.time())
+        (self.work(job_id) / "data.txt").write_text("")  # as a power cut can leave it
+        report = download.download(worker, job_id, self.project, paths=["data.txt"])
+        self.assertEqual((report.written, report.unmatched), ([], ["data.txt"]))
+        self.assertEqual((self.project / "data.txt").read_text(), "good\n")
+        self.assertEqual(download.changes(worker, job_id), ([], [], []))
 
 
 class StopTests(WorkerCase):

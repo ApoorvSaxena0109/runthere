@@ -86,7 +86,7 @@ Messages from runthere start with `runthere:`. Find yours below. `runthere check
 | A path in your command turned into `C:/Program Files/Git/...` | Git Bash did that. Put `MSYS_NO_PATHCONV=1` in front of the command. |
 | A worker inside WSL2 stops answering once its windows are closed | WSL shuts down when no Windows program is using it, also with the background service. Keep a WSL window open. See [Windows](getting-started.md#windows). |
 | `has Windows line endings` | Save the script with LF line endings. See [Windows](getting-started.md#windows). |
-| A job shows `lost` | It was waiting when `serve` stopped, or the worker crashed, was killed or lost power before the job ended; the job's output says whether it had started. A file that the job was writing may be cut short, and `-o` downloads it: check it before you use it. Run the job again if that is safe. |
+| A job shows `lost` | It was waiting when `serve` stopped, or the worker crashed, was killed or lost power before the job ended; the job's output says whether it had started. A file that the job was writing may be cut short, and `-o` downloads it: check it before you use it. A job that had not started has no files to download. Run the job again if that is safe. |
 | A job shows `cancelled` that nobody cancelled from here | Its output says who did: the worker's owner, or `serve` being stopped while it ran, as at a reboot. |
 
 ## Getting results

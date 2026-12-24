@@ -36,7 +36,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 - The quick start's command that writes `job.py` works in zsh and sh as well as bash, and the getting started guide has a version for Windows.
 - The README and the agent skill name the secret files that are left out, instead of saying that all private keys are.
 - The agent skill and the documents keep `--max-wait` on `wait`, and say what to note before running `next`, that a job can itself exit 75 and which command lines exit 125.
-- A worker that loses power no longer leaves uploaded files or a finished job's results empty on its disk. `wait -o` on a lost job could then replace a good local file with an empty one.
+- A worker that loses power no longer leaves uploaded files or a finished job's results empty on its disk. `wait -o` on a lost job could then replace a good local file with an empty one. A lost job that had not started offers no files.
 - A `--json` reply for a job whose worker stopped answering no longer reports it as `queued` and never started, or as `running` with no error. It gives the last the worker reported, with an `unreachable` error.
 - After Ctrl+C, the `--json` reply of `run` gives the cancelled job as it is then, not `state` `cancelled` beside a `job` still `queued`.
 - When a job fails, so that an `-o` path is not there, the error says that the job did not succeed, and `next` no longer leads to an empty list of changed files.

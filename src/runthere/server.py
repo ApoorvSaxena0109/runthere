@@ -653,6 +653,11 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(400, 'give "paths" or "changed"')
             for path in paths:
                 manifest.check_path(path)
+        if job["state"] == "lost" and job["started"] is None:
+            # It never ran, so it has no results; and a power cut during the upload can
+            # have left the uploaded files empty, which would pass for changed ones.
+            return self._json({"files": [], "deleted": [], "unmatched": paths or [],
+                               "unreadable": [], "links": []})
         directory = self.server.jobs.directory(job["id"])
         try:
             reply = results.describe(directory, request)
