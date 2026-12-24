@@ -415,6 +415,8 @@ class JobManager:
                 reason = f"'{exc.filename}' was not found on the worker"
                 if exc.filename == "python":
                     reason += " (try python3)"
+                elif len(job["command"]) == 1 and any(c in exc.filename for c in " |&;<>"):
+                    reason += " (for a shell line, use: -- sh -c '...')"
             with open(self.directory(job_id) / "output.log", "a") as log:
                 log.write(f"runthere: could not run the job: {reason}\n")
             self._update(job, state="failed", exit_code=127, finished=time.time())
