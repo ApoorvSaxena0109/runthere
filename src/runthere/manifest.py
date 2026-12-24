@@ -300,7 +300,8 @@ class StatCache:
             private_dir(self.path.parent)
             on_disk = _read_cache(self.path).get(WRITTEN)  # a download may have added some
             written = {**(on_disk if isinstance(on_disk, dict) else {}), **self._new}
-            write_json(self.path, {**self.entries, WRITTEN: written} if written else self.entries)
+            write_json(self.path, {**self.entries, WRITTEN: written} if written else self.entries,
+                       compact=True)
         except OSError:
             return False
         return True

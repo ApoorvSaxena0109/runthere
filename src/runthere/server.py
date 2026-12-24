@@ -549,7 +549,7 @@ class Handler(BaseHTTPRequestHandler):
         directory = jobs.directory(job["id"])
         try:
             record, bad = store.materialise(key, files, dirs, directory / "work")
-            write_json(directory / "files.json", record)
+            write_json(directory / "files.json", record, compact=True)
         except OSError as exc:
             jobs.remove(job["id"])
             status = 507 if exc.errno in DISK_FULL else 400

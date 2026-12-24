@@ -175,11 +175,11 @@ def prepare(base: Path, jobs_root: Path, job_id: str, delete) -> tuple[Path, str
     record = read_json(jobs_root / job_id / "files.json", [])
     if _is_folder(stable):
         record = _merge(fresh, stable, record, before, delete)
-        write_json(jobs_root / job_id / "files.json", record)
+        write_json(jobs_root / job_id / "files.json", record, compact=True)
         shutil.rmtree(fresh)
     else:  # the first run, or the earlier one's files were deleted
         os.rename(fresh, stable)
-    write_json(base / STATE, {"job": job_id, "files": record})
+    write_json(base / STATE, {"job": job_id, "files": record}, compact=True)
     return stable, taken
 
 

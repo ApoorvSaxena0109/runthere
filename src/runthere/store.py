@@ -33,12 +33,16 @@ def read_json(path: Path, default):
         return default
 
 
-def write_json(path: Path, data) -> None:
-    """Replace the file in one step, readable by the owner only."""
+def write_json(path: Path, data, compact: bool = False) -> None:
+    """Replace the file in one step, readable by the owner only. `compact` is for
+    lists of many files, which take several times as long to write indented."""
     fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=".tmp-")
     try:
         with os.fdopen(fd, "w") as handle:
-            json.dump(data, handle, indent=2)
+            if compact:
+                handle.write(json.dumps(data, separators=(",", ":")))
+            else:
+                json.dump(data, handle, indent=2)
             handle.flush()
             os.fsync(handle.fileno())  # or a crash can leave an empty file in its place
         portable.replace(temporary, path)
