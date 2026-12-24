@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import gzip
 import hashlib
 import os
 import secrets
 import shutil
+import signal
 import tempfile
+import threading
 import time
 import zlib
 from dataclasses import dataclass, field
@@ -34,6 +37,7 @@ class Submitted:
     manifest: dict  # path -> sha256 of what the job was given
     token: dict | None = None  # when our access ends, as the worker reported it
     left_out: list = field(default_factory=list)  # excluded by the ignore rules
+    interrupted: bool = False  # Ctrl+C came while the worker was taking the job
 
 
 class Project:
@@ -121,15 +125,17 @@ def submit(worker, directory: Path, command: list[str], env: dict | None = None,
     }
     if keep_workspace:  # one workspace for each folder this computer sends
         spec["workspace"] = hashlib.sha256(os.fsencode(project.root)).hexdigest()[:32]
+    # True while a request that may have made the job has had no answer.
+    asked = {"unanswered": False}
     try:
-        sent = _submit(worker, project, spec, limit)
+        sent = _submit(worker, project, spec, limit, asked)
         sent.token = status.get("token")
         sent.left_out = project.left_out
         return sent
-    except OutOfTime:
-        raise
-    except RunthereError as exc:
-        exc.progress = bool(project.sent)  # sending again would start further on
+    except (RunthereError, KeyboardInterrupt) as exc:
+        exc.unanswered = asked["unanswered"]
+        if isinstance(exc, RunthereError) and not isinstance(exc, OutOfTime):
+            exc.progress = bool(project.sent)  # sending again would start further on
         raise
 
 
@@ -149,7 +155,53 @@ def _got_further(worker, project: Project, spec: dict, before: int) -> bool:
         return False
 
 
-def _submit(worker, project: Project, spec: dict, limit: int) -> Submitted:
+@contextlib.contextmanager
+def _held_interrupt(worker):
+    """Note the first Ctrl+C instead of raising it: stopping while the worker is taking
+    a job would leave it running with nobody knowing. A second one is raised."""
+    pressed: list = []
+    if (threading.current_thread() is not threading.main_thread()
+            or signal.getsignal(signal.SIGINT) is not signal.default_int_handler):
+        yield pressed  # ignored, or handled by somebody else
+        return
+
+    def note(signum, frame):
+        if pressed:
+            raise KeyboardInterrupt
+        pressed.append(True)
+        if worker.notice:
+            with contextlib.suppress(OSError, RuntimeError):  # stderr may be mid-write
+                worker.notice("interrupted; waiting for the worker's answer, so that no job is "
+                              "left running unnoticed (Ctrl+C again to give up)")
+
+    signal.signal(signal.SIGINT, note)
+    try:
+        yield pressed
+    finally:
+        signal.signal(signal.SIGINT, signal.default_int_handler)
+
+
+def _ask_to_take(worker, spec: dict, asked: dict) -> tuple[dict, bool]:
+    """One request that may make the job: the reply, and whether Ctrl+C came meanwhile."""
+    with _held_interrupt(worker) as pressed:
+        try:
+            reply = worker.post_job(spec, POST_SECONDS)
+        except RunthereError as exc:
+            if getattr(exc, "status", None) is not None:  # refused: there is no job
+                asked["unanswered"] = False
+            elif getattr(exc, "sent", False):
+                asked["unanswered"] = True
+            if pressed:  # and do not send it again
+                raise KeyboardInterrupt from None
+            raise
+        except KeyboardInterrupt:  # gave up on the answer
+            asked["unanswered"] = True
+            raise
+        asked["unanswered"] = False
+    return reply, bool(pressed)
+
+
+def _submit(worker, project: Project, spec: dict, limit: int, asked: dict) -> Submitted:
     fewest, stalls, drops = None, 0, 0
     send_until = None
     while True:
@@ -161,7 +213,7 @@ def _submit(worker, project: Project, spec: dict, limit: int) -> Submitted:
             )
         spec.update(files=list(project.files.values()), dirs=project.dirs)
         try:
-            reply = _wait_turn(worker.post_job, spec, POST_SECONDS)
+            reply, interrupted = _wait_turn(_ask_to_take, worker, spec, asked)
         except Unreachable:
             # The submit_id makes this safe to repeat even if the job was created.
             drops += 1
@@ -175,7 +227,10 @@ def _submit(worker, project: Project, spec: dict, limit: int) -> Submitted:
         if "job" in reply:
             return Submitted(reply["job"], bool(reply.get("existing")), project.skipped,
                              len(project.files), len(project.sent), project.sent_bytes,
-                             {path: entry[4] for path, entry in project.files.items()})
+                             {path: entry[4] for path, entry in project.files.items()},
+                             interrupted=interrupted)
+        if interrupted:  # the worker only asked for files: there is no job
+            raise KeyboardInterrupt
 
         lacking = _lacking(project, reply["missing"])
         if fewest is None or lacking < fewest:

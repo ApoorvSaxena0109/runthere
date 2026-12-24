@@ -332,7 +332,9 @@ class Worker:
             connection.seconds = time.monotonic() - begun
         except (OSError, http.client.HTTPException) as exc:
             connection.close()
-            raise self._lost(exc) from exc
+            lost = self._lost(exc)
+            lost.sent = True  # the request may have reached the worker
+            raise lost from exc
         except BaseException:
             connection.close()
             raise
@@ -355,7 +357,9 @@ class Worker:
         try:
             return json.loads(_body(response, MAX_REPLY))
         except (OSError, ValueError, RecursionError, http.client.HTTPException) as exc:
-            raise self._lost(exc) from exc
+            lost = self._lost(exc)
+            lost.sent = True
+            raise lost from exc
         finally:
             connection.close()
 

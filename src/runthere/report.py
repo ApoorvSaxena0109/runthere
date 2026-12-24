@@ -38,6 +38,7 @@ class Outcome:
         self.progress = False  # a failed transfer got further than the one before
         self.unpaired = False  # no worker is saved, so no command can get further
         self.unfinished = False  # the 75 is runthere's own, not the job's exit status
+        self.unanswered = False  # a job may have been created: the worker did not answer
 
     def fail(self, kind: str, message: str) -> None:
         """Remember what went wrong; the first problem is the one reported."""
@@ -194,6 +195,8 @@ def next_command(args, out: Outcome, exit_code: int) -> str | None:
         return wait_command(job_id, host, args.output, out.into, args.changed,
                             json=args.json, max_wait=wait)
     if kind == "transfer":
+        if out.unanswered:  # running it again could run the job twice
+            return simple("jobs")
         if name == "pull" and out.progress:
             return pull_command(args.job_id, host, args.paths, args.changed, out.into,
                                 ("--json",) if args.json else ())

@@ -1142,6 +1142,12 @@ def cancel_interrupted(out: report.Outcome, worker: Worker, job_id: str) -> None
         say(f"runthere: cancelled job {job_id}")
 
 
+def look_first(host: str | None) -> str:
+    """What to do when a job may or may not have been created."""
+    command = ["runthere", "jobs", *(["--host", host] if host else [])]
+    return f"look with `{portable.join_command(command)}` before running it again"
+
+
 def cmd_run(args) -> int:
     out = args.out
     out.state = "not_submitted"
@@ -1171,52 +1177,66 @@ def cmd_run(args) -> int:
     out.host = hint_host(args, {"host": name})
     set_budget(args, worker)
     started = time.time()
-    sent = worker.submit(directory, command, env, args.timeout, args.no_queue, args.new,
-                         args.workspace)
-    job = sent.job
-    # Which folder went, for a caller that reads only the reply: the wrong one is easy to miss.
-    out.data["project"] = {"dir": str(directory), "files": sent.files}
-    job_id = download.check_job_id(job["id"])
-    set_job(args, job, worker=known)
-    out.into = str(directory)
-    record = records.find(job_id)
-    saved = True
-    if not record:  # of a job that was there already, the time it was sent is unknown
-        record = {"host": name, "root": str(directory),
-                  "submitted": None if sent.existing else started}
-        saved = records.save(name, job_id, directory, record["submitted"], sent.manifest)
-    say(f"runthere: uploaded {directory.name}/: {sent.sent_files} of {sent.files} files "
-        f"({report.size_text(sent.sent_bytes)} sent)")
-    if sent.skipped:
-        say(f"runthere: not uploaded (links or special files): {', '.join(sent.skipped[:5])}")
-    if sent.left_out:
-        say(f"runthere: not uploaded (ignore rules): {left_out_text(sent.left_out)}")
-    if args.workspace and not job.get("workspace"):
-        say("runthere: this worker cannot keep a workspace; the job runs in a fresh folder")
-    if sent.existing:
-        say(f"runthere: job {job_id} already has this command and these files "
-            f"({job['state']}); attaching to it. Use --new to run another.")
-    several = len(load_hosts()["hosts"]) > 1
-    where = f"{known} ({worker.host})" if known and several else worker.host
-    say(f"runthere: job {job_id} on {where}: {shlex.join(command)}")
-    # From the status that was asked for before the upload: no request of its own.
-    token = access.token_report({"token": sent.token}, time.time())
-    if token and token["warning"]:
-        say(f"runthere: {token['warning']}")
-        out.data["token"] = token
-    # Left out only if `wait`, run here, would find this folder by itself.
-    found = saved and record["root"] == str(directory)
-    into = None if found and directory == Path.cwd().resolve() else str(directory)
-    again = report.wait_command(job_id, out.host, outputs, into, args.changed,
-                                max_wait=args.max_wait)
-    if args.detach:
-        if not args.json:
-            print(job_id)
-        say(f"runthere: detached. Follow it with: {again}")
-        return 0
-    say(f"runthere: if this is interrupted, pick the job up with: {again}")
-
     try:
+        sent = worker.submit(directory, command, env, args.timeout, args.no_queue, args.new,
+                             args.workspace)
+    except (RunthereError, KeyboardInterrupt) as exc:
+        if getattr(exc, "unanswered", False):
+            out.state = None  # not "not_submitted": the job may exist
+            out.unanswered = True
+            may = f"the job may have been created; {look_first(out.host)}"
+            if isinstance(exc, KeyboardInterrupt):
+                say(f"\nrunthere: {may}")
+                out.fail("transfer", may)
+            elif not isinstance(exc, OutOfTime):  # `ran_out` has its own words for that
+                exc.args = (f"{exc}\nNo answer came, so {may}.",)
+        raise
+    job = sent.job
+    job_id = download.check_job_id(job["id"])
+    try:
+        # Which folder went, for a caller that reads only the reply: the wrong one is easy to miss.
+        out.data["project"] = {"dir": str(directory), "files": sent.files}
+        set_job(args, job, worker=known)
+        out.into = str(directory)
+        record = records.find(job_id)
+        saved = True
+        if not record:  # of a job that was there already, the time it was sent is unknown
+            record = {"host": name, "root": str(directory),
+                      "submitted": None if sent.existing else started}
+            saved = records.save(name, job_id, directory, record["submitted"], sent.manifest)
+        if sent.interrupted:
+            raise KeyboardInterrupt
+        say(f"runthere: uploaded {directory.name}/: {sent.sent_files} of {sent.files} files "
+            f"({report.size_text(sent.sent_bytes)} sent)")
+        if sent.skipped:
+            say(f"runthere: not uploaded (links or special files): {', '.join(sent.skipped[:5])}")
+        if sent.left_out:
+            say(f"runthere: not uploaded (ignore rules): {left_out_text(sent.left_out)}")
+        if args.workspace and not job.get("workspace"):
+            say("runthere: this worker cannot keep a workspace; the job runs in a fresh folder")
+        if sent.existing:
+            say(f"runthere: job {job_id} already has this command and these files "
+                f"({job['state']}); attaching to it. Use --new to run another.")
+        several = len(load_hosts()["hosts"]) > 1
+        where = f"{known} ({worker.host})" if known and several else worker.host
+        say(f"runthere: job {job_id} on {where}: {shlex.join(command)}")
+        # From the status that was asked for before the upload: no request of its own.
+        token = access.token_report({"token": sent.token}, time.time())
+        if token and token["warning"]:
+            say(f"runthere: {token['warning']}")
+            out.data["token"] = token
+        # Left out only if `wait`, run here, would find this folder by itself.
+        found = saved and record["root"] == str(directory)
+        into = None if found and directory == Path.cwd().resolve() else str(directory)
+        again = report.wait_command(job_id, out.host, outputs, into, args.changed,
+                                    max_wait=args.max_wait)
+        if args.detach:
+            if not args.json:
+                print(job_id)
+            say(f"runthere: detached. Follow it with: {again}")
+            return 0
+        say(f"runthere: if this is interrupted, pick the job up with: {again}")
+
         if args.json or args.tail is not None:  # nothing is streamed
             try:
                 job = await_job(worker, job_id, job)
@@ -1803,6 +1823,12 @@ def usage_error(argv: list[str], message: str) -> int:
 def ran_out(args, exc: OutOfTime) -> int:
     """--max-wait ran out before there was a job to wait for."""
     out = args.out
+    if getattr(exc, "unanswered", False):  # neither "not submitted" nor safe to run again
+        message = ("--max-wait ran out while the worker was taking the job; it may have been "
+                   f"created, {look_first(out.host)}")
+        say(f"runthere: {message}")
+        out.fail("transfer", message)
+        return EXIT_RUNTHERE_ERROR
     if exc.progress:
         if out.job is None:
             out.state = "uploading"
