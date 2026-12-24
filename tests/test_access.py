@@ -399,9 +399,8 @@ class LiveWorkerTests(WorkerCase):
                                "--port", str(self.server.server_address[1]),
                                "--code", self.auth.create_code(**code)])
         self.assertEqual(status, 0, errors.getvalue())
-        # The worker's own messages, printed by its threads, land in stdout here too.
-        worker = cli.Worker(next(line for line in out.getvalue().splitlines()
-                                 if line.startswith("rt_")))
+        self.assertNotIn("rt_", out.getvalue() + errors.getvalue())
+        worker = cli.Worker(cli.resolve_token(None))
         return worker, errors.getvalue(), list(self.auth.list_tokens())[-1]
 
     def change(self, token_id: str, **fields) -> None:

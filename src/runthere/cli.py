@@ -502,15 +502,17 @@ def cmd_pair(args) -> int:
         raise RunthereError("both the IP address and the code are needed")
     ip, port = split_address(ip, args.port)
     label = f"{getpass.getuser()}@{socket.gethostname()}"
-    name, token, result = pair_and_save(ip, port, code, label, secret, args.name)
+    name, _, result = pair_and_save(ip, port, code, label, secret, args.name)
     terms = access.terms(result.get("expires"), result.get("hard_expires"), result.get("window"))
     say(f"\nPaired. Token {result['token_id']}: access {terms}.")
     if result.get("resumed") is True:
         say("The worker knows this computer from before: its cache and uploaded files there "
             "carry over. Jobs of the earlier token do not.")
     announce(name)
-    say("\nYour token (keep it secret; it can run commands on that machine):\n")
-    print(token, flush=True)
+    # Not printed: a terminal log, a recording or an agent reading this would keep it.
+    which = "" if load_hosts()["default"] == name else f" --host {shlex.quote(name)}"
+    say(f"Its token is saved on this computer. `runthere token{which}` prints it, should you need "
+        "it elsewhere; keep it secret.")
     say(f"\nNext, try it from an empty folder:\n    {first_job()}")
     say("Compare the two machines:  runthere check")
     say("So that coding agents here know about it:  runthere agent install")

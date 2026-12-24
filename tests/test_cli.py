@@ -74,13 +74,16 @@ class CliTests(unittest.TestCase):
         return json.loads(self.ok("jobs", "--json"))["data"]["jobs"]
 
     def pair(self) -> str:
-        return self.ok("pair", "--ip", "127.0.0.1", "--port", str(self.port),
-                       "--code", self.code).strip()
+        """Pair, check that no token was printed, and return the saved one."""
+        said = self.cli("pair", "--ip", "127.0.0.1", "--port", str(self.port), "--code", self.code)
+        self.assertEqual(said.returncode, 0, said.stderr)
+        self.assertNotIn("rt_", said.stdout + said.stderr)
+        self.assertIn("`runthere token` prints it", said.stderr)
+        return self.ok("token").strip()
 
     def test_pair_status_and_run(self):
         token = self.pair()
         self.assertTrue(token.startswith("rt_"))
-        self.assertEqual(self.ok("token").strip(), token)
         self.assertIn(f"127.0.0.1:{self.port}", self.ok("hosts"))
         self.assertIn("CPU", self.ok("status"))
         self.assertEqual(json.loads(self.ok("status", "--json"))["data"]["there"]["slots"], 1)

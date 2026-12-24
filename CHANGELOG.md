@@ -8,7 +8,7 @@ First release.
 
 ### Added
 
-- **Worker and pairing.** `runthere serve` turns a machine into a worker. `runthere pair` connects to it with its IP address and a one-time code and returns a token; `new-token` and `login` do the same by copying a token. `tokens` lists tokens and `revoke` withdraws them, cancelling their jobs.
+- **Worker and pairing.** `runthere serve` turns a machine into a worker. `runthere pair` connects to it with its IP address and a one-time code and saves a token; `new-token` and `login` do the same by copying a token. `tokens` lists tokens and `revoke` withdraws them, cancelling their jobs.
 - **Running jobs.** `runthere run -- <command>` (or `runthere -- <command>`) sends the current project to the worker, runs the command and streams its output. Only contents the worker does not already hold are uploaded, and an interrupted upload continues.
 - **Long jobs.** A queue, `--detach`, `--timeout`, a `--max-wait` budget for the whole command, and `wait`, `jobs`, `logs`, `pull`, `cancel` and `rm`. Jobs keep running when the connection drops, and the same command on the same files attaches to its unfinished job.
 - **Incremental builds.** `run --workspace` keeps a project's folder on the worker from run to run, at the same path, with what earlier jobs built in it. `run --tail N` shows only the end of the output, and one line names what the ignore rules did not upload.
@@ -16,6 +16,7 @@ First release.
 - **Results.** `-o`, `pull` and `--changed` bring files back without overwriting local changes. Conflicts are reported, deletions are listed but never applied, and protected files such as dotfiles are written only when named.
 - **Comparing machines.** `runthere check` (alias `status`) compares this machine with the worker: hardware, tools, link speed and upload size. With several saved workers it lists them all.
 - **Access that lasts while you use it.** A token from pairing now ends after 30 days without use, and at the latest 180 days after pairing; the worker shows these terms with the code. `serve` and `code` accept `--max-days` and `--no-renew`. `check` shows your dates, `run` and `check` warn near the end, and `tokens` shows when and from where each token was last used.
+- **No token on screen.** `runthere pair` saves the token and does not print it; `runthere token` prints it on request.
 - **Pairing again keeps your cache.** A computer that pairs again gets the cache and uploaded files of its earlier token, known by a secret it holds and never by its label. Revoking the token ends that.
 - **The owner stays in charge.** On the worker, `runthere worker status`, `pause`, `resume`, `cancel`, `stop` and `log` show and control what runs there.
 - **A worker that is there tomorrow, if you ask.** `runthere service install`, `status` and `remove` set up an opt-in background service (systemd or launchd), with `--boot`, `--tunnel` and `--stay-awake` as separate choices. Nothing is installed without a yes.
