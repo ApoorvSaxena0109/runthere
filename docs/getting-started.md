@@ -364,7 +364,7 @@ runthere worker stop            # shut down without finding the window it runs i
 runthere worker log             # pairings, jobs, cancellations, pauses
 ```
 
-A pause lasts until you resume, also across restarts. Jobs that are waiting stay waiting while `serve` runs; like all unfinished jobs they are marked lost if it stops. A client that asks for new work meanwhile is told that the owner has paused the worker.
+A pause lasts until you resume, also across restarts. Jobs that are waiting stay waiting while `serve` runs; if it stops, they are marked lost. A client that asks for new work meanwhile is told that the owner has paused the worker.
 
 These commands are for you, not a fence against the jobs. Without `--docker` a job runs as you and can undo a pause or edit the log.
 
