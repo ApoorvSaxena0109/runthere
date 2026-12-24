@@ -174,6 +174,9 @@ def next_command(args, out: Outcome, exit_code: int) -> str | None:
         return portable.join_command(["runthere", *words, *_common(args, host), *tail])
 
     if kind in ("unreachable", "auth", "certificate"):
+        if name == "run" and not out.job and not args.host:
+            # Nothing was sent to the default worker: `check` for all shows the others.
+            host = None
         return simple("check")
     job_id = out.job and out.job.get("id")
     if not (isinstance(job_id, str) and JOB_ID.fullmatch(job_id)):
