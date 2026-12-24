@@ -170,5 +170,21 @@ class HelpTests(unittest.TestCase):
         self.assertIn("added or modified, if it succeeded", said)
 
 
+@unittest.skipIf(os.name == "nt", "the worker needs Linux or macOS")
+class NotWrittenTests(JsonCase):
+    def test_a_file_that_could_not_be_written_is_not_said_to_differ(self):
+        _, job = self.run_job("mkdir dist; echo r > dist/out")
+        (self.project / "plain").write_text("a file, not a folder\n")
+        command = ("pull", job, "dist", "--into", "plain/sub")
+        reply = self.json(*command, "--json")
+        self.assertEqual(reply["error"], {
+            "type": "conflict",
+            "message": "1 file(s) were not written; see conflicts[].reason"})
+        self.assertTrue(reply["conflicts"][0]["reason"])
+        said = self.cli(*command).stderr
+        self.assertIn("runthere: NOT written:\n  dist/out: ", said)
+        self.assertNotIn("differ", said)
+
+
 if __name__ == "__main__":
     unittest.main()

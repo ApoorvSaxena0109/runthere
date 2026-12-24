@@ -971,7 +971,7 @@ def note_problems(out: report.Outcome, found: download.Report) -> None:
     """Why a download is not complete, as the error of --json."""
     note(out, found)
     if found.conflicts:
-        out.fail("conflict", f"{len(found.conflicts)} file(s) differ here and were not written")
+        out.fail("conflict", f"{len(found.conflicts)} file(s) were not written; see conflicts[].reason")
     if found.refused:
         out.fail("conflict", f"{len(found.refused)} file(s) have names this computer cannot hold "
                              "and were not written")
@@ -993,7 +993,7 @@ def tell(report_: download.Report, job_id: str, host: str | None, outputs: list[
         say(f"runthere: {report_.unchanged} file(s) left as they are: identical already, "
             "or not changed by the job")
     if report_.conflicts:
-        say_list("NOT written, what is here is different:",
+        say_list("NOT written:",
                  [f"{path}: {why}" for path, why in report_.conflicts])
         paths = [path for path, _ in report_.conflicts]
         if len(paths) > SHOWN or not all(path.isprintable() for path in paths):
