@@ -25,7 +25,7 @@ from . import (DEFAULT_PORT, OutOfTime, RunthereError, __version__, access, agen
 from .auth import WorkerAuth
 from .awake import Keeper
 from .client import Unreachable, Worker, pair
-from .jobs import FINISHED, SECRET_NAME, find_docker, job_environment
+from .jobs import DOCKER_NETWORKS, FINISHED, SECRET_NAME, find_docker, job_environment
 from .store import home, locked, private_dir, read_json, server_dir, write_json
 
 EXIT_USAGE = 2
@@ -323,6 +323,8 @@ def service_command(args) -> str:
         parts += ["--docker", args.docker]
     if args.docker_gpus:
         parts.append("--docker-gpus")
+    if args.docker_network:
+        parts += ["--docker-network", args.docker_network]
     if args.slots != 1:
         parts += ["--slots", str(args.slots)]
     if args.stay_awake:
@@ -348,6 +350,8 @@ def cmd_serve(args) -> int:
                             "install Docker or leave --docker out")
     if args.docker_gpus and not args.docker:
         raise RunthereError("--docker-gpus only makes sense together with --docker")
+    if args.docker_network and not args.docker:
+        raise RunthereError("--docker-network only makes sense together with --docker")
 
     bounded = limits.from_args(args)
     problem = limits.cannot_enforce(bounded, args.docker, job_environment())
@@ -360,6 +364,7 @@ def cmd_serve(args) -> int:
             (args.bind, args.port), directory, slots=args.slots, docker_image=args.docker,
             docker_gpus=args.docker_gpus, max_upload_mb=args.max_upload_mb,
             keep_days=args.keep_days, keeper=keeper, limits=bounded,
+            docker_network=args.docker_network,
         )
     except OSError as exc:
         other = (f". Try another port:  runthere serve --port {args.port + 1}"
@@ -371,7 +376,8 @@ def cmd_serve(args) -> int:
     addresses = [args.bind] if args.bind != "0.0.0.0" else system.local_addresses()
     say(f"runthere {__version__} is sharing this machine ({socket.gethostname()})")
     say(f"  address      {', '.join(addresses)}   port {args.port}")
-    say(f"  isolation    {'Docker image ' + args.docker if args.docker else 'none: jobs run as ' + getpass.getuser()}")
+    offline = ", no network" if args.docker_network == "none" else ""
+    say(f"  isolation    {'Docker image ' + args.docker + offline if args.docker else 'none: jobs run as ' + getpass.getuser()}")
     say(f"  fingerprint  {server.fingerprint[:16]}...")
     say(f"  sleep        {keeper.startup_line() if keeper else 'not managed (--no-keep-awake)'}")
     say(f"  limits       {bounded.summary()}")
@@ -1490,6 +1496,8 @@ def build_parser() -> Parser:
                      help="jobs to run at once (default 1)")
     sub.add_argument("--docker", metavar="IMAGE", help="run every job inside this container image")
     sub.add_argument("--docker-gpus", action="store_true", help="give containers the GPUs")
+    sub.add_argument("--docker-network", choices=DOCKER_NETWORKS,
+                     help="none: containers get no network")
     sub.add_argument("--max-upload-mb", default=4096,
                      type=number(int, 1, LARGEST, "a number of megabytes, 1 or more"),
                      help="largest project accepted (default 4096)")

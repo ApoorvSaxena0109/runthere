@@ -242,7 +242,15 @@ By default a job runs as your user on the worker, as if you had typed it there. 
 runthere serve --docker python:3.12-slim
 ```
 
-The container sees the job's project folder and your cache folder, and keeps network access. The image's entrypoint applies, as with `docker run`. `runthere check` lists the tools inside the image once the image is on the worker.
+The container sees the job's project folder and your cache folder, and keeps network access unless you turn it off. The image's entrypoint applies, as with `docker run`. `runthere check` lists the tools inside the image once the image is on the worker.
+
+To give jobs no network at all:
+
+```bash
+runthere serve --docker python:3.12-slim --docker-network none
+```
+
+The container then has only its own loopback interface, so a job cannot reach the internet, your local network or the worker's other services through it. It cannot download anything either: what it needs has to be in the image, the project or `/cache`. The worker itself still receives the project and sends the results back.
 
 For GPU jobs, with the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) installed:
 

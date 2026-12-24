@@ -63,7 +63,8 @@ class WorkerServer(ThreadingHTTPServer):
     def __init__(self, address: tuple[str, int], directory: Path, *, slots: int = 1,
                  docker_image: str | None = None, docker_gpus: bool = False,
                  max_upload_mb: int = 4096, keep_days: float = 7, keeper=None,
-                 limits: bounds.Limits = bounds.Limits(), power: bounds.Power | None = None):
+                 limits: bounds.Limits = bounds.Limits(), power: bounds.Power | None = None,
+                 docker_network: str | None = None):
         self.keeper = keeper  # holds off sleep; None leaves sleep alone
         self.keep_days = keep_days
         self.next_purge = 0.0
@@ -87,7 +88,7 @@ class WorkerServer(ThreadingHTTPServer):
             directory / "jobs", directory / "cache", slots=slots, docker_image=docker_image,
             docker_gpus=docker_gpus, is_active=self.auth.is_active, exists=self.auth.exists,
             store_of=self.auth.store_of, keeps_cache=self.auth.keeps_cache,
-            limits=limits, power=power,
+            limits=limits, power=power, docker_network=docker_network,
         )
         self.blobs = blobs.BlobStore(directory / "blobs", quota=2 * self.max_upload)
         self.fold_names = _folds_case(directory)
@@ -341,6 +342,7 @@ class Handler(BaseHTTPRequestHandler):
                 "queued": queued,
                 "paused": self.server.control.paused() is not None,
                 "docker_image": jobs.docker_image,
+                "docker_network": jobs.docker_network,
                 "limits": jobs.limits.public(),
                 "refusing_on_battery": jobs.holding_for_power(),
                 "max_upload_bytes": self.server.max_upload,

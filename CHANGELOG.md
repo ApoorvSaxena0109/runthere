@@ -30,7 +30,7 @@ First release.
 - **A worker whose address changed.** The client keeps several addresses for each worker, its `.local` name among them, and uses whichever shows the pinned certificate. `runthere address` shows or sets them, and `runthere find` searches the local network for the certificate.
 - **For programs and AI agents.** `--json` prints one object with the outcome and the next command to run; exit codes are fixed; `runthere agent install` and `agent show` provide instructions for coding agents.
 - `runthere tunnel` for a client that cannot reach the worker directly, over SSH.
-- Optional Docker isolation with `serve --docker`, and `--docker-gpus`.
+- Optional Docker isolation with `serve --docker`, with `--docker-gpus` to give containers the GPUs and `--docker-network none` to give them no network.
 - A native Windows client. The worker can run on the same PC under WSL2.
 
 ### Security

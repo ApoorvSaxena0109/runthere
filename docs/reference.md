@@ -29,6 +29,7 @@ Share this machine. Runs until Ctrl+C, SIGTERM, a closed terminal or `runthere w
 | `--slots N` | `1` | Jobs run at once; others queue |
 | `--docker IMAGE` | off | Run each job in a container from this image. The image's entrypoint applies, as with `docker run` |
 | `--docker-gpus` | off | Give containers the GPUs |
+| `--docker-network none` | Docker's default | Containers of jobs get no network. `none` is the only value, and it needs `--docker` |
 | `--max-upload-mb N` | `4096` | Largest project accepted, adding up the size of every file. Each token may keep twice this in uploaded files |
 | `--keep-days N` | `7` | Delete finished jobs after this long |
 | `--no-code` | off | Do not open pairing on start |
@@ -111,7 +112,7 @@ Keep the worker running without a terminal: a systemd user service on Linux (`~/
 | `--tunnel USER@HOST` | none | Keep `ssh -R` to that server open; the worker then listens on `127.0.0.1`. Needs a key login that works without typing anything |
 | `--stay-awake` | off | Do not sleep while on mains power |
 | `--bind ADDRESS`, `--port N` | what `serve` last used | |
-| `--slots N`, `--docker IMAGE`, `--docker-gpus` | as for `serve` | |
+| `--slots N`, `--docker IMAGE`, `--docker-gpus`, `--docker-network none` | as for `serve` | |
 | [Limits on jobs](#limits-on-jobs) | as for `serve` | Written into the service file; `install` without them goes back to the defaults |
 | `--yes` | off | Do not ask |
 

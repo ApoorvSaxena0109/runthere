@@ -101,6 +101,8 @@ A token is permission to run commands on the worker. An agent can make mistakes,
   runthere serve --docker python:3.12-slim
   ```
 
+  Add `--docker-network none` if the jobs need no network.
+
 - Issue a short-lived token with its own name, and revoke it when the task is done:
 
   ```bash

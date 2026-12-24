@@ -28,6 +28,9 @@ ENV_NAMES = {"PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "TMPDIR", "TZ",
 ENV_PREFIXES = ("LC_", "CUDA_", "CONDA_", "XDG_")
 SECRET_NAME = re.compile("KEY|TOKEN|SECRET|PASSW|CREDENTIAL|COOKIE", re.IGNORECASE)
 ENV_FILE = "docker.env"  # in the job folder, only while its container runs
+# What an owner may ask for with --docker-network. Only values that take access away:
+# nothing here can give a container more than Docker does by default.
+DOCKER_NETWORKS = ("none",)
 MAX_ENV_LINE = 65535  # bytes; `docker run --env-file` refuses longer lines
 SHUTDOWN_SECONDS = 20  # to stop every job: docker's grace period, then ours
 FREE_SECONDS = 2  # how often the free space is looked at while a job runs
@@ -94,7 +97,12 @@ class JobManager:
                  docker_image: str | None = None, docker_gpus: bool = False,
                  is_active=lambda token_id: True, exists=lambda token_id: True,
                  limits: bounds.Limits = bounds.Limits(), power: bounds.Power | None = None,
-                 store_of=None, keeps_cache=None):
+                 store_of=None, keeps_cache=None, docker_network: str | None = None):
+        # Never run jobs as if their network were off when it is not.
+        if docker_network is not None and (docker_network not in DOCKER_NETWORKS
+                                           or not docker_image):
+            raise RunthereError("the container network can only be 'none', and only with a "
+                                "Docker image")
         self.limits = limits
         self.power = power or bounds.Power()
         self.root = private_dir(root)
@@ -103,6 +111,7 @@ class JobManager:
         self.slots = slots
         self.docker_image = docker_image
         self.docker_gpus = docker_gpus
+        self.docker_network = docker_network
         self.docker = find_docker()
         self.is_active = is_active
         self.exists = exists
@@ -462,6 +471,8 @@ class JobManager:
         argv += bounds.docker_flags(self.limits)
         if self.docker_gpus:
             argv += ["--gpus", "all"]
+        if self.docker_network:
+            argv += ["--network", self.docker_network]
         return argv + [self.docker_image, *job["command"]], dict(os.environ)
 
     def _run(self, job: dict) -> None:

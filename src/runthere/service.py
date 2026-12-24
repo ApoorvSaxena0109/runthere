@@ -131,6 +131,7 @@ class Options:
     docker_gpus: bool = False
     yes: bool = False
     limits: bounds.Limits = bounds.Limits(allow_battery=False)
+    docker_network: str | None = None
 
 
 @dataclass
@@ -151,6 +152,7 @@ class Plan:
     env: dict
     secrets_left_out: int
     limits: bounds.Limits = bounds.Limits(allow_battery=False)
+    docker_network: str | None = None
 
     @property
     def server(self) -> Path:
@@ -165,6 +167,8 @@ class Plan:
             argv += ["--docker", self.docker]
         if self.docker_gpus:
             argv.append("--docker-gpus")
+        if self.docker_network:
+            argv += ["--docker-network", self.docker_network]
         if self.stay_awake:
             argv.append("--stay-awake")
         return argv + bounds.flags(self.limits)
@@ -620,6 +624,11 @@ def make_plan(host: Host, options: Options) -> Plan:
         raise RunthereError("--slots must be at least 1")
     if options.docker_gpus and not options.docker:
         raise RunthereError("--docker-gpus only makes sense together with --docker")
+    if options.docker_network is not None:
+        if options.docker_network not in jobs.DOCKER_NETWORKS:
+            raise RunthereError("--docker-network can only be none")
+        if not options.docker:
+            raise RunthereError("--docker-network only makes sense together with --docker")
 
     env, left_out = {}, 0
     for key in sorted(host.environ):
@@ -650,7 +659,7 @@ def make_plan(host: Host, options: Options) -> Plan:
                             f"backslashes or '$': {python}")
     return Plan(home, bind, port, options.slots, options.docker, options.docker_gpus,
                 options.stay_awake, options.boot, tunnel, ssh, python, env, left_out,
-                options.limits)
+                options.limits, options.docker_network)
 
 
 def _check_python(host: Host, plan: Plan) -> None:
@@ -723,7 +732,8 @@ def describe(host: Host, backend, plan: Plan, *, linger: bool, record: dict,
     pairing = _load(plan.server / "pairing.json").get("expires")
     if isinstance(pairing, (int, float)) and pairing > time.time():
         row("Pairing", "a code is open now and stays valid until it expires or is used")
-    row("Jobs run", f"in the Docker image {plan.docker}" if plan.docker else
+    offline = ", without network" if plan.docker_network == "none" else ""
+    row("Jobs run", f"in the Docker image {plan.docker}{offline}" if plan.docker else
         f"as {host.user}, with access to everything you can access")
     row("Limits", plan.limits.summary())
     if plan.tunnel:
@@ -747,6 +757,8 @@ def describe(host: Host, backend, plan: Plan, *, linger: bool, record: dict,
             row("", "the limits on jobs change to those above")
         if record.get("docker") and record["docker"] != plan.docker:
             row("", f"jobs no longer run in {record['docker']}")
+        if record.get("docker_network") and plan.docker and not plan.docker_network:
+            row("", "containers get network access again")
         if record.get("linger_enabled_by_tool") and not plan.boot:
             row("", "lingering, which runthere turned on, is turned off")
         unfinished = _unfinished_jobs(plan.server)
@@ -858,6 +870,7 @@ def install(options: Options, host: Host | None = None) -> int:
         state = {
             "version": 1, "bind": plan.bind, "port": plan.port, "slots": plan.slots,
             "docker": plan.docker, "docker_gpus": plan.docker_gpus,
+            "docker_network": plan.docker_network,
             "stay_awake": plan.stay_awake, "boot": plan.boot and linux, "tunnel": plan.tunnel,
             "python": plan.python, "linger_enabled_by_tool": by_us,
             "limits": plan.limits.public(),
@@ -1125,7 +1138,7 @@ def cmd_install(args) -> int:
     return install(Options(
         boot=args.boot, tunnel=args.tunnel, stay_awake=args.stay_awake, bind=args.bind,
         port=args.port, slots=args.slots, docker=args.docker, docker_gpus=args.docker_gpus,
-        yes=args.yes, limits=bounds.from_args(args)))
+        yes=args.yes, limits=bounds.from_args(args), docker_network=args.docker_network))
 
 
 def cmd_status(args) -> int:
@@ -1162,6 +1175,8 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     sub.add_argument("--slots", type=int, default=1, help="jobs to run at once (default 1)")
     sub.add_argument("--docker", metavar="IMAGE", help="run every job inside this container image")
     sub.add_argument("--docker-gpus", action="store_true", help="give containers the GPUs")
+    sub.add_argument("--docker-network", choices=jobs.DOCKER_NETWORKS,
+                     help="none: containers get no network")
     sub.add_argument("--yes", action="store_true", help="do not ask for confirmation")
     bounds.add_options(sub)
 
