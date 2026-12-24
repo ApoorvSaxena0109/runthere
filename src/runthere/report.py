@@ -37,6 +37,7 @@ class Outcome:
         self.truncated = False  # there is more output than output_tail shows
         self.progress = False  # a failed transfer got further than the one before
         self.unpaired = False  # no worker is saved, so no command can get further
+        self.unfinished = False  # the 75 is runthere's own, not the job's exit status
 
     def fail(self, kind: str, message: str) -> None:
         """Remember what went wrong; the first problem is the one reported."""
@@ -155,6 +156,10 @@ def _run_command(args, host: str | None) -> str:
         words.append("--no-queue")
     if args.detach:
         words.append("--detach")
+    if args.workspace:
+        words.append("--workspace")
+    if args.tail is not None:
+        words += ["--tail", str(args.tail)]
     words += _results(args.output, args.changed, None)
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
     return portable.join_command(words + ["--", *command])
@@ -182,7 +187,7 @@ def next_command(args, out: Outcome, exit_code: int) -> str | None:
     if not (isinstance(job_id, str) and JOB_ID.fullmatch(job_id)):
         job_id = None
     waiting = name in ("run", "wait")
-    if waiting and (exit_code == 75 or (kind == "transfer" and out.progress)):
+    if waiting and ((exit_code == 75 and out.unfinished) or (kind == "transfer" and out.progress)):
         if not job_id:
             return _run_command(args, host) if name == "run" else None
         wait = MAX_WAIT if args.max_wait is None else args.max_wait

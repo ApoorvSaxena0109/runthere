@@ -759,10 +759,11 @@ def say_queued(job_id: str) -> bool:
     return True
 
 
-def follow(worker: Worker, job_id: str, again: str) -> tuple[str | None, int | None]:
+def follow(worker: Worker, job_id: str, again: str,
+           start: int = 0) -> tuple[str | None, int | None]:
     """Stream a job's output. Returns its state and exit status; the status is None
     if the time ran out first. `again` is how to resume."""
-    offset, failures, state, said = 0, 0, None, False
+    offset, failures, state, said = start, 0, None, False
     while True:
         remaining = worker.remaining()
         pause = None if remaining is None else min(remaining, 20)
@@ -852,7 +853,8 @@ def outcome(state: str, code: int | None) -> str:
     return f"{state} (exit {code})" if state == "failed" and type(code) is int else state
 
 
-def still_running(job_id: str, state: str | None, again: str) -> int:
+def still_running(out, job_id: str, state: str | None, again: str) -> int:
+    out.unfinished = True
     if state in FINISHED:
         say(f"runthere: job {job_id} {state}, but the time ran out before all of its output "
             f"was read. See it with: {again}")
@@ -961,6 +963,7 @@ def fetch_results(args, worker: Worker, job_id: str, into: Path, outputs: list[s
             say(f"runthere: --max-wait ran out while downloading; {len(out.downloaded)} file(s) "
                 "written so far. Get the rest with: "
                 + report.wait_command(job_id, out.host, outputs, out.into, args.changed))
+            out.unfinished = True
             return EXIT_STILL_RUNNING
         message = "nothing could be downloaded within --max-wait; raise it"
         say(f"runthere: {message}")
@@ -981,12 +984,15 @@ def fetch_results(args, worker: Worker, job_id: str, into: Path, outputs: list[s
 def mention_changes(worker: Worker, job_id: str, host: str | None) -> None:
     """Results that nobody asked for must not pass unnoticed."""
     try:
-        found = worker.job(job_id).get("changes")
+        job = worker.job(job_id)
+        found = job.get("changes")
         added, modified, deleted = (int(found[key]) for key in ("added", "modified", "deleted"))
     except (RunthereError, TypeError, KeyError, ValueError):
         return
     if added or modified or deleted:
         fetch = report.pull_command(job_id, host, [], True)
+        if job.get("state") != "succeeded":  # --changed writes nothing then
+            fetch = f"{report.pull_command(job_id, host, [])} PATH"
         again = f" Download: {fetch}" if added or modified else ""
         say(f"runthere: on the worker the job added {added}, changed {modified} and deleted "
             f"{deleted} file(s). See them: runthere jobs {job_id}.{again}")
@@ -1148,7 +1154,7 @@ def cmd_run(args) -> int:
         with contextlib.suppress(RunthereError):
             print_tail(worker, job_id, args.tail)
     if exit_code is None:
-        return still_running(job_id, state, again)
+        return still_running(out, job_id, state, again)
     if outputs or args.changed:
         submitted = record["submitted"] if record["root"] == str(directory) else None
         return fetch_results(args, worker, job_id, directory, outputs, exit_code,
@@ -1205,7 +1211,7 @@ def cmd_wait(args) -> int:
             print_tail(worker, args.job_id, TAIL if args.tail is None else args.tail)
     if state not in FINISHED:
         again = str(Path(args.into).resolve()) if args.into else None
-        return still_running(args.job_id, state, report.wait_command(
+        return still_running(out, args.job_id, state, report.wait_command(
             args.job_id, out.host, outputs, again, args.changed))
     say(f"runthere: job {args.job_id} {outcome(state, job['exit_code'])}")
     code = exit_status(state, job["exit_code"])
@@ -1216,12 +1222,13 @@ def cmd_wait(args) -> int:
                          submitted_to(into, record), records.uploaded(args.job_id))
 
 
-def print_tail(worker: Worker, job_id: str, lines: int) -> None:
-    if lines <= 0:
-        return
-    data = worker.read_log(job_id, -LOG_CHUNK, wait=0)[0]
-    sys.stdout.buffer.write(b"".join(data.splitlines(keepends=True)[-lines:]))
-    sys.stdout.buffer.flush()
+def print_tail(worker: Worker, job_id: str, lines: int) -> int:
+    """Print the last `lines` lines. Returns where in the output they end."""
+    data, end = worker.read_log(job_id, -LOG_CHUNK, wait=0)[:2]
+    if lines > 0:
+        sys.stdout.buffer.write(b"".join(data.splitlines(keepends=True)[-lines:]))
+        sys.stdout.buffer.flush()
+    return end
 
 
 def command_text(job: dict) -> str:
@@ -1328,7 +1335,10 @@ def cmd_logs(args) -> int:
             host = ["--host", args.out.host] if args.out.host else []
             again = portable.join_command(["runthere", "logs", args.job_id, *host, "-f"])
             try:
-                return follow(worker, args.job_id, again)[1]
+                start = 0
+                if args.tail is not None:
+                    start = print_tail(worker, args.job_id, args.tail)
+                return follow(worker, args.job_id, again, start)[1]
             except KeyboardInterrupt:
                 return EXIT_INTERRUPTED
         if args.tail is not None:
@@ -1701,6 +1711,7 @@ def ran_out(args, exc: OutOfTime) -> int:
     if exc.progress:
         if out.job is None:
             out.state = "uploading"
+        out.unfinished = True
         again = report.next_command(args, out, EXIT_STILL_RUNNING)
         say("runthere: --max-wait ran out before the job was submitted."
             + (f" Continue with: {again}" if again else ""))

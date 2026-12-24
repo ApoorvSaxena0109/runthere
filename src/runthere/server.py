@@ -105,6 +105,8 @@ class WorkerServer(ThreadingHTTPServer):
         if time.monotonic() >= self.next_check:
             self.next_check = time.monotonic() + 1
             self._cut_ended()
+            with contextlib.suppress(Exception):  # never stop serving
+                self.jobs.cancel_inactive()
         if time.monotonic() >= self.next_purge:
             self.next_purge = time.monotonic() + 3600
             # Deleting can take long, and this is the thread that accepts connections.

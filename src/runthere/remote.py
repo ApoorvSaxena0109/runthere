@@ -69,7 +69,7 @@ class Ssh:
     """The user's own `ssh`, sharing one connection so a password is typed once."""
 
     def __init__(self, target: str):
-        program = shutil.which("ssh")
+        program = portable.find_program("ssh")
         if not program:
             raise RunthereError("there is no `ssh` command on this computer")
         self.program, self.target, self.folder = program, target, None
@@ -207,7 +207,8 @@ def _summary(there: dict, args) -> list:
 
 
 def _later(args) -> None:
-    cli.say(f"To finish: run `runthere serve` on {args.target}, then `runthere pair` here.")
+    serve = shlex.join(["runthere", "serve", *(["--docker", args.docker] if args.docker else [])])
+    cli.say(f"To finish: run `{serve}` on {args.target}, then `runthere pair` here.")
 
 
 def _pair(args, ssh: Ssh, there: dict, server: dict) -> int:

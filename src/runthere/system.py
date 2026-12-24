@@ -273,10 +273,12 @@ def local_addresses() -> list[str]:
             found.append(probe.getsockname()[0])
         except OSError:
             pass
-    if shutil.which("tailscale"):
+    program = portable.find_program("tailscale")
+    if program:
         try:
             result = subprocess.run(
-                ["tailscale", "ip", "-4"], capture_output=True, text=True, timeout=3
+                [program if os.name == "nt" else "tailscale", "ip", "-4"],
+                capture_output=True, text=True, timeout=3
             )
             if result.returncode == 0:
                 found += result.stdout.split()

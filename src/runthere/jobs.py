@@ -345,6 +345,14 @@ class JobManager:
                     self._note(job, "cancelled by the worker's owner")
                 self._update(job, state="cancelled", finished=time.time())
 
+    def cancel_inactive(self) -> None:
+        """Cancel the queued jobs of tokens that were revoked or ran out. A thread
+        would only find that out when it got to them."""
+        with self.lock:
+            for job in self.jobs.values():
+                if job["state"] == "queued" and not self.is_active(job["token_id"]):
+                    self._update(job, state="cancelled", finished=time.time())
+
     def forget_deleted(self) -> None:
         """Drop finished jobs whose files `worker clean` deleted."""
         with self.lock:
@@ -397,7 +405,12 @@ class JobManager:
             try:
                 self._process(job_id)
             except Exception as exc:  # a broken job must not take the queue down
-                self._fail(job_id, exc)
+                try:
+                    self._fail(job_id, exc)
+                except Exception:  # nothing about one job may end this thread
+                    job = self.jobs.get(job_id)
+                    if job:
+                        job.update(state="failed", exit_code=127, finished=time.time())
 
     def _process(self, job_id: str) -> None:
         # While the owner has paused the worker, or it runs on a battery it must not use,
@@ -432,7 +445,9 @@ class JobManager:
                     reason += " (try python3)"
                 elif len(job["command"]) == 1 and any(c in exc.filename for c in " |&;<>"):
                     reason += " (for a shell line, use: -- sh -c '...')"
-            with open(self.directory(job_id) / "output.log", "a") as log:
+            # A program's name need not be text that UTF-8 can hold.
+            with open(self.directory(job_id) / "output.log", "a", encoding="utf-8",
+                      errors="backslashreplace") as log:
                 log.write(f"runthere: could not run the job: {reason}\n")
             self._update(job, state="failed", exit_code=127, finished=time.time())
         except OSError:  # for example a full disk; keep the state right in memory
@@ -548,7 +563,8 @@ class JobManager:
     def _note(self, job: dict, text: str) -> None:
         """A line of runthere's own in a job's output."""
         with contextlib.suppress(OSError):
-            with open(self.directory(job["id"]) / "output.log", "a") as log:
+            with open(self.directory(job["id"]) / "output.log", "a", encoding="utf-8",
+                      errors="backslashreplace") as log:
                 log.write(f"runthere: {text}\n")
 
     def _changes_made(self, job: dict) -> dict | None:

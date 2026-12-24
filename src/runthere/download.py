@@ -14,6 +14,7 @@ import json
 import os
 import re
 import stat
+import sys
 import time
 import unicodedata
 from dataclasses import dataclass, field
@@ -322,6 +323,10 @@ def _decide(plans: list, report: Report, submitted: float | None,
             return True
         if portable.WINDOWS:  # `Data.txt` was uploaded and `data.txt` is that same file
             return portable.name_key(there) not in map(portable.name_key, uploaded)
+        if sys.platform == "darwin":  # nor are the two forms of an accent, on a Mac
+            def folded(path: str) -> str:
+                return unicodedata.normalize("NFC", path).casefold()
+            return folded(there) not in map(folded, uploaded)
         return there not in uploaded
 
     fetch = []
