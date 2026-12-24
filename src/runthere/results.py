@@ -175,6 +175,15 @@ def describe(directory: Path, request: dict) -> dict:
     record = _record(directory)
     files: dict[str, dict] = {}
     unmatched: list[str] = []
+    unreadable: set[str] = set()  # there, but the job left them closed to the worker
+
+    def closed(folder: str) -> None:
+        try:
+            os.close(manifest.open_folder(work, folder))
+        except PermissionError:
+            unreadable.add(folder)
+        except (OSError, RunthereError):
+            pass
 
     if request.get("changed"):
         listing = _listing(directory)
@@ -183,6 +192,8 @@ def describe(directory: Path, request: dict) -> dict:
         for path, status, before in wanted:
             try:
                 files[path] = {**_entry(work, path), "status": status, "before": before}
+            except PermissionError:
+                unreadable.add(path)
             except (OSError, RunthereError):  # changed again since
                 unmatched.append(path)
         deleted = listing["deleted"]
@@ -192,7 +203,7 @@ def describe(directory: Path, request: dict) -> dict:
         for top in paths:
             try:
                 os.close(manifest.open_folder(work, top))
-                found = [path for path, _ in _walk(work, top, IGNORED_PARTS, lambda _: None)]
+                found = [path for path, _ in _walk(work, top, IGNORED_PARTS, closed)]
                 matched.add(top)
             except (OSError, RunthereError):
                 found = [top]
@@ -202,6 +213,10 @@ def describe(directory: Path, request: dict) -> dict:
                     continue
                 try:
                     entry = _entry(work, path)
+                except PermissionError:
+                    unreadable.add(path)
+                    matched.add(top)
+                    continue
                 except (OSError, RunthereError):
                     continue
                 matched.add(top)
@@ -231,7 +246,7 @@ def describe(directory: Path, request: dict) -> dict:
         unmatched = [path for path in paths if path not in matched]
 
     return {"files": [files[path] for path in sorted(files)], "deleted": deleted,
-            "unmatched": unmatched}
+            "unmatched": unmatched, "unreadable": sorted(unreadable)}
 
 
 def send(directory: Path, path: str, offset: int, write, copy_of) -> None:

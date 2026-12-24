@@ -53,10 +53,12 @@ class Report:
     deleted: list = field(default_factory=list)  # by the job; never applied
     unmatched: list = field(default_factory=list)  # asked for, and not there
     too_large: str | None = None
+    unreadable: list = field(default_factory=list)  # the worker may not read them
 
     @property
     def complete(self) -> bool:
-        return not (self.conflicts or self.refused or self.unmatched or self.too_large)
+        return not (self.conflicts or self.refused or self.unmatched or self.too_large
+                    or self.unreadable)
 
 
 @dataclass
@@ -151,8 +153,8 @@ def check_destination(destination: Path) -> None:
 
 # --- what the worker says --------------------------------------------------
 
-def _checked(reply, roots: list | None) -> tuple[list, list, list]:
-    """The files, deletions and unmatched paths of a /files reply, or an error."""
+def _checked(reply, roots: list | None) -> tuple[list, list, list, list]:
+    """The files, deletions, unmatched and unreadable paths of a /files reply, or an error."""
     try:
         return _read_reply(reply, roots)
     except RunthereError as exc:  # whatever is wrong with it, the download failed
@@ -160,7 +162,7 @@ def _checked(reply, roots: list | None) -> tuple[list, list, list]:
         raise
 
 
-def _read_reply(reply, roots: list | None) -> tuple[list, list, list]:
+def _read_reply(reply, roots: list | None) -> tuple[list, list, list, list]:
     def inside(path: str) -> str:
         manifest.check_path(path)
         if roots is not None and not any(path == r or path.startswith(r + "/") for r in roots):
@@ -185,15 +187,16 @@ def _read_reply(reply, roots: list | None) -> tuple[list, list, list]:
             files.append((path, size, mode, digest, status, before))
         deleted = [inside(path) for path in reply["deleted"]]
         unmatched = [inside(path) for path in reply["unmatched"]]
+        unreadable = [inside(path) for path in reply.get("unreadable", [])]
     except (KeyError, TypeError, ValueError, AttributeError):
         raise RunthereError("the worker sent a list of files that makes no sense") from None
-    return files, deleted, unmatched
+    return files, deleted, unmatched, unreadable
 
 
 def changes(worker, job_id: str) -> tuple[list, list]:
     """The files a finished job added or modified, and the ones it deleted."""
     reply = upload._wait_turn(worker.files, check_job_id(job_id), {"changed": True})
-    files, deleted, _ = _checked(reply, None)
+    files, deleted, _, _ = _checked(reply, None)
     keys = ("path", "size", "mode", "sha256", "status", "before")
     return [dict(zip(keys, entry)) for entry in files], deleted
 
@@ -266,9 +269,11 @@ def _gather(worker, job_id: str, roots: list, changed: bool, succeeded: bool,
     """Every file that could be written, before looking at what is here."""
     wanted: dict[str, _Wanted] = {}
     deleted: set[str] = set()
+    unreadable: set[str] = set()
     if roots:
         reply = upload._wait_turn(worker.files, job_id, {"paths": roots})
-        files, gone, unmatched = _checked(reply, roots)
+        files, gone, unmatched, closed = _checked(reply, roots)
+        unreadable.update(closed)
         split = [(root, tuple(root.split("/"))) for root in roots]
         for path, *rest in files:
             covering = [parts for root, parts in split
@@ -277,8 +282,9 @@ def _gather(worker, job_id: str, roots: list, changed: bool, succeeded: bool,
         deleted.update(gone)
         report.unmatched += map(printable, unmatched)
     if changed:
-        files, gone, vanished = _checked(
+        files, gone, vanished, closed = _checked(
             upload._wait_turn(worker.files, job_id, {"changed": True}), None)
+        unreadable.update(closed)
         for path, *rest in files:
             if path in wanted:
                 continue
@@ -289,6 +295,7 @@ def _gather(worker, job_id: str, roots: list, changed: bool, succeeded: bool,
         deleted.update(gone)
         report.unmatched += map(printable, vanished)
     report.deleted = sorted(map(printable, deleted))
+    report.unreadable = sorted(map(printable, unreadable))
     return [wanted[path] for path in sorted(wanted)]
 
 

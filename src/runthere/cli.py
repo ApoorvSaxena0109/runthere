@@ -37,6 +37,7 @@ LOG_CHUNK = 64 * 1024  # most the worker returns per log request
 EXIT_PIPE_CLOSED = 141  # as a shell reports SIGPIPE
 INTERRUPT_SECONDS = 2.0  # Windows: how long a long poll may hold Ctrl+C up
 SHOWN = 20  # entries of a list of files
+QUEUED_AFTER = 1.0  # seconds in the queue before that is mentioned
 TAIL = 40  # lines of output `wait` shows
 DOWNLOAD_SECONDS = 5  # the least time given to downloading, however late the job ended
 FIRST_JOB = "mkdir -p ~/runthere-test && cd ~/runthere-test && runthere run -- uname -n"
@@ -739,15 +740,22 @@ def set_budget(args, worker: Worker) -> None:
         worker.deadline = args.began + args.max_wait
 
 
+def say_queued(job_id: str) -> bool:
+    say(f"runthere: job {job_id} is queued; waiting for the worker to start it")
+    return True
+
+
 def follow(worker: Worker, job_id: str, again: str) -> tuple[str | None, int | None]:
     """Stream a job's output. Returns its state and exit status; the status is None
     if the time ran out first. `again` is how to resume."""
-    offset, failures, state = 0, 0, None
+    offset, failures, state, said = 0, 0, None, False
     while True:
         remaining = worker.remaining()
         pause = None if remaining is None else min(remaining, 20)
         if portable.WINDOWS:  # Ctrl+C is not seen until a blocked read returns
             pause = INTERRUPT_SECONDS if pause is None else min(pause, INTERRUPT_SECONDS)
+        if not said and state in (None, "queued"):  # soon know whether it has to wait
+            pause = QUEUED_AFTER if pause is None else min(pause, QUEUED_AFTER)
         try:
             data, offset, state, code = worker.read_log(job_id, offset, pause)
             failures = 0
@@ -761,6 +769,8 @@ def follow(worker: Worker, job_id: str, again: str) -> tuple[str | None, int | N
             worker.retrying()
             time.sleep(3 if remaining is None else min(3, remaining))
             continue
+        if state == "queued" and not said:
+            said = say_queued(job_id)
         if data:
             sys.stdout.buffer.write(data)
             sys.stdout.buffer.flush()
@@ -776,7 +786,8 @@ def follow(worker: Worker, job_id: str, again: str) -> tuple[str | None, int | N
 def await_job(worker: Worker, job_id: str, job: dict | None = None) -> dict:
     """The job once it has ended, or as it was when the time ran out. `job` is
     what is known of it already."""
-    failures, pause = 0, 0.05
+    failures, pause, said = 0, 0.05, False
+    shown = time.monotonic() + QUEUED_AFTER
     while True:
         try:
             job = worker.job(job_id)
@@ -796,6 +807,8 @@ def await_job(worker: Worker, job_id: str, job: dict | None = None) -> dict:
             continue
         if job["state"] in FINISHED or worker.out_of_time():
             return job
+        if job["state"] == "queued" and not said and time.monotonic() >= shown:
+            said = say_queued(job_id)
         time.sleep(worker.patience(pause, 0))
         pause = min(1.0, pause * 2)
 
@@ -853,7 +866,7 @@ def note(out: report.Outcome, found: download.Report | None) -> None:
                    for path, why in [*found.skipped, *found.refused]]
     out.unchanged = found.unchanged
     out.data["into"] = str(found.into)
-    for key in ("deleted", "listed", "unmatched"):
+    for key in ("deleted", "listed", "unmatched", "unreadable"):
         if getattr(found, key):
             out.data[key] = getattr(found, key)
 
@@ -868,6 +881,9 @@ def note_problems(out: report.Outcome, found: download.Report) -> None:
                              "and were not written")
     if found.unmatched:
         out.fail("not_found", f"nothing in the job matches {', '.join(found.unmatched[:5])}")
+    if found.unreadable:
+        out.fail("not_found", "the worker cannot read (permissions): "
+                              + ", ".join(found.unreadable[:5]))
     if found.too_large:
         out.fail("too_large", found.too_large)
 
@@ -905,6 +921,9 @@ def tell(report_: download.Report, job_id: str, host: str | None, outputs: list[
         say(f"runthere: {report_.too_large}")
     if report_.deleted:
         say_list("deleted by the job and kept here:", report_.deleted)
+    if report_.unreadable:
+        say_list("could not download, the worker cannot read these (permissions):",
+                 report_.unreadable)
     if report_.unmatched:
         say_list("could not download, nothing in the job matches:", report_.unmatched)
         jobs = ["runthere", "jobs", job_id, *(["--host", host] if host else [])]

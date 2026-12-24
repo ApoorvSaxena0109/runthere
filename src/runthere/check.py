@@ -12,6 +12,7 @@ from . import RunthereError, Unreachable, access, system, upload
 from .report import size_text
 
 LINK_BYTES = 4 << 20  # posted to measure the speed of the link
+PROBE_BYTES = 256 << 10  # tried first: on a slow link it is all that is posted
 OVERVIEW_SECONDS = 5  # for each worker of an overview to answer
 NONSENSE = "the worker sent a reply that makes no sense"
 
@@ -41,9 +42,14 @@ def _there(worker, name: str) -> dict:
 
 def _link(worker) -> dict:
     latency = worker.echo(b"")
-    seconds = worker.echo(os.urandom(LINK_BYTES))  # random, so nothing can compress it
+    size = PROBE_BYTES
+    seconds = worker.echo(os.urandom(size))  # random, so nothing can compress it
+    if seconds < 1:  # fast enough for a larger one, which measures better
+        size = LINK_BYTES
+        seconds = worker.echo(os.urandom(size))
+    speed = size / (1 << 20) / max(seconds, 1e-6)
     return {"latency_ms": round(latency * 1000, 1),
-            "mb_per_s": round((LINK_BYTES >> 20) / max(seconds, 1e-6), 1)}
+            "mb_per_s": round(speed, 1 if speed >= 1 else 2)}
 
 
 def _project(worker, directory: Path, limit: int) -> dict | None:
@@ -75,6 +81,9 @@ def detail(worker, name: str, directory: Path) -> dict:
         data["here"] = local.result()
     try:
         data["link"] = _link(worker)
+    except Unreachable:  # it has just answered twice: the link is what failed
+        data["link"] = None
+        data["link_note"] = "the speed test did not get through; the link is slow or unsteady"
     except RunthereError as exc:
         data["link"] = None
         data["link_note"] = str(exc)
