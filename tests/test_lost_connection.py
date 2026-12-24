@@ -124,6 +124,20 @@ class InterruptTests(WorkerCase):
         self.assertEqual((reply["state"], reply["job"]["state"]), ("cancelled", "cancelled"))
         self.assertIsNotNone(reply["job"]["finished"])
 
+    def test_the_json_reply_stays_cancelled_while_the_job_is_still_stopping(self):
+        def waiting(worker, job_id, job=None):
+            if "running" not in states:  # Ctrl+C while waiting for the job
+                states.append("running")
+                raise KeyboardInterrupt
+            return {**job, "state": "running"}  # the time ran out before it had stopped
+
+        states = []
+        with mock.patch.object(cli, "await_job", waiting):
+            status, _ = self.interrupt(options=["--json"])
+        reply = json.loads(self.out.getvalue().strip().splitlines()[-1])
+        self.assertEqual(status, 130)
+        self.assertEqual((reply["state"], reply["job"]["state"]), ("cancelled", "running"))
+
     def test_ctrl_c_offline_says_that_the_job_was_not_cancelled(self):
         for failure in (client.Unreachable("cannot reach it"), KeyboardInterrupt):
             with self.subTest(failure=failure):

@@ -1228,6 +1228,8 @@ def cancel_interrupted(args, worker: Worker, job_id: str) -> None:
             with contextlib.suppress(RunthereError, KeyboardInterrupt):
                 job = await_job(worker, job_id, job)
             set_job(args, job, worker=(out.job or {}).get("worker"))
+            if job["state"] not in FINISHED:  # it is still stopping: the cancel was taken
+                out.state = "cancelled"
 
 
 def look_first(host: str | None) -> str:
