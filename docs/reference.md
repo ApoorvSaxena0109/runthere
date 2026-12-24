@@ -31,13 +31,15 @@ Share this machine. Runs until Ctrl+C, SIGTERM or a closed terminal, then cancel
 | `--keep-days N` | `7` | Delete finished jobs after this long |
 | `--no-code` | off | Do not open pairing on start |
 | `--code-ttl SECONDS` | `600` | Lifetime of the pairing code |
-| `--token-days N` | `30` | Lifetime of the token issued by pairing; `0` means no expiry |
+| `--token-days N` | `30` | A token issued by pairing ends after this many days without use; `0` means no expiry |
+| `--max-days N` | `180` | However much it is used, that token ends this many days after pairing. With `--token-days` above this it keeps its `--token-days` date and is not renewed |
+| `--no-renew` | off | Fixed end date: use does not extend the token |
 
 One `serve` runs per `RUNTHERE_HOME`.
 
 ### `runthere code`
 
-Open pairing again with a new code. Accepts `--code-ttl` and `--token-days`.
+Open pairing again with a new code. Accepts `--code-ttl`, `--token-days`, `--max-days` and `--no-renew`.
 
 ### `runthere new-token`
 
@@ -48,17 +50,21 @@ Create a token without pairing. The token alone is printed on stdout; it is show
 | `--name TEXT` | | Label shown by `runthere tokens` |
 | `--ip ADDRESS` | detected | Address the client will connect to. If `serve` is bound to one address, that address |
 | `--port N` | the port `serve` last used | |
-| `--token-days N` | `30` | `0` means no expiry |
+| `--token-days N` | `30` | Fixed lifetime, never renewed; `0` means no expiry |
 
 ### `runthere tokens`
 
-List token IDs, creation and expiry times, and labels.
+List tokens: whether each is active or expired, when it was made, when it ends, how far use can renew it, how it was made (`pair` or `new-token`), when and from which address it was last used (recorded at most once an hour), and its label.
 
 ### `runthere revoke ID` / `runthere revoke --all`
 
 Withdraw access at once. New requests are refused, and the token's queued and running jobs are cancelled. `--all` also cancels a pairing code that has not been used. `serve` deletes the token's cache within an hour.
 
 Expiry is gentler: an expired token is refused and its queued jobs are cancelled, but a job already running finishes.
+
+### How long access lasts
+
+A token from pairing is renewed by use: each request that it authenticates, a `check` included, moves its end to 30 days from then, never past 180 days after pairing (`--token-days`, `--max-days`, `--no-renew`). Nothing is renewed while the worker is paused. An expired or revoked token never comes back, and a token from `new-token` keeps its date. `run` and `check` warn when access ends within 7 days, or within 14 days of the latest possible date. To carry on after that, pair again; the new token has its own jobs and cache, so download results first.
 
 ### `runthere worker`
 
@@ -112,6 +118,7 @@ With one saved worker, with `RUNTHERE_TOKEN` set, or with `--host NAME`, it repo
 
 - **Both machines:** operating system, CPU count and load, memory, free disk, GPUs, power source and battery, and the versions of `python3`, `node`, `gcc`, `g++`, `clang`, `make`, `cmake`, `cargo`, `go`, `java`, `docker` and `nvcc`, whether `python3` can make a virtual environment, and the `torch`, `tensorflow`, `jax` and `numpy` installed for that `python3` (read from their metadata, not imported; packages installed with `pip --user` are not seen).
 - **The worker:** whether its owner has paused it, running and queued jobs, slots and, with `serve --docker`, the image. The tools listed are then those inside the image. `check` never fetches an image.
+- **Your access:** when your token ends and how far use renews it, with a warning when that is close.
 - **The link:** latency, and the speed of sending 4 MB.
 - **The project in the current directory:** files, size, and how much of it the worker does not hold yet. Nothing is uploaded and no job is made. Skipped in a home or root directory.
 
@@ -227,7 +234,7 @@ It can be exceeded by a few seconds: a request already under way gets at least 3
 | `output_tail` | The end of the output: at most 10 lines and 2 KB while running, and 100 lines and 16 KB when finished (64 KB if `--tail` asks for more than 100 lines). Of a line redrawn with a carriage return only the last drawing is kept; terminal colour codes are removed |
 | `downloaded`, `conflicts`, `skipped` | Paths written; paths left alone, as `{"path", "reason"}`. Each list holds at most 50 and has a `_total` |
 | `unchanged_total` | Files that needed no writing |
-| `data` | What the command looked up: `here`, `there`, `link` and `project`, or `workers` (`check`); `jobs`, the newest 20 (`jobs`); `files` and `deleted` (`jobs JOB_ID`); `hosts`; `removed` (`rm`); `installed` or `skill` (`agent`); `into`, `deleted`, `listed` and `unmatched` (downloads); `serving`, `paused`, `pairing`, `tokens`, `jobs`, `disk`, `server`, `service` and `notes` among others (`worker status`). Lists are capped at 50 and have a `_total` |
+| `data` | What the command looked up: `here`, `there`, `link` and `project`, or `workers` (`check`); `jobs`, the newest 20 (`jobs`); `files` and `deleted` (`jobs JOB_ID`); `hosts`; `removed` (`rm`); `installed` or `skill` (`agent`); `into`, `deleted`, `listed` and `unmatched` (downloads); `serving`, `paused`, `pairing`, `tokens`, `jobs`, `disk`, `server`, `service` and `notes` among others (`worker status`). `check` puts your access at `there.token` (`expires`, `hard_expires`, `warning`), and `run` puts it at `token` when there is a warning. Lists are capped at 50 and have a `_total` |
 | `error` | `{"type", "message"}` or null |
 | `next` | One command to run, or null |
 

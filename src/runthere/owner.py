@@ -472,9 +472,12 @@ class Control:
                 notes.append(f"skipped a damaged token entry: {clean(token_id, 16)}")
                 continue
             expires = _number(entry.get("expires"))
+            hard = _number(entry.get("hard_expires"))
             item = {"id": clean(token_id, 16), "label": clean(entry.get("label"), 64),
                     "created": _number(entry.get("created")), "expires": expires,
                     "expired": expires is not None and expires <= now}
+            if entry.get("window") and hard is not None and expires is not None and hard > expires:
+                item["renews_until"] = hard
             if _number(entry.get("last_used")) is not None:
                 item["last_used"] = entry["last_used"]
             if entry.get("last_from"):
@@ -605,6 +608,8 @@ def render(report: dict) -> str:
         if "last_used" in token or "last_from" in token:
             used = f"  (last used {when(token.get('last_used'))}" + (
                 f" from {token['last_from']}" if token.get("last_from") else "") + ")"
+        if "renews_until" in token and not token["expired"]:
+            used += f"  (use renews it, up to {when(token['renews_until'])})"
         lines.append(f"  {token['id']:<10}{when(token['created']):<18}{expires:<18}"
                      f"{token['label']}{used}")
 

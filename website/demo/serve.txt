@@ -3,11 +3,12 @@ $ runthere serve
 runthere 0.1.0 is sharing this machine (desktop)
   address      192.168.1.42   port 7722
   isolation    none: jobs run as you
-  fingerprint  0acdcf88232af730...
+  fingerprint  69d9ff6190382c72...
 
-    Pairing code:  JUGG-TBNL
+    Pairing code:  FKVX-QU7D
 
     Works once, for 10 minutes. Get another with `runthere code`.
+    Whoever pairs with it gets access that ends after 30 days without use, at the latest 2027-06-22 08:02.
 
   On the other machine (install runthere there first):  runthere pair --ip 192.168.1.42
   If it cannot connect at all, allow TCP port 7722 through this machine's firewall.

@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import RunthereError, __version__, blobs, manifest, owner, results, security, system
+from . import RunthereError, __version__, access, blobs, manifest, owner, results, security, system
 from .auth import WorkerAuth
 from .jobs import FINISHED, Busy, JobManager, env_file_problem
 from .store import write_json
@@ -252,6 +252,7 @@ class Handler(BaseHTTPRequestHandler):
                 "paused": self.server.control.paused() is not None,
                 "docker_image": jobs.docker_image,
                 "max_upload_bytes": self.server.max_upload,
+                "token": self.server.auth.lifetime(token_id),  # the caller's own, only
             })
         if (method, url.path) == ("GET", "/v1/tools"):
             return self._json(jobs.tools())
@@ -298,7 +299,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def _authenticate(self) -> str:
         scheme, _, secret = self.headers.get("Authorization", "").partition(" ")
-        token_id = self.server.auth.authenticate(secret) if scheme == "Bearer" and secret else None
+        token_id = None
+        if scheme == "Bearer" and secret:
+            token_id = self.server.auth.authenticate(
+                secret, self.client_address[0],
+                renew=self.server.control.paused() is None)  # a pause renews nothing
         if not token_id:
             raise ApiError(401, "token is invalid, expired or revoked; pair again")
         self.request.deadline.cancel()
@@ -348,7 +353,8 @@ class Handler(BaseHTTPRequestHandler):
             if code_open:
                 self.server.control.log("refused", address=self.client_address[0], reason=str(exc))
             raise ApiError(403, str(exc)) from None
-        self._event(f"paired new token {result['token_id']} ({label!r})")
+        terms = access.terms(result["expires"], result["hard_expires"], result["window"])
+        self._event(f"paired new token {result['token_id']} ({label!r}); its access {terms}")
         self.server.control.log("paired", token=result["token_id"], label=label,
                                 address=self.client_address[0])
         self._json(result)

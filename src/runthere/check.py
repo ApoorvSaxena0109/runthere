@@ -8,7 +8,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import RunthereError, Unreachable, system, upload
+from . import RunthereError, Unreachable, access, system, upload
 from .report import size_text
 
 LINK_BYTES = 4 << 20  # posted to measure the speed of the link
@@ -25,6 +25,7 @@ def here(folder: Path, with_tools: bool = True) -> dict:
 
 def _there(worker, name: str) -> dict:
     status = worker.status()
+    status["token"] = access.token_report(status, time.time())  # None from an older worker
     reply = worker.tools()
     found = reply.get("tools")
     status.update(
@@ -100,6 +101,7 @@ def overview(workers: list, directory: Path) -> dict:
                         "running", "queued", "slots"):
                 found[key] = status[key]
             found["paused"] = status.get("paused") is True
+            found["token"] = access.token_report(status, time.time())
         except RunthereError as exc:
             found.update(reachable=not isinstance(exc, Unreachable), error=str(exc))
         except (KeyError, TypeError, ValueError, AttributeError):
@@ -155,6 +157,11 @@ def render(data: dict) -> list[str]:
     lines = [f"worker '{there['name']}' ({there['address']}): {_state(there)}, "
              f"{there['slots']} slot(s)"]
     lines += [f"  {label:<8}{left:<{width}}{right}" for label, left, right in rows]
+    token = there.get("token")
+    if token:
+        lines.append(f"  your access: {access.until(token['expires'], token['hard_expires'])}")
+        if token["warning"]:
+            lines.append(f"  Warning: {token['warning']}")
     if there.get("docker_image"):
         lines.append(f"  Jobs there run in {there['docker_image']}; the tools listed are those "
                      "inside it.")
@@ -193,6 +200,9 @@ def render_overview(data: dict) -> list[str]:
             except (KeyError, TypeError, ValueError):
                 text = f"error: {NONSENSE}"
         lines.append(f"{mark} {worker['name']:<{width}}{text}")
+        token = worker.get("token")
+        if token and token["warning"]:
+            lines.append(f"    Warning: {token['warning']}")
     lines.append(f"  {'here':<{width}}{'':<28}{summary(data['here'])}")
     lines.append("For the link speed, tools and upload size of one: runthere check --host NAME")
     return lines

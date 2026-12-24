@@ -1,8 +1,8 @@
 % title: On the machine where you work
 $ runthere pair --ip 192.168.1.42
-Pairing code shown on that machine: JUGG-TBNL
+Pairing code shown on that machine: FKVX-QU7D
 
-Paired. Token 5da588dc expires: 2027-01-23 03:04.
+Paired. Token 232c2813: access ends after 30 days without use, at the latest 2027-06-22 08:02.
 Saved worker 'desktop'.
 
 Your token (keep it secret; it can run commands on that machine):

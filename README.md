@@ -62,6 +62,7 @@ runthere 0.1.0 is sharing this machine (laptop)
     Pairing code:  DTWJ-KXTH
 
     Works once, for 10 minutes. Get another with `runthere code`.
+    Whoever pairs with it gets access that ends after 30 days without use, at the latest 2027-06-22 08:02.
 
   On the other machine (install runthere there first):  runthere pair --ip 192.168.1.42
   If it cannot connect at all, allow TCP port 7722 through this machine's firewall.
@@ -77,7 +78,7 @@ Use the address your worker printed, and type the code when asked:
 runthere pair --ip 192.168.1.42
 ```
 
-It answers `Paired.` and prints a token. The token is saved for you; treat it like a password.
+It answers `Paired.`, says until when the access lasts and prints a token. The token is saved for you; treat it like a password.
 
 ### 3. On the client: run your first job
 
@@ -155,7 +156,7 @@ The skill goes where Claude Code, Codex, Cursor and Gemini CLI look for skills; 
 - **There is no sandbox** unless you start the worker with `runthere serve --docker IMAGE`, and a container is not a guarantee either.
 - **Keep the worker on a network you trust,** a VPN or an SSH tunnel. Do not open its port to the internet.
 - **Results are code from another machine.** Look before you run what a job changed.
-- **Take access back** on the worker: `runthere tokens` lists the tokens, `runthere revoke <token-id>` withdraws one. Tokens also expire after 30 days.
+- **Take access back** on the worker: `runthere tokens` lists the tokens, `runthere revoke <token-id>` withdraws one. Access from pairing also ends by itself: after 30 days without use, and at the latest 180 days after pairing (`serve --no-renew` for a fixed 30 days).
 - **See and control what runs** on the worker: `runthere worker status` shows who has access and what is running, `runthere worker pause` holds new work, `cancel` stops a job and `log` shows what happened.
 - **Stop sharing** with Ctrl+C in the terminal that runs `runthere serve`, or with `runthere worker stop`.
 

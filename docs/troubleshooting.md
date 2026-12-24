@@ -55,7 +55,8 @@ Messages from runthere start with `runthere:`. Find yours below. `runthere check
 | Message | What to do |
 |---|---|
 | `the worker's certificate does not match the token` | Another worker now answers at that address, or someone is intercepting the connection. Nothing was sent. Find out which before you pair again. |
-| `token is invalid, expired or revoked` | Tokens last 30 days by default. Pair again, or create a new token on the worker. |
+| `token is invalid, expired or revoked` | A token from pairing ends after 30 days without use, and at the latest 180 days after pairing; one from `new-token` ends on its date. Pair again, or create a new token on the worker. |
+| `access to this worker ends ...` | A warning, not an error. Download the results you need, then pair again: `runthere code` on the worker, `runthere pair` on the client. |
 | `the token is damaged` or `not a runthere token` | Copy the whole token, starting with `rt_`. |
 | `tunnel` ends at once with an error from ssh about forwarding | The port is taken on the other machine, perhaps by another tunnel. Use another port on both: `serve --bind 127.0.0.1 --port 7723` and `tunnel --port 7723`. |
 

@@ -19,8 +19,8 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import (DEFAULT_PORT, OutOfTime, RunthereError, __version__, agent, check, download, owner,
-               portable, records, report, security, system)
+from . import (DEFAULT_PORT, OutOfTime, RunthereError, __version__, access, agent, check,
+               download, owner, portable, records, report, security, system)
 from .auth import WorkerAuth
 from .client import Unreachable, Worker, pair
 from .jobs import FINISHED, SECRET_NAME, find_docker
@@ -198,10 +198,20 @@ def known_job(args, job_id: str):
 
 # --- commands on the worker ------------------------------------------------
 
-def print_code(code: str, ttl: int) -> None:
+def print_code(code: str, ttl: int, terms: str) -> None:
     say(f"\n    Pairing code:  {code}\n")
     lasts = f"{ttl} seconds" if ttl < 120 else f"{ttl // 60} minutes"
     say(f"    Works once, for {lasts}. Get another with `runthere code`.")
+    say(f"    Whoever pairs with it gets access that {terms}.")
+
+
+def open_pairing(auth: WorkerAuth, args) -> None:
+    """A new code, shown with what it grants before anybody uses it."""
+    renew = not args.no_renew
+    code = auth.create_code(args.code_ttl, args.token_days, args.max_days, renew)
+    made = access.new_fields("pair", args.token_days, args.max_days, renew, now=time.time())
+    print_code(code, args.code_ttl,
+               access.terms(made["expires"], made["hard_expires"], made["window"]))
 
 
 def serve_hints(bind: str, addresses: list, port: int) -> list:
@@ -260,7 +270,7 @@ def cmd_serve(args) -> int:
     say(f"  isolation    {'Docker image ' + args.docker if args.docker else 'none: jobs run as ' + getpass.getuser()}")
     say(f"  fingerprint  {server.fingerprint[:16]}...")
     if not args.no_code:
-        print_code(server.auth.create_code(args.code_ttl, args.token_days), args.code_ttl)
+        open_pairing(server.auth, args)
         for line in serve_hints(args.bind, addresses, args.port):
             say(line)
     say("\n  Or create a token here and paste it there:  runthere new-token")
@@ -299,8 +309,7 @@ def cmd_serve(args) -> int:
 
 
 def cmd_code(args) -> int:
-    auth = WorkerAuth(server_dir())
-    print_code(auth.create_code(args.code_ttl, args.token_days), args.code_ttl)
+    open_pairing(WorkerAuth(server_dir()), args)
     return 0
 
 
@@ -316,7 +325,8 @@ def cmd_new_token(args) -> int:
     token_id, secret, expires = WorkerAuth(directory).issue(label, args.token_days)
     owner.Control(directory).log("new-token", token=token_id, label=label)
 
-    say(f"Token {token_id} for {ip}:{port}, expires: {when(expires)}. It is shown only once.\n")
+    say(f"Token {token_id} for {ip}:{port}; it {access.terms(expires, None, None)}. "
+        "It is shown only once.\n")
     print(security.encode_token(ip, port, fingerprint, secret), flush=True)
     say("\nOn the machine that will use it:  runthere login    (then paste the token)")
     say("Keep `runthere serve` running here.")
@@ -328,9 +338,7 @@ def cmd_tokens(args) -> int:
     if not tokens:
         say("No tokens have been issued.")
         return 0
-    print(f"{'ID':<10}{'CREATED':<18}{'EXPIRES':<18}LABEL")
-    for token_id, entry in tokens.items():
-        print(f"{token_id:<10}{when(entry['created']):<18}{when(entry['expires']):<18}{entry['label']}")
+    print(access.table(tokens, time.time()))
     return 0
 
 
@@ -395,7 +403,8 @@ def cmd_pair(args) -> int:
     token, result = pair(ip, port, code, label)
 
     name = save_host(args.name or Worker(token).status()["hostname"], token, replace=bool(args.name))
-    say(f"\nPaired. Token {result['token_id']} expires: {when(result['expires'])}.")
+    terms = access.terms(result.get("expires"), result.get("hard_expires"), result.get("window"))
+    say(f"\nPaired. Token {result['token_id']}: access {terms}.")
     announce(name)
     say("\nYour token (keep it secret; it can run commands on that machine):\n")
     print(token, flush=True)
@@ -824,6 +833,11 @@ def cmd_run(args) -> int:
         say(f"runthere: job {job_id} already has this command and these files "
             f"({job['state']}); attaching to it. Use --new to run another.")
     say(f"runthere: job {job_id} on {worker.host}: {shlex.join(command)}")
+    # From the status that was asked for before the upload: no request of its own.
+    token = access.token_report({"token": sent.token}, time.time())
+    if token and token["warning"]:
+        say(f"runthere: {token['warning']}")
+        out.data["token"] = token
     # Left out only if `wait`, run here, would find this folder by itself.
     found = saved and record["root"] == str(directory)
     into = None if found and directory == Path.cwd().resolve() else str(directory)
@@ -1146,6 +1160,7 @@ LARGEST = 10 ** 9  # more seconds, days or jobs than anyone means; infinity is r
 seconds = number(float, 0, LARGEST, "a number of seconds, 0 or more")
 port_number = number(int, 1, 65535, "a port from 1 to 65535")
 token_days = number(float, 0, 100_000, "a number of days; 0 means no expiry")
+max_days = number(float, 0.001, 100_000, "a number of days above 0")  # renewal cannot be endless
 line_count = number(int, 0, LARGEST, "a number of lines, 0 or more")
 
 
@@ -1174,8 +1189,14 @@ def build_parser() -> Parser:
     def code_options(sub) -> None:
         sub.add_argument("--code-ttl", type=number(int, 1, LARGEST, "a number of seconds, 1 or more"),
                          default=600, help="seconds the code stays valid (default 600)")
-        sub.add_argument("--token-days", type=token_days, default=30,
-                         help="token lifetime; 0 means no expiry (default 30)")
+        sub.add_argument("--token-days", type=token_days, default=access.DEFAULT_TOKEN_DAYS,
+                         help="a paired token ends after this many days without use; "
+                              "0 means no expiry (default 30)")
+        sub.add_argument("--max-days", type=max_days, default=access.DEFAULT_MAX_DAYS,
+                         help="however much it is used, it ends this many days after pairing "
+                              "(default 180)")
+        sub.add_argument("--no-renew", action="store_true",
+                         help="fixed end date: using the token does not extend it")
 
     def remote(name: str, handler, help_text: str,
                aliases: tuple = ()) -> argparse.ArgumentParser:
@@ -1203,8 +1224,8 @@ def build_parser() -> Parser:
     sub.add_argument("--name", help="what the token is for, shown by `runthere tokens`")
     sub.add_argument("--ip", help="address the other machine will use (default: detected)")
     sub.add_argument("--port", type=port_number, help="default: the port `runthere serve` uses")
-    sub.add_argument("--token-days", type=token_days, default=30,
-                     help="token lifetime; 0 means no expiry (default 30)")
+    sub.add_argument("--token-days", type=token_days, default=access.DEFAULT_TOKEN_DAYS,
+                     help="fixed lifetime; 0 means no expiry (default 30)")
     command("tokens", cmd_tokens, "[worker] list issued tokens")
     sub = command("revoke", cmd_revoke, "[worker] revoke a token")
     sub.add_argument("token_id", nargs="?")

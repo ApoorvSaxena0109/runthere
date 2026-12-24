@@ -1,13 +1,13 @@
 % title: Two workers, both on one test computer, so the figures match
 % columns
 $ runthere check
-* desktop  free (0 running, 0 queued)  Linux x86_64  8 CPUs, load 0.97  memory 3.6 GB free of 9.6 GB  GPU none detected
-  homelab  free (0 running, 0 queued)  Linux x86_64  8 CPUs, load 0.97  memory 3.6 GB free of 9.6 GB  GPU none detected
-  here                                 Linux x86_64  8 CPUs, load 0.97  memory 3.6 GB free of 9.6 GB  GPU none detected
+* desktop  free (0 running, 0 queued)  Linux x86_64  8 CPUs, load 0.93  memory 4.7 GB free of 9.6 GB  GPU none detected
+  homelab  free (0 running, 0 queued)  Linux x86_64  8 CPUs, load 0.93  memory 4.7 GB free of 9.6 GB  GPU none detected
+  here                                 Linux x86_64  8 CPUs, load 0.93  memory 4.7 GB free of 9.6 GB  GPU none detected
 For the link speed, tools and upload size of one: runthere check --host NAME
 $ runthere run --host homelab -- uname -n
 runthere: uploaded runthere-test/: 0 of 0 files (0 KB sent)
-runthere: job 48c129f938db on 192.168.1.50: uname -n
-runthere: if this is interrupted, pick the job up with: runthere wait 48c129f938db --host homelab
+runthere: job ecf2ca49497a on 192.168.1.50: uname -n
+runthere: if this is interrupted, pick the job up with: runthere wait ecf2ca49497a --host homelab
 homelab
-runthere: job 48c129f938db succeeded
+runthere: job ecf2ca49497a succeeded

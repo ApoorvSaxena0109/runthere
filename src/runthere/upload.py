@@ -32,6 +32,7 @@ class Submitted:
     sent_files: int
     sent_bytes: int
     manifest: dict  # path -> sha256 of what the job was given
+    token: dict | None = None  # when our access ends, as the worker reported it
 
 
 class Project:
@@ -106,7 +107,8 @@ def _wait_turn(call, *args):
 def submit(worker, directory: Path, command: list[str], env: dict | None = None,
            timeout: int | None = None, no_queue: bool = False, new: bool = False) -> Submitted:
     """Create a job from `directory`, uploading whatever the worker lacks."""
-    limit = worker.status()["max_upload_bytes"]
+    status = worker.status()
+    limit = status["max_upload_bytes"]
     project = Project(directory, worker.deadline)
     spec = {
         "command": command, "env": env or {}, "timeout": timeout, "no_queue": no_queue,
@@ -114,7 +116,9 @@ def submit(worker, directory: Path, command: list[str], env: dict | None = None,
         "project": project.root.name.encode("utf-8", "replace").decode()[:255],
     }
     try:
-        return _submit(worker, project, spec, limit)
+        sent = _submit(worker, project, spec, limit)
+        sent.token = status.get("token")
+        return sent
     except OutOfTime:
         raise
     except RunthereError as exc:

@@ -111,7 +111,7 @@ runthere pair --ip 192.168.1.42
 Type the pairing code when asked. Capital letters and the dash do not matter.
 
 - The code works once, for 10 minutes, and is cancelled after 5 wrong attempts. For a new one, run `runthere code` on the worker.
-- Pairing creates a token that lasts 30 days. The client saves it and also prints it. `serve --token-days N` changes the lifetime.
+- Pairing creates a token. The client saves it and also prints it. It stays valid while you use it: it ends after 30 days without use, and at the latest 180 days after pairing. `serve --token-days N` and `--max-days N` change the two numbers, and `--no-renew` gives a fixed end date instead. The worker shows these terms with every pairing code, and `runthere check` on the client shows your dates.
 - The worker is saved under its hostname. Choose a name with `--name`.
 - `runthere pair` without `--ip` asks for the address too. If the worker listens on another port, add `--port`.
 

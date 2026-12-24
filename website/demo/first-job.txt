@@ -2,7 +2,7 @@
 $ mkdir -p ~/runthere-test && cd ~/runthere-test
 $ runthere run -- uname -n
 runthere: uploaded runthere-test/: 0 of 0 files (0 KB sent)
-runthere: job f88c271b374f on 192.168.1.42: uname -n
-runthere: if this is interrupted, pick the job up with: runthere wait f88c271b374f
+runthere: job e26dd85ae5e8 on 192.168.1.42: uname -n
+runthere: if this is interrupted, pick the job up with: runthere wait e26dd85ae5e8
 desktop
-runthere: job f88c271b374f succeeded
+runthere: job e26dd85ae5e8 succeeded

@@ -12,7 +12,7 @@ import secrets
 import time
 from pathlib import Path
 
-from . import RunthereError, security
+from . import RunthereError, access, security
 from .store import locked, read_json, write_json
 
 MAX_ATTEMPTS = 5
@@ -24,7 +24,8 @@ class WorkerAuth:
         self.tokens_path = directory / "tokens.json"
         self.lock_path = directory / "auth.lock"
 
-    def create_code(self, ttl: int = 600, token_days: float = 30) -> str:
+    def create_code(self, ttl: int = 600, token_days: float = access.DEFAULT_TOKEN_DAYS,
+                    max_days: float = access.DEFAULT_MAX_DAYS, renew: bool = True) -> str:
         code = security.new_code()
         with locked(self.lock_path):
             write_json(
@@ -34,6 +35,8 @@ class WorkerAuth:
                     "expires": time.time() + ttl,
                     "attempts_left": MAX_ATTEMPTS,
                     "token_days": token_days,
+                    "max_days": max_days,
+                    "renew": renew,
                 },
             )
         return code
@@ -57,12 +60,17 @@ class WorkerAuth:
                                     "`runthere pair` again")
 
             self.pairing_path.unlink()
-            token_id, secret, expires = self._add(label, pairing["token_days"])
+            # From the owner's record only: the client has no say in how long it lasts.
+            token_id, secret, fields = self._add(
+                label, "pair", pairing["token_days"],
+                pairing.get("max_days", access.DEFAULT_MAX_DAYS), pairing.get("renew", False))
 
         return {
             "secret": secret,
             "token_id": token_id,
-            "expires": expires,
+            "expires": fields["expires"],
+            "hard_expires": fields["hard_expires"],
+            "window": fields["window"],
             "proof": security.pairing_proof("server", pairing["code"], fingerprint, nonce),
         }
 
@@ -72,37 +80,50 @@ class WorkerAuth:
             with contextlib.suppress(FileNotFoundError):
                 self.pairing_path.unlink()
 
-    def issue(self, label: str, token_days: float = 30) -> tuple[str, str, float | None]:
-        """Create a token directly. Only for the owner, on the worker itself."""
-        with locked(self.lock_path):
-            return self._add(label, token_days)
+    def issue(self, label: str, token_days: float = access.DEFAULT_TOKEN_DAYS) \
+            -> tuple[str, str, float | None]:
+        """Create a token directly. Only for the owner, on the worker itself.
 
-    def _add(self, label: str, token_days: float) -> tuple[str, str, float | None]:
+        It keeps the date it is given: use does not renew it.
+        """
+        with locked(self.lock_path):
+            token_id, secret, fields = self._add(label, "new-token", token_days)
+        return token_id, secret, fields["expires"]
+
+    def _add(self, label: str, how: str, token_days: float,
+             max_days: float = access.DEFAULT_MAX_DAYS, renew: bool = True) \
+            -> tuple[str, str, dict]:
         secret = secrets.token_urlsafe(32)
         token_id = secrets.token_hex(4)
-        now = time.time()
-        expires = now + token_days * 86400 if token_days > 0 else None
+        fields = access.new_fields(how, token_days, max_days, renew, now=time.time())
         tokens = read_json(self.tokens_path, {})
         tokens[token_id] = {
             "hash": security.hash_secret(secret),
             # Labels are printed to the owner's terminal.
             "label": "".join(ch for ch in label if ch.isprintable())[:64],
-            "created": now,
-            "expires": expires,
+            **fields,
         }
         write_json(self.tokens_path, tokens)
-        return token_id, secret, expires
+        return token_id, secret, fields
 
-    def authenticate(self, secret: str) -> str | None:
+    def authenticate(self, secret: str, address: str | None = None,
+                     renew: bool = True) -> str | None:
+        """The token's ID. A successful call is what renews a paired token."""
         digest = security.hash_secret(secret)
         for token_id, entry in read_json(self.tokens_path, {}).items():
             if hmac.compare_digest(entry["hash"], digest):
-                return token_id if self._live(entry) else None
+                usable = access.use(self.tokens_path, self.lock_path, token_id, entry,
+                                    time.time(), address, extend=renew)
+                return token_id if usable else None
         return None
 
     def is_active(self, token_id: str) -> bool:
         entry = read_json(self.tokens_path, {}).get(token_id)
-        return bool(entry) and self._live(entry)
+        return bool(entry) and access.is_live(entry, time.time())
+
+    def lifetime(self, token_id: str) -> dict | None:
+        entry = read_json(self.tokens_path, {}).get(token_id)
+        return access.lifetime(entry) if entry else None
 
     def exists(self, token_id: str) -> bool:
         return token_id in read_json(self.tokens_path, {})
@@ -117,7 +138,3 @@ class WorkerAuth:
                 return False
             write_json(self.tokens_path, tokens)
         return True
-
-    @staticmethod
-    def _live(entry: dict) -> bool:
-        return entry["expires"] is None or entry["expires"] > time.time()

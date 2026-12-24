@@ -1,11 +1,11 @@
 % title: What a coding agent reads from stdout (some fields left out)
 $ runthere run --json --max-wait 5 -o results/ -- python3 train.py
 {"ok": false, "command": "run", "state": "running", "exit_code": 75,
- "job": {"id": "7cd2ffabee7c", ...},
- "next": "runthere wait 7cd2ffabee7c --json --max-wait 5 -o results/ --into /srv/you/myproject", ...}
+ "job": {"id": "2b4aa5425faf", ...},
+ "next": "runthere wait 2b4aa5425faf --json --max-wait 5 -o results/ --into /srv/you/myproject", ...}
 
-$ runthere wait 7cd2ffabee7c --json --max-wait 5 -o results/ --into /srv/you/myproject
+$ runthere wait 2b4aa5425faf --json --max-wait 5 -o results/ --into /srv/you/myproject
 {"ok": true, "command": "wait", "state": "succeeded", "exit_code": 0,
- "job": {"id": "7cd2ffabee7c", ...},
+ "job": {"id": "2b4aa5425faf", ...},
  "downloaded": ["results/model.txt"],
  "next": null, ...}
