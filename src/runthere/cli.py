@@ -170,11 +170,13 @@ def require_host(config: dict, name: str | None) -> str:
     """The saved worker a command means: `name`, else the default."""
     name = name or config["default"]
     if not name:
-        raise RunthereError(
+        error = RunthereError(
             "this machine is not paired with another one yet. Run `runthere serve` on the "
             "machine that will do the work, then run here the `runthere pair` command it prints "
             "(or set RUNTHERE_TOKEN). Pairing is done by a person: a coding agent should ask "
             "its user", "auth")
+        error.unpaired = True  # `check` would only say the same: nothing to suggest
+        raise error
     if name not in config["hosts"]:
         raise RunthereError(f"no saved worker called {name!r} (see `runthere hosts`)", "usage")
     return name
@@ -1709,6 +1711,7 @@ def run_command(args) -> int:
         say(f"runthere: {exc}")
         note(out, getattr(exc, "report", None))
         out.progress = getattr(exc, "progress", False) or bool(out.downloaded)
+        out.unpaired = getattr(exc, "unpaired", False)
         out.fail(exc.kind, str(exc))
         return EXIT_RUNTHERE_ERROR
     except (KeyboardInterrupt, EOFError):

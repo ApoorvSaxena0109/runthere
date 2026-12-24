@@ -80,12 +80,10 @@ class StartingOutTests(Command):
         self.assertIn("not paired", err)
 
     def test_unpaired_json_is_an_auth_error_that_ends(self):
-        for argv, following in ((("check", "--json"), None),
-                                (("run", "--json", "--", "true"), "runthere check --json")):
+        for argv in (("check", "--json"), ("run", "--json", "--", "true"), ("jobs", "--json")):
             code, out, _ = self.run_command(*argv)
             reply = json.loads(out)
-            self.assertEqual((code, reply["error"]["type"], reply["next"]),
-                             (125, "auth", following))
+            self.assertEqual((code, reply["error"]["type"], reply["next"]), (125, "auth", None))
 
     def test_run_from_home_offers_a_first_job(self):
         save_host("box", security.encode_token("127.0.0.1", unused_port(), "0" * 64, "s"))

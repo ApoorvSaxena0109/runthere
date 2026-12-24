@@ -36,6 +36,7 @@ class Outcome:
         self.into: str | None = None  # where results go, as an absolute path
         self.truncated = False  # there is more output than output_tail shows
         self.progress = False  # a failed transfer got further than the one before
+        self.unpaired = False  # no worker is saved, so no command can get further
 
     def fail(self, kind: str, message: str) -> None:
         """Remember what went wrong; the first problem is the one reported."""
@@ -165,7 +166,7 @@ def next_command(args, out: Outcome, exit_code: int) -> str | None:
     --new, cancel or rm, nor anything a worker said except a checked job ID."""
     name = args.command_name
     kind = out.error["type"] if out.error else None
-    if name == "check" or kind in ("usage", "busy"):  # `check` must not point at itself
+    if name == "check" or kind in ("usage", "busy") or out.unpaired:  # `check` not at itself
         return None
     host = out.host or getattr(args, "host", None)
 
