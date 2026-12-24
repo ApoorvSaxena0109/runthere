@@ -81,6 +81,12 @@ Restart `runthere serve` afterwards. Commands may still change between versions,
 
 Windows can be the client: `pair`, `login`, `check`, `run`, `jobs`, `wait`, `logs`, `pull` and `agent install` run natively, in PowerShell, Command Prompt or Git Bash. It cannot be the worker. To lend a Windows PC's compute, install runthere inside [WSL2](https://learn.microsoft.com/windows/wsl/install) and start the worker there.
 
+For a worker inside WSL2:
+
+- Keep the window that runs `runthere serve` open. WSL shuts down when no Windows program is using it, and a [background service does not keep it running](https://learn.microsoft.com/windows/wsl/systemd).
+- From Windows on the same PC, pair with `runthere pair --ip 127.0.0.1`.
+- Another computer cannot reach the address `serve` prints in WSL's default network mode. See [WSL networking](https://learn.microsoft.com/windows/wsl/networking) for mirrored mode or port forwarding.
+
 With Python 3.9 or newer and [git](https://git-scm.com/download/win) installed, in PowerShell or Command Prompt:
 
 ```powershell
@@ -94,6 +100,7 @@ Open a new terminal afterwards so that the `runthere` command is found. Windows 
 Your command runs on the worker, so write it for Linux or macOS:
 
 - Windows PowerShell 5.1 loses double quotes inside a command, as in `-- sh -c 'echo "$HOME dir"'`. Use PowerShell 7 or Git Bash, or put the command in a `.sh` file and run `-- sh that-file.sh`.
+- Git Bash rewrites an argument that starts with `/` into a Windows path, so `-- ls /etc/hostname` arrives as `C:/Program Files/Git/etc/hostname`. Put `MSYS_NO_PATHCONV=1` in front of the command to stop that.
 - Use `/` in paths inside the command: `python3 src/train.py`. In `-o` and `pull`, either slash works.
 - Save shell scripts with LF line endings. With git, add `*.sh text eol=lf` to `.gitattributes`.
 - Windows records no execute permission, so files that start with `#!` are uploaded as executable and other files are not.

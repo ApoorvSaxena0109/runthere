@@ -90,6 +90,7 @@ class Host:
     environ: dict = field(default_factory=lambda: dict(os.environ))
     executable: str = sys.executable
     uid: int = field(default_factory=lambda: os.geteuid())
+    release: str = field(default_factory=lambda: os.uname().release)  # of the kernel
     run: object = run_program
     interactive: object = lambda: sys.stdin is not None and sys.stdin.isatty()
     ask: object = _ask
@@ -758,6 +759,10 @@ def describe(host: Host, backend, plan: Plan, *, linger: bool, record: dict,
     if plan.bind not in ("0.0.0.0", "localhost") and not plan.bind.startswith("127."):
         warnings = warnings + [f"If {plan.bind} is not up within about a minute of a start, the "
                                "service gives up until it is started again."]
+    if linux and "microsoft" in host.release.lower():
+        warnings = warnings + ["This is WSL, which shuts down when no Windows program is using "
+                               "it, with or without this service, and then nothing can reach the "
+                               "worker. Keep a WSL window open."]
     for warning in warnings:
         lines += ["", f"Warning: {warning}"]
     return lines

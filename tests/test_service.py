@@ -336,6 +336,11 @@ class LinuxTests(ServiceCase):
         self.assertTrue((managed / "systemd" / "user" / "runthere.service").is_file())
         self.assertFalse((self.config / "systemd").exists())
 
+    def test_wsl_is_warned_about_before_the_question(self):
+        self.host.release = "6.6.87.2-microsoft-standard-WSL2"
+        self.assertEqual(self.install(), 0, self.text())
+        self.assertIn("Keep a WSL window open", self.text())
+
     def test_every_option_reaches_serve(self):
         self.install(bind="127.0.0.1", slots=3, docker="python:3.12-slim", docker_gpus=True,
                      stay_awake=True)
