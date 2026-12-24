@@ -1214,7 +1214,8 @@ def cmd_run(args) -> int:
         say(f"runthere: uploaded {directory.name}/: {sent.sent_files} of {sent.files} files "
             f"({report.size_text(sent.sent_bytes)} sent)")
         if sent.skipped:
-            say(f"runthere: not uploaded (links or special files): {', '.join(sent.skipped[:5])}")
+            say("runthere: not uploaded (links or special files): "
+                f"{left_out_text(sent.skipped, 5)}")
         if sent.left_out:
             say(f"runthere: not uploaded (ignore rules): {left_out_text(sent.left_out)}")
         if args.workspace and not job.get("workspace"):

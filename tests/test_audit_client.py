@@ -4,6 +4,7 @@ import json
 import os
 import unittest
 
+from test_next import JsonCase
 from test_results_cli import ResultCommandCase
 from workercase import WorkerCase
 
@@ -47,6 +48,17 @@ class CertificateTests(WorkerCase):
             worker.status()
         self.assertIn("`runthere worker reset` (then pair again)", str(caught.exception))
         self.assertIn("Find out which before pairing again", str(caught.exception))
+
+
+@unittest.skipIf(os.name == "nt", "the worker needs Linux or macOS")
+class LeftOutTests(JsonCase):
+    def test_links_beyond_the_first_five_are_counted(self):
+        for n in range(1, 10):
+            os.symlink("nowhere", self.project / f"l{n}")
+        result = self.cli("run", "--", "true")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("not uploaded (links or special files): l1, l2, l3, l4, l5, and 4 more",
+                      result.stderr)
 
 
 if __name__ == "__main__":
