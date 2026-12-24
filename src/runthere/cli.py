@@ -199,7 +199,8 @@ def saved_worker(config: dict, name: str, override: bool | None = None) -> Worke
             put_first(name, (host, port))
 
     worker = Worker(entry["token"], address, addresses=reach.saved(entry), on_move=moved,
-                    hint=f"If its address changed: `runthere find {shlex.quote(name)}`, or "
+                    hint=f"If its address changed: `runthere find {shlex.quote(name)}` (searches "
+                         "the local network, so an agent asks its user first), or "
                          f"`runthere address {shlex.quote(name)} <address>`.")
     worker.notice = lambda text: say(f"runthere: {text}")
     return worker

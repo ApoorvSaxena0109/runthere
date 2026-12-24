@@ -286,7 +286,7 @@ class JobManager:
                timeout: int | None, reject_if_busy: bool, **details) -> dict:
         with self.lock:
             if reject_if_busy and self.busy():
-                raise Busy("the worker is busy")
+                raise Busy("the worker is busy; without --no-queue the job waits in line")
             job = {
                 "id": secrets.token_hex(6), "token_id": token_id, "command": command,
                 "env": env, "timeout": timeout, "state": "uploading",
