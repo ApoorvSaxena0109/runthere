@@ -41,6 +41,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 - After Ctrl+C, the `--json` reply of `run` gives the cancelled job as it is then, not `state` `cancelled` beside a `job` still `queued`.
 - When a job fails, so that an `-o` path is not there, the error says that the job did not succeed, and `next` no longer leads to an empty list of changed files.
 - A `run` or `logs -f` that loses a worker to a power cut no longer prints the end of a line, such as `b finished; it had started`, when it connects again. It says that output was lost and shows how the output now ends.
+- `check` no longer calls a worker free while it refuses every job for lack of disk space, the refusal says how much is free and needed, and the limits `check` prints now include the disk kept free, niceness and whether jobs are taken on battery.
 ## [0.1.0] - 2026-12-24
 
 First release.
