@@ -22,7 +22,7 @@ This page follows the newest code. What your installed version may not do yet is
 
 ### `runthere serve`
 
-Share this machine. Runs until Ctrl+C, SIGTERM, a closed terminal or `runthere worker stop`, then cancels running jobs. If it is killed outright, jobs keep running until `serve` is started again, which stops them (see the [security model](security.md)).
+Share this machine. Runs until Ctrl+C, SIGTERM, a closed terminal or `runthere worker stop`, then cancels running jobs. If killed outright, `serve` leaves jobs running until it restarts and stops them. A job that keeps writing output gets a broken pipe unless the worker was started with `--max-log-mb 0` (see the [security model](security.md)).
 
 | Option | Default | Meaning |
 |---|---|---|
