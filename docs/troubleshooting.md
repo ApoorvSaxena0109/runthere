@@ -73,6 +73,7 @@ Messages from runthere start with `runthere:`. Find yours below. `runthere check
 | Under `--docker`, your command is passed to another program | The image has an entrypoint, which applies as with `docker run`. Use another image. |
 | `refusing to upload a whole home or root directory` | `cd` into a project folder first. |
 | `the project is ... MB, over the worker's ... MB limit` | Leave data out with `.runthereignore`, or raise `serve --max-upload-mb`. |
+| `Cannot read 'PATH'. Fix its permissions or add the path to .runthereignore.` | Fix the path's read permissions on the client, or add it to `.runthereignore`. |
 | `cannot read .runthereignore: it mixes two encodings` | Windows PowerShell 5.1's `>>` adds UTF-16 to a UTF-8 file. Open the file in an editor, check the lines and save it as UTF-8. |
 | `the worker does not have enough free disk space` | A new job needs its project's size and at least 1024 MB more (or `serve --min-free-mb`, if that is larger) to be free. Free disk space on the worker: `runthere worker clean` there, or `runthere rm <job-id>` from here. |
 | `docker: ...` and `failed (exit 125)` | Docker could not start the container, for example because there is no image of that name, or `--docker-gpus` was given where Docker cannot use a GPU. The 125 is Docker's. Start `serve` again with options that work. |
