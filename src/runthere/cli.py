@@ -1316,6 +1316,7 @@ def cmd_run(args) -> int:
     try:
         # Which folder went, for a caller that reads only the reply: the wrong one is easy to miss.
         out.data["project"] = {"dir": str(directory), "files": sent.files}
+        out.data["attached"] = sent.existing
         set_job(args, job, worker=known)
         out.into = str(directory)
         record = records.find(job_id)

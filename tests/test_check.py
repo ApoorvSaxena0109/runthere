@@ -17,7 +17,7 @@ from test_cli import environment, free_port
 from test_results_cli import ResultCommandCase
 from workercase import WorkerCase
 
-from runthere import RunthereError, check, limits, security, system
+from runthere import RunthereError, __version__, check, limits, security, system
 from runthere.server import WorkerServer
 
 CLOSED_TOKEN = security.encode_token("127.0.0.1", 9, "00" * 32, "nobody-listens")
@@ -246,6 +246,23 @@ class CheckCommandTests(ResultCommandCase):
         self.ok("run", "--", "true")
         self.assertEqual(self.check()["project"]["upload_bytes"], 0)
 
+    def test_versions_are_reported_and_mismatches_warn(self):
+        with mock.patch("runthere.server.__version__", "0.1.1"):
+            text = self.ok("check")
+            data = self.check()
+        self.assertEqual(data["here"]["version"], __version__)
+        self.assertEqual(data["there"]["version"], "0.1.1")
+        self.assertIn(f"version {__version__}", text)
+        self.assertIn("runthere versions differ", text)
+
+    def test_worker_without_a_version_is_shown_as_unknown(self):
+        with mock.patch("runthere.server.__version__", None):
+            text = self.ok("check")
+            data = self.check()
+        self.assertIsNone(data["there"]["version"])
+        self.assertIn("unknown", text)
+        self.assertNotIn("versions differ", text)
+
     def test_no_project_in_a_home_directory(self):
         (self.user_home / "private").write_text("x")
         data = self.check(cwd=self.user_home)
@@ -303,6 +320,18 @@ class OverviewTests(ResultCommandCase):
 
         self.assertIn("worker 'gpu'", self.ok("check", "--host", "gpu"))
         self.ok("cancel", job)
+
+    def test_versions_and_mismatch_warning_in_overview(self):
+        with mock.patch("runthere.server.__version__", "0.1.1"):
+            text = self.ok("check")
+            data = json.loads(self.ok("check", "--json"))["data"]
+        workers = {worker["name"]: worker for worker in data["workers"]}
+        self.assertEqual(data["here"]["version"], __version__)
+        self.assertEqual(workers["box"]["version"], "0.1.1")
+        self.assertEqual(workers["gpu"]["version"], "0.1.1")
+        self.assertIn(f"runthere {__version__}", text)
+        self.assertIn("runthere 0.1.1", text)
+        self.assertGreaterEqual(text.count("runthere versions differ"), 2)
 
     def test_it_fails_only_if_none_answers(self):
         hosts = self.root / "home" / "hosts.json"
