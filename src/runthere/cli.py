@@ -501,10 +501,12 @@ def cmd_new_token(args) -> int:
     directory = server_dir()
     listen = read_json(directory / "listen.json", {"bind": "0.0.0.0", "port": DEFAULT_PORT})
     ip, others = args.ip, []
-    if not ip:
+    port = args.port or listen["port"]
+    if ip:
+        ip, port = split_address(ip, port)  # --ip may carry the port, as in pair/address
+    else:
         ip, *others = (system.local_addresses() if listen["bind"] == "0.0.0.0"
                        else [listen["bind"]])
-    port = args.port or listen["port"]
     fingerprint = security.ensure_certificate(directory)[2]
     label = args.name or "created on this machine"
     token_id, secret, expires = WorkerAuth(directory).issue(label, args.token_days)
