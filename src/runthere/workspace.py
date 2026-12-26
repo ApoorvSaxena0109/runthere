@@ -117,6 +117,14 @@ def _listed(path: str, left_out: set) -> bool:
                                    for end, char in enumerate(path) if char == "/")
 
 
+def _untouched(root: int, path: str, size: int, mtime_ns: int) -> bool:
+    """Whether `path` is still the file that was uploaded."""
+    with _parent(root, path, create=False) as folder:
+        info = None if folder is None else _status(path.rsplit("/", 1)[-1], folder)
+    return bool(info and stat.S_ISREG(info.st_mode)
+                and (info.st_size, info.st_mtime_ns) == (size, mtime_ns))
+
+
 def _recase(root: int, current: set) -> None:
     """On a disk that takes names differing in capitals for one, a folder that the project
     now spells otherwise keeps its old capitals if something that a job made kept it there,
@@ -165,7 +173,7 @@ def _holds(name: str, folder: int, info, size: int, digest: str) -> bool:
 
 
 def _merge(fresh: Path, target: Path, record: list, before: list, delete, made: set,
-           used: int, left_out: set) -> list:
+           used: int, left_out: set, kept: dict) -> list:
     """Bring `target` up to date with the upload in `fresh`. Returns the new record.
 
     Build tools go by times, so these say what is newer than what:
@@ -180,6 +188,7 @@ def _merge(fresh: Path, target: Path, record: list, before: list, delete, made: 
 
     A file that was uploaded last time and is not now is removed, unless the ignore
     rules have excluded it since (`left_out`): then it stays, and is not in the new record.
+    `kept` holds those that no job has changed since, as they were uploaded; it is updated.
 
     `made` holds the paths that a job made before they were ever uploaded, and that
     the client has since only downloaded; it is updated. When a job changes one of
@@ -199,6 +208,13 @@ def _merge(fresh: Path, target: Path, record: list, before: list, delete, made: 
         for path in previous.keys() - current:  # first: a new name may differ in case only
             if not _listed(path, left_out):
                 _remove_old(root, path)
+        for path in current & kept.keys():  # uploaded again: the user's file, as before
+            previous.setdefault(path, kept[path])
+        kept.update(previous)
+        for path, (size, _, mtime_ns) in list(kept.items()):
+            if (path in current or not _listed(path, left_out)
+                    or not _untouched(root, path, size, mtime_ns)):
+                del kept[path]
         _recase(root, current)
         for path, size, digest, mtime_ns in record:
             name = path.rsplit("/", 1)[-1]
@@ -265,9 +281,10 @@ def prepare(base: Path, jobs_root: Path, job_id: str, delete) -> tuple[Path, str
         state = read_json(base / STATE, {})
         holder, before = str(state["job"]), state["files"]
         made = set(state.get("made", []))
+        kept = {path: tuple(entry) for path, *entry in state.get("kept", [])}
         used = os.stat(base / STATE).st_mtime_ns  # `park` sets it when a job ends
     except (OSError, KeyError, TypeError, ValueError, RecursionError):
-        holder, before, made, used = "", [], set(), 0
+        holder, before, made, used, kept = "", [], set(), 0, {}
     taken = None
     if not _is_folder(stable):
         with contextlib.suppress(FileNotFoundError):
@@ -281,13 +298,16 @@ def prepare(base: Path, jobs_root: Path, job_id: str, delete) -> tuple[Path, str
         if _is_folder(stable):
             made &= {entry[0] for entry in record}
             left_out = set(read_json(jobs_root / job_id / LEFT_OUT, []))
-            record = _merge(fresh, stable, record, before, delete, made, used, left_out)
-            write_json(jobs_root / job_id / "files.json", record, compact=True)
+            record = _merge(fresh, stable, record, before, delete, made, used, left_out, kept)
+            # A kept file that the job leaves alone is not one that the job made.
+            write_json(jobs_root / job_id / "files.json",
+                       record + [[path, *entry] for path, entry in kept.items()], compact=True)
             shutil.rmtree(fresh)
         else:  # the first run, or the earlier one's files were deleted
             os.rename(fresh, stable)
-            made = set()
-        write_json(base / STATE, {"job": job_id, "files": record, "made": sorted(made)},
+            made, kept = set(), {}
+        write_json(base / STATE, {"job": job_id, "files": record, "made": sorted(made),
+                                  "kept": [[path, *entry] for path, entry in kept.items()]},
                    compact=True)
     except BaseException:
         if taken:  # the earlier job gets its folder back, so it is shown and purged

@@ -71,6 +71,34 @@ class WorkspaceTests(Case):
         third, said = self.run_(look)
         self.assertEqual(said, "trained\nbuilt\nremoved\n")
 
+    def test_a_kept_file_is_not_reported_as_made_by_the_job(self):
+        """Or `--changed` would fetch it, or count it towards its limit, on every run."""
+        self.put("data/set.bin", "uploaded")
+        first, said = self.run_("true")
+        self.assertEqual(first["state"], "succeeded", said)
+        self.put(".runthereignore", "data/\n")
+        for script in ("true", "true # again"):
+            job, said = self.run_(script)
+            found = job["changes"]
+            self.assertEqual((found["added"], found["modified"], found["deleted"]), (0, 0, 0))
+        changed, said = self.run_("echo more >> data/set.bin")
+        self.assertEqual(changed["changes"]["modified"], 1, said)
+        later, said = self.run_("cat data/set.bin")  # the job's from now on
+        self.assertEqual(said, "uploadedmore\n")
+        self.assertEqual(later["changes"]["added"], 1)
+
+    def test_a_kept_file_that_is_uploaded_again_is_yours_as_before(self):
+        self.put("settings", "mine")
+        first, said = self.run_("true")
+        self.assertEqual(first["state"], "succeeded", said)
+        self.put(".runthereignore", "settings\n")
+        self.run_("true")
+        (self.project / ".runthereignore").unlink()
+        changing, said = self.run_("echo theirs > settings")
+        self.assertEqual(changing["state"], "succeeded", said)
+        last, said = self.run_("cat settings")
+        self.assertEqual(said, "mine")
+
     def test_a_folder_renamed_in_capitals_only_is_renamed_there(self):
         """On a case-insensitive disk the folder stays, held by what the job made in it."""
         self.put("Utils/Deep/a.txt", "one")
