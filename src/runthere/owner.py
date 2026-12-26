@@ -845,6 +845,14 @@ def apply_flags(control: Control, server) -> None:
         control.log("error", reason=f"could not act on the owner's request: {exc}")
 
 
+def _job_event(job: dict, message: str) -> None:
+    # Not on stdout: a process that runs jobs may print a result there for another
+    # program to read. A closed terminal must not prevent recording a state transition.
+    with contextlib.suppress(OSError, ValueError):
+        print(f"[{time.strftime('%H:%M:%S')}] job {job.get('id')} {message}",
+              file=sys.stderr, flush=True)
+
+
 def note_job_state(control: Control, job: dict, changes: dict) -> None:
     """Log the steps in a job's life as its record changes."""
     state = changes.get("state")
@@ -853,11 +861,16 @@ def note_job_state(control: Control, job: dict, changes: dict) -> None:
                     project=job.get("project"), command=job.get("command"))
     elif state == "running":
         control.log("started", job=job.get("id"), token=job.get("token_id"))
+        _job_event(job, "started")
     elif state in FINISHED:
         began, ended = _number(job.get("started")), _number(job.get("finished"))
+        seconds = round(ended - began, 1) if began is not None and ended is not None else None
         control.log("finished", job=job.get("id"), token=job.get("token_id"), state=state,
                     exit_code=job.get("exit_code"),
-                    seconds=round(ended - began, 1) if began and ended else None)
+                    seconds=seconds)
+        code = job.get("exit_code")
+        duration = f"{seconds:.1f}s" if seconds is not None else "unknown"
+        _job_event(job, f"{state} (exit {code if code is not None else 'n/a'}, run time {duration})")
 
 
 # --- commands ---------------------------------------------------------------
