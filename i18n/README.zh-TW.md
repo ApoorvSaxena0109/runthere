@@ -1,4 +1,4 @@
-<!-- i18n-source: README.md sha256:05042c2b18c592c1 -->
+<!-- i18n-source: README.md sha256:24999ff789cebd00 -->
 <!-- i18n-languages:start -->
 [English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · 繁體中文 · [简体中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-CN.md) · [日本語](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ja.md) · [Español](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.es.md)
 <!-- i18n-languages:end -->
@@ -226,5 +226,7 @@ If this computer is not paired yet, stop and tell me. I will pair it myself.
 ## 貢獻與授權
 
 歡迎回報錯誤和提交修正：請參閱 [CONTRIBUTING.md](https://github.com/ApoorvSaxena0109/runthere/blob/main/CONTRIBUTING.md) 和[行為準則](https://github.com/ApoorvSaxena0109/runthere/blob/main/CODE_OF_CONDUCT.md)。變更紀錄列在 [CHANGELOG.md](https://github.com/ApoorvSaxena0109/runthere/blob/main/CHANGELOG.md)。
+
+[![Contributors](https://contrib.rocks/image?repo=ApoorvSaxena0109/runthere)](https://github.com/ApoorvSaxena0109/runthere/graphs/contributors)
 
 runthere 以 [Apache License 2.0](https://github.com/ApoorvSaxena0109/runthere/blob/main/LICENSE) 授權發布。唯一的直接相依套件是 [cryptography](https://github.com/pyca/cryptography)，由你的套件管理器安裝。

@@ -1,4 +1,4 @@
-<!-- i18n-source: README.md sha256:05042c2b18c592c1 -->
+<!-- i18n-source: README.md sha256:24999ff789cebd00 -->
 <!-- i18n-languages:start -->
 [English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-TW.md) · [简体中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-CN.md) · 日本語 · [Español](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.es.md)
 <!-- i18n-languages:end -->
@@ -226,5 +226,7 @@ SSH だけではだめなのか気になる方へ: [runthere が追加するも�
 ## コントリビューションとライセンス
 
 バグ報告と修正を歓迎します。[CONTRIBUTING.md](https://github.com/ApoorvSaxena0109/runthere/blob/main/CONTRIBUTING.md) と[行動規範](https://github.com/ApoorvSaxena0109/runthere/blob/main/CODE_OF_CONDUCT.md)をご覧ください。変更点は [CHANGELOG.md](https://github.com/ApoorvSaxena0109/runthere/blob/main/CHANGELOG.md) に記載しています。
+
+[![Contributors](https://contrib.rocks/image?repo=ApoorvSaxena0109/runthere)](https://github.com/ApoorvSaxena0109/runthere/graphs/contributors)
 
 runthere は [Apache License 2.0](https://github.com/ApoorvSaxena0109/runthere/blob/main/LICENSE) で公開されています。直接の依存パッケージは [cryptography](https://github.com/pyca/cryptography) の 1 つだけで、パッケージマネージャーがインストールします。
