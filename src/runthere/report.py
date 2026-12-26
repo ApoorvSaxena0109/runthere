@@ -170,7 +170,7 @@ def nothing_to_list(state: str | None, job: dict | None, links: list | None) -> 
     """A job that did not succeed and changed no file, so that a path it was asked for
     is not there: `jobs JOB_ID` would show an empty list and lead away from why."""
     changes = (job or {}).get("changes")
-    return state != "succeeded" and not links and bool(changes) \
+    return state != "succeeded" and not links and isinstance(changes, dict) and bool(changes) \
         and not any(changes.get(key) for key in ("added", "modified", "unlisted"))
 
 
