@@ -50,7 +50,7 @@ One `serve` runs per `RUNTHERE_HOME`.
 
 ### `runthere code`
 
-Open pairing again with a new code. Accepts `--code-ttl`, `--token-days`, `--max-days` and `--no-renew`. It says so when `serve` is not running on this machine.
+Open pairing again with a new code. Accepts `--code-ttl`, `--token-days`, `--max-days` and `--no-renew`. While `serve` is running on this machine, it also prints the address and the `pair` command to run on the other machine, as `serve` does; otherwise it says that `serve` is not running.
 
 ### `runthere new-token`
 

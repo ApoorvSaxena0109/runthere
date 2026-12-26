@@ -242,7 +242,7 @@ def open_pairing(auth: WorkerAuth, args) -> None:
 
 
 def serve_hints(bind: str, addresses: list, port: int, wsl: bool = False) -> list:
-    """What `serve` says to do next, under the pairing code."""
+    """What `serve` and `code` say to do next, under the pairing code."""
     option = "" if port == DEFAULT_PORT else f" --port {port}"
     if bind.startswith("127."):
         return ["\n  Only this machine can connect. To let an SSH server in, run here, "
@@ -262,6 +262,10 @@ def serve_hints(bind: str, addresses: list, port: int, wsl: bool = False) -> lis
         lines.append(f"  This is WSL: from Windows on this PC use --ip 127.0.0.1{option}. Another "
                      "computer may not reach the address above; see Windows in the guide.")
     return lines
+
+
+def on_wsl() -> bool:
+    return "microsoft" in os.uname().release.lower()
 
 
 def service_command(args) -> str:
@@ -338,8 +342,7 @@ def cmd_serve(args) -> int:
         say("  paused       no new jobs until you run `runthere worker resume`")
     if not args.no_code:
         open_pairing(server.auth, args)
-        wsl = "microsoft" in os.uname().release.lower()
-        for line in serve_hints(args.bind, addresses, args.port, wsl):
+        for line in serve_hints(args.bind, addresses, args.port, on_wsl()):
             say(line)
     say("\n  Or create a token here and paste it there:  runthere new-token")
     if sys.stderr.isatty():  # not when a service or a log file is reading
@@ -381,9 +384,18 @@ def cmd_serve(args) -> int:
 
 def cmd_code(args) -> int:
     open_pairing(WorkerAuth(server_dir()), args)
-    if not owner.Control(server_dir()).is_serving():
+    control = owner.Control(server_dir())
+    if not control.is_serving():
         say("    Note: `runthere serve` is not running here; start it before pairing. Started by "
             "hand, it shows a new code, which replaces this one.")
+        return 0
+    running = control.running_info() or {}
+    bind, port = running.get("bind"), running.get("port")
+    if bind and port:  # not yet recorded for a moment while `serve` starts
+        addresses = [bind] if bind != "0.0.0.0" else system.local_addresses()
+        say(f"\n  address      {', '.join(addresses)}   port {port}")
+        for line in serve_hints(bind, addresses, port, on_wsl()):
+            say(line)
     return 0
 
 

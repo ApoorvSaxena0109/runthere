@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from runthere import RunthereError, security, system
+from runthere import RunthereError, owner, security, system
 from runthere.cli import main, save_host
 from runthere.client import Worker, pair
 from runthere.store import server_dir
@@ -221,6 +221,51 @@ class ServeTextTests(unittest.TestCase):
     def test_without_a_network_no_address_is_offered(self):
         text = self.hints("0.0.0.0", ["127.0.0.1"])
         self.assertIn("No network address was found", text)
+        self.assertNotIn("pair --ip", text)
+
+
+@unittest.skipIf(os.name == "nt", "the worker needs Linux or macOS")
+class CodeHintTests(unittest.TestCase):
+    """`code` says how to pair with the worker that is serving."""
+
+    def code(self, bind, port: int = 7722) -> str:
+        """What `code` prints while a worker serves on `bind`, or with none serving."""
+        with tempfile.TemporaryDirectory() as home, \
+                mock.patch.dict(os.environ, {"RUNTHERE_HOME": home}), \
+                mock.patch.object(system, "local_addresses",
+                                  return_value=["192.168.1.42", "100.64.0.1"]):
+            control = owner.Control(server_dir())
+            said = io.StringIO()
+            with open(server_dir() / "serve.lock", "a") as instance:
+                if bind:
+                    self.assertTrue(owner.acquire_serve_lock(instance))
+                    control.mark_running(bind, port)
+                with contextlib.redirect_stderr(said):
+                    self.assertEqual(main(["code"]), 0)
+            return said.getvalue()
+
+    def test_it_ends_with_the_command_to_pair(self):
+        text = self.code("0.0.0.0")
+        self.assertIn("address      192.168.1.42, 100.64.0.1   port 7722", text)
+        self.assertIn("runthere pair --ip 192.168.1.42\n", text)
+        self.assertIn("another one listed above", text)
+        # what `setup` reads out of it
+        self.assertRegex(text, r"Pairing code:\s+\S+")
+        self.assertRegex(text, r"Whoever pairs with it gets access that (.+)\.")
+
+    def test_one_address_and_another_port(self):
+        text = self.code("10.1.2.3", 7799)
+        self.assertIn("runthere pair --ip 10.1.2.3 --port 7799", text)
+        self.assertNotIn("192.168.1.42", text)
+
+    def test_a_worker_on_loopback_gets_the_tunnel(self):
+        text = self.code("127.0.0.1", 7799)
+        self.assertIn("runthere tunnel user@that-machine --port 7799", text)
+        self.assertIn("runthere pair --ip 127.0.0.1 --port 7799", text)
+
+    def test_no_address_is_offered_with_nothing_serving(self):
+        text = self.code(None)
+        self.assertIn("is not running here", text)
         self.assertNotIn("pair --ip", text)
 
 
