@@ -298,5 +298,24 @@ class MistypedCommandTests(unittest.TestCase):
         self.assertIn("runthere run -- PROGRAM ARGS", err)
 
 
+class PullArgumentTests(unittest.TestCase):
+    def test_paths_are_optional_with_changed_and_help_says_so(self):
+        args = cli.parse(["pull", "job-id", "--changed"])
+        self.assertEqual(args.paths, [])
+
+        help_text = io.StringIO()
+        with contextlib.redirect_stdout(help_text), self.assertRaises(SystemExit):
+            cli.build_parser().parse_args(["pull", "--help"])
+        self.assertIn("omit with --changed", help_text.getvalue())
+
+    def test_pull_without_a_job_id_does_not_require_a_path(self):
+        error_text = io.StringIO()
+        with contextlib.redirect_stderr(error_text), self.assertRaises(cli.UsageExit) as caught:
+            cli.parse(["pull"])
+        message = str(caught.exception)
+        self.assertIn("job_id", message)
+        self.assertNotIn("path", message)
+
+
 if __name__ == "__main__":
     unittest.main()
