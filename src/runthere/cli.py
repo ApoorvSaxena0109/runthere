@@ -523,6 +523,9 @@ def cmd_new_token(args) -> int:
 
 def cmd_tokens(args) -> int:
     tokens = WorkerAuth(server_dir()).list_tokens()
+    if args.json:
+        args.out.data = {"tokens": access.token_rows(tokens, time.time())}
+        return 0
     if not tokens:
         say("No tokens have been issued.")
         return 0
@@ -1783,7 +1786,7 @@ def build_parser() -> Parser:
     sub.add_argument("--port", type=port_number, help="default: the port `runthere serve` uses")
     sub.add_argument("--token-days", type=token_days, default=access.DEFAULT_TOKEN_DAYS,
                      help="fixed lifetime; 0 means no expiry (default 30)")
-    command("tokens", cmd_tokens, "[worker] list issued tokens")
+    json_option(command("tokens", cmd_tokens, "[worker] list issued tokens"))
     sub = command("revoke", cmd_revoke, "[worker] revoke a token")
     sub.add_argument("token_id", nargs="?", help="as `runthere tokens` shows it")
     sub.add_argument("--all", action="store_true",
