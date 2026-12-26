@@ -20,6 +20,8 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ### Fixed
 
+- Empty `--host` and `--into` values now stop the command with a usage error so an unset shell variable cannot select the default worker or download folder.
+
 - `service install --docker` carries `DOCKER_HOST` into the background service. Thanks to [MFTTT11](https://github.com/MFTTT11) ([#243](https://github.com/ApoorvSaxena0109/runthere/pull/243)).
 - The worker no longer offers the addresses of Podman, LXD, LXC and Incus bridges. Thanks to [MFTTT11](https://github.com/MFTTT11) ([#240](https://github.com/ApoorvSaxena0109/runthere/pull/240)).
 - `setup` runs its steps with the environment of a login shell on the other machine. Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#197](https://github.com/ApoorvSaxena0109/runthere/pull/197)).

@@ -164,6 +164,7 @@ A job stopped or refused by a limit says so in its output. It never counts as su
 ## Client commands
 
 Commands that talk to a worker accept `--host NAME` to choose a saved worker.
+Omit `--host` or `--into` to use the default worker or download folder. An empty value for either option stops the command before it contacts a worker or writes files.
 
 ### `runthere setup user@host`
 

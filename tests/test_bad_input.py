@@ -55,6 +55,25 @@ class NumberTests(Command):
 
 
 class WordTests(Command):
+    def test_empty_host_and_into_are_usage_errors(self):
+        for command, option, rest in (
+            ("run", "--host", ["--", "true"]),
+            ("jobs", "--host", []),
+            ("pull", "--into", ["0" * 12, "res.txt"]),
+            ("wait", "--into", ["0" * 12, "--output", "res.txt"]),
+        ):
+            for flags in ([], ["--json"]):
+                with self.subTest(command=command, flags=flags), \
+                        mock.patch.object(cli, "run_command", return_value=0) as run:
+                    code, out, err = self.run_command(command, *flags, option, "", *rest)
+                    run.assert_not_called()
+                    self.assertEqual(code, USAGE, err)
+                    self.assertIn(option, err)
+                    if flags:
+                        self.assertEqual(json.loads(out)["error"]["type"], "usage")
+                    else:
+                        self.assertEqual(out, "")
+
     def test_run_before_the_separator_after_short_form_options_is_refused(self):
         for options in (("--host", "box"), ("--json",), ("--max-wait", "90")):
             with self.subTest(options=options), \
