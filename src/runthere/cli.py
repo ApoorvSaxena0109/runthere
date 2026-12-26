@@ -1659,6 +1659,12 @@ class Parser(argparse.ArgumentParser):
         raise UsageExit(message)
 
 
+def nonempty(text: str) -> str:
+    if not text:
+        raise argparse.ArgumentTypeError("give a non-empty value")
+    return text
+
+
 def number(kind: type, low: float, high: float, wanted: str):
     """An argparse type that accepts only numbers that can work."""
     def parse_number(text: str):
@@ -1724,7 +1730,7 @@ def build_parser() -> Parser:
         if examples:
             sub.formatter_class = argparse.RawDescriptionHelpFormatter
             sub.epilog = "Examples:\n  " + "\n  ".join(examples)
-        sub.add_argument("--host", help="saved worker to use instead of the default")
+        sub.add_argument("--host", type=nonempty, help="saved worker to use instead of the default")
         return sub
 
     sub = command("serve", cmd_serve, "[worker] share this machine's compute")
@@ -1880,7 +1886,7 @@ def build_parser() -> Parser:
                      help="file or folder to download; repeatable")
     sub.add_argument("--changed", action="store_true",
                      help="download everything the job added or modified, if it succeeded")
-    sub.add_argument("--into", metavar="DIR",
+    sub.add_argument("--into", type=nonempty, metavar="DIR",
                      help="where to download to (default: the project the job came from)")
     sub = remote("logs", cmd_logs, "print a job's output")
     sub.add_argument("job_id", help=JOB_ID)
@@ -1897,7 +1903,7 @@ def build_parser() -> Parser:
                      help="file or folder to download (omit with --changed)")
     sub.add_argument("--changed", action="store_true",
                      help="download everything the job added or modified, if it succeeded")
-    sub.add_argument("--into", metavar="DIR",
+    sub.add_argument("--into", type=nonempty, metavar="DIR",
                      help="where to download to (default: the project the job came from)")
     sub.add_argument("--max-wait", type=seconds, metavar="SECONDS",
                      help="return after this long in all with exit 75; pull again for the rest")

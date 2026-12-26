@@ -24,6 +24,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ### Fixed
 
+- Empty `--host` and `--into` values now stop the command with a usage error so an unset shell variable cannot select the default worker or download folder.
 - Running `service install` again, or `setup` on a worker that already has the service, keeps the installed slots, Docker options, stay-awake, boot, tunnel and limits unless you say otherwise. `--reset` goes back to the defaults, and `--no-boot`, `--no-tunnel`, `--no-stay-awake` and `--no-docker` turn one setting off. The summary shows the slots and what changes.
 - Troubleshooting gives the firewalld commands for opening the worker's port.
 - The uninstall steps say to revoke a client's tokens on each worker.
