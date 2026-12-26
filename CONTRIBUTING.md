@@ -12,6 +12,7 @@ Do not report security problems in an issue or a pull request. See [Reporting se
 - [Where things are](#where-things-are)
 - [The website](#the-website)
 - [Translations](#translations)
+- [Type and shell checks](#type-and-shell-checks)
 - [What makes a good change](#what-makes-a-good-change)
 - [Pull requests](#pull-requests)
 - [Releases](#releases)
@@ -156,6 +157,24 @@ To write or update a translation:
 
 A new language is one more entry in `LANGUAGES` in `i18n/check_translations.py`, one more file, and `--fix-bars`.
 
+## Type and shell checks
+
+CI also checks the types of some modules and lints the shell scripts. To run the type check as the `typecheck` job does, in your environment:
+
+```bash
+python -m pip install mypy==1.19.1
+python -m mypy src/runthere/access.py src/runthere/records.py src/runthere/report.py src/runthere/store.py
+```
+
+With uv, use `uv pip install` for the first line. CI runs it with Python 3.9.
+
+For the shell scripts, install [ShellCheck](https://www.shellcheck.net/) and run what the `package` job runs:
+
+```bash
+shellcheck -s sh src/runthere/tools.sh
+shellcheck -x -P SCRIPTDIR install.sh examples/common.sh examples/*/run.sh
+```
+
 ## What makes a good change
 
 - It solves one problem and is as small as it can be.
@@ -170,7 +189,7 @@ Out of scope for now: an MCP server, splitting one job across several workers, a
 
 ## Pull requests
 
-Create a branch from `main` in your fork and open a pull request against `main`. Say what changes, why, and how you tested it, including the operating system. CI runs the tests on Linux and macOS with each supported Python version, runs the client's tests on Windows, and builds and checks the package. All of it has to pass.
+Create a branch from `main` in your fork and open a pull request against `main`. Say what changes, why, and how you tested it, including the operating system. CI runs the tests on Linux and macOS with each supported Python version, runs the client's tests on Windows, checks types (the `typecheck` job), and builds and checks the package, shell scripts included. All of it has to pass. On your first pull request from a fork, CI does not start until a maintainer approves it; until then it shows as waiting for approval, which does not mean that anything is wrong.
 
 ## Releases
 
