@@ -60,6 +60,7 @@ class Survey:
     uploads: dict = field(default_factory=dict)  # path -> bytes
     kept: list = field(default_factory=list)  # IDs of jobs that are left alone
     complete: bool = True
+    damaged: list = field(default_factory=list)  # damaged records that are safe to remove
 
     def empty(self) -> bool:
         return not (self.jobs or self.caches or self.uploads)
@@ -83,9 +84,11 @@ def survey(control: owner.Control, serving: bool, keep_cache: bool = False) -> S
     `keep_cache` leaves the caches and the workspaces."""
     directory, found = control.directory, Survey()
     auth = WorkerAuth(directory)
-    records = control.job_records()
+    damaged: set[str] = set()
+    records = control.job_records(damaged=damaged)
     deadline = time.monotonic() + owner.DISK_SECONDS
     in_use: set = set()
+    active = control.active_jobs() if serving else set()
     wanted = {(str(record.get("store") or record.get("token_id")), record.get("workspace"))
               for record in records.values()
               if record["state"] not in FINISHED and record.get("workspace")}
@@ -94,12 +97,17 @@ def survey(control: owner.Control, serving: bool, keep_cache: bool = False) -> S
         if not owner.JOB_ID.fullmatch(job_id) or folder.is_symlink() or not folder.is_dir():
             continue
         record = records.get(job_id)
-        if serving:  # a folder without a readable record may be a job being made right now
-            keep = record is None or record["state"] not in FINISHED
+        if serving:  # preserve a new folder and any damaged record that may belong to a live job
+            keep = ((active is None and job_id in damaged) or
+                    (active is not None and job_id in active) or
+                    (record is None and job_id not in damaged) or
+                    (record is not None and record["state"] not in FINISHED))
         elif record is None or record["state"] not in FINISHED:
             keep = bool(owner.leftovers(job_id, record or {"state": "running"}))
         else:
             keep = False
+        if job_id in damaged and not keep:
+            found.damaged.append(job_id)
         if not keep:
             holds = record and record.get("holds") and not record.get("taken_by")
             next_one = holds and serving and (  # a waiting job is about to take it over
@@ -144,7 +152,12 @@ def _many(number: int, one: str) -> str:
 
 
 def _lines(found: Survey) -> list:
-    rows = [(_many(len(found.jobs), "finished job") + " (files, results, output and workspaces)", found.jobs),
+    finished = {job_id: size for job_id, size in found.jobs.items()
+                if job_id not in found.damaged}
+    damaged = {job_id: found.jobs[job_id] for job_id in found.damaged}
+    rows = [(_many(len(finished), "finished job") + " (files, results, output and workspaces)",
+             finished),
+            (_many(len(damaged), "damaged job") + " (record cannot be read)", damaged),
             (_many(len(found.caches), "job cache") + " ($RUNTHERE_CACHE)", found.caches),
             (_many(len(found.uploads), "uploaded file") + " kept for later runs", found.uploads)]
     return [f"  {owner.size(sum(part.values())):>10}  {text}" for text, part in rows if part]
@@ -181,6 +194,8 @@ def cmd_clean(args) -> int:
     owner._say("This deletes on this computer:")
     for line in _lines(shown):
         owner._say(line)
+    for job_id in shown.damaged:
+        owner._say(f"    job {job_id}")
     at_least = "" if shown.complete else "at least "
     owner._say(f"Together {at_least}{owner.size(_sizes(shown))}. Results that were not downloaded "
                "are lost. Tokens, pairings and the log stay.")
