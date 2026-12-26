@@ -312,7 +312,7 @@ Stop a job; delete a finished job and its files from the worker. `cancel` waits 
 
 ### `runthere agent install`, `runthere agent show`
 
-`show` prints the instructions for coding agents, a skill file. `install` puts it where agents look for skills:
+`show` prints the instructions for coding agents, a skill file. `show --short` prints a few lines for an instruction file, without the YAML front matter. `install` puts it where agents look for skills:
 
 | Command | Writes |
 |---|---|

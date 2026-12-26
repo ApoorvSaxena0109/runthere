@@ -6,6 +6,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ### Changed
 
+- `agent show --short` prints a short version of the skill for instruction files such as `AGENTS.md`, and works with `--json`.
 - The Windows CI job also runs the client tests that need no worker on the same machine. Thanks to [manojLuffy](https://github.com/manojLuffy), the first outside contributor ([#17](https://github.com/ApoorvSaxena0109/runthere/pull/17)).
 
 ### Fixed
