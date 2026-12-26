@@ -12,6 +12,10 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 - `run`, `wait` and `pull` show examples in `--help`, and `runthere --help` links to the guide and troubleshooting ([#144](https://github.com/ApoorvSaxena0109/runthere/issues/144)). Thanks to [sogav21](https://github.com/sogav21) ([#221](https://github.com/ApoorvSaxena0109/runthere/pull/221)).
 - An example of a long data analysis whose input stays on the worker ([#217](https://github.com/ApoorvSaxena0109/runthere/issues/217)). Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#222](https://github.com/ApoorvSaxena0109/runthere/pull/222)).
 
+### Fixed
+
+- A progress bar no longer pushes earlier lines out of the output shown by `--tail` ([#87](https://github.com/ApoorvSaxena0109/runthere/issues/87)).
+
 ## [0.1.2] - 2026-12-26
 
 ### Added
