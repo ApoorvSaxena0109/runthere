@@ -275,7 +275,7 @@ def tools(env: dict | None = None, timeout: float = TOOLS_SECONDS) -> tuple[dict
 
 # Interfaces that lead only to containers and virtual machines on this computer.
 INTERNAL_INTERFACES = ("lo", "docker", "br-", "veth", "virbr", "vmnet", "vboxnet", "cni",
-                       "flannel", "cali")
+                       "flannel", "cali", "podman", "lxdbr", "lxcbr", "incusbr")
 # A Mac's bridges for virtual machines and Internet Sharing; `bridge0` is Thunderbolt.
 INTERNAL_BRIDGE = re.compile(r"bridge\d{3}")
 
