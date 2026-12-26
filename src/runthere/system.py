@@ -96,7 +96,8 @@ def memory_gb() -> dict:
 def parse_pmset(text: str) -> dict:
     """`pmset -g batt` on macOS."""
     drawing = re.search(r"drawing from '([^']*)'", text)
-    source = drawing and {"AC Power": "mains", "Battery Power": "battery"}.get(drawing[1])
+    source = drawing and {"AC Power": "mains", "Battery Power": "battery",
+                          "UPS Power": "battery"}.get(drawing[1])
     percent = re.search(r"InternalBattery.*?(\d+)%", text)
     return {"source": source, "battery_percent": int(percent[1]) if percent else None}
 
@@ -130,22 +131,31 @@ def power(supplies: Path = POWER_SUPPLIES) -> dict:
         except (OSError, UnicodeError):
             return ""
 
-    online, discharging, percent = False, False, None
+    mains_present, mains_online, usb_online = False, False, False
+    battery_present, discharging, percent = False, False, None
     for supply in sorted(supplies.glob("*")):
         if read(supply, "scope") == "Device":  # the battery of a mouse or headset
             continue
-        if read(supply, "type") == "Battery":
+        kind = read(supply, "type")
+        if kind in ("Battery", "UPS"):
+            battery_present = True
             discharging = discharging or read(supply, "status") == "Discharging"
-            if percent is None and read(supply, "capacity").isdigit():
-                percent = int(read(supply, "capacity"))
-        else:
-            online = online or read(supply, "online") == "1"
-    if online:
+            capacity = read(supply, "capacity")
+            if kind == "Battery" and percent is None and capacity.isdigit():
+                percent = int(capacity)
+        elif kind == "Mains":
+            mains_present = True
+            mains_online = mains_online or read(supply, "online") == "1"
+        elif kind.startswith("USB"):
+            usb_online = usb_online or read(supply, "online") == "1"
+    if mains_online or (usb_online and not discharging):
         source = "mains"
-    elif discharging:
+    elif discharging or (mains_present and battery_present):
         source = "battery"
+    elif percent is not None:
+        source = "mains"
     else:
-        source = "mains" if percent is not None else None
+        source = None
     return {"source": source, "battery_percent": percent}
 
 
