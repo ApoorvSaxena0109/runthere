@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # Shared by each run.sh: throwaway HOMEs, workers on 127.0.0.1, clean-up on exit.
 # Uses `runthere` from PATH, or set RUNTHERE_SRC to the src folder of a checkout
 # (and PYTHON to the Python to run it with, if not python3).
@@ -14,7 +15,8 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM HUP
 if [ -n "${RUNTHERE_SRC:-}" ]; then
-  export PYTHONPATH="$(cd "$RUNTHERE_SRC" && pwd)" PYTHONDONTWRITEBYTECODE=1
+  PYTHONPATH=$(cd "$RUNTHERE_SRC" && pwd)
+  export PYTHONPATH PYTHONDONTWRITEBYTECODE=1
   rt() { "$PY" -m runthere "$@"; }
 else
   command -v runthere >/dev/null || { echo "install runthere or set RUNTHERE_SRC" >&2; exit 1; }
@@ -50,7 +52,12 @@ start_worker() {
 
 # show CMD...: print a command, run it, print its exit code.
 show() {
-  printf '\n$ %s\n' "$(echo "$*" | sed 's/^rt /runthere /')"
+  cmd="$*"
+  case "$cmd" in
+    "rt "*) shown="runthere ${cmd#rt }" ;;
+    *) shown="$cmd" ;;
+  esac
+  printf '\n$ %s\n' "$shown"
   rc=0; "$@" || rc=$?
   echo "[exit $rc]"
 }
