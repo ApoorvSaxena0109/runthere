@@ -4,6 +4,8 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-26
+
 ### Added
 
 - `runthere tokens --json` lists issued tokens under `data.tokens` for scripts. Thanks to [Ayushsingh0002](https://github.com/Ayushsingh0002) ([#191](https://github.com/ApoorvSaxena0109/runthere/pull/191)).
@@ -138,5 +140,6 @@ First release.
 - The worker needs Linux or macOS. Windows can only be the client.
 - Memory and CPU limits without Docker need Linux with systemd and delegated cgroup controllers. macOS has neither.
 
+[0.1.2]: https://github.com/ApoorvSaxena0109/runthere/releases/tag/v0.1.2
 [0.1.1]: https://github.com/ApoorvSaxena0109/runthere/releases/tag/v0.1.1
 [0.1.0]: https://github.com/ApoorvSaxena0109/runthere/releases/tag/v0.1.0
