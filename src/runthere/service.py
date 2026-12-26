@@ -671,7 +671,8 @@ def make_plan(host: Host, options: Options, record: dict | None = None) -> Plan:
         raise RunthereError("--port must be a number from 1 to 65535")
     if tunnel and bind not in ("127.0.0.1", "0.0.0.0", "localhost"):
         raise RunthereError("the tunnel connects to 127.0.0.1, so with --tunnel the worker must "
-                            "listen there (leave out --bind)")
+                            "listen there (leave out --bind, or remove the tunnel with "
+                            "--no-tunnel)")
     if options.slots < 1:
         raise RunthereError("--slots must be at least 1")
     if options.docker_gpus and not options.docker:
@@ -699,6 +700,8 @@ def make_plan(host: Host, options: Options, record: dict | None = None) -> Plan:
     problem = bounds.cannot_enforce(options.limits, options.docker, dict(host.environ),
                                     host.platform)
     if problem:
+        if record.get("limits") and not options.reset:
+            problem += " A limit that the installed service has is dropped with --reset."
         raise RunthereError(problem)
 
     if options.docker is not None:
@@ -856,6 +859,10 @@ def describe(host: Host, backend, plan: Plan, *, linger: bool, record: dict,
         warnings = warnings + ["This is WSL, which shuts down when no Windows program is using "
                                "it, with or without this service, and then nothing can reach the "
                                "worker. Keep a WSL window open."]
+    if (record.get("tunnel") and not plan.tunnel
+            and (plan.bind.startswith("127.") or plan.bind == "localhost")):
+        warnings = warnings + ["Without the tunnel the worker still listens to this computer "
+                               "only. Add --bind 0.0.0.0 to listen on the network."]
     for warning in warnings:
         lines += ["", f"Warning: {warning}"]
     return lines

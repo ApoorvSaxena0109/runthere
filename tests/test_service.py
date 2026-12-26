@@ -600,7 +600,8 @@ class LinuxTests(ServiceCase):
                                               "stay_awake", "boot", "tunnel")],
                          [3, None, False, None, False, False, None])
         for said in ("jobs no longer run in img", "no longer kept awake when idle",
-                     "lingering, which runthere turned on, is turned off"):
+                     "lingering, which runthere turned on, is turned off",
+                     "Add --bind 0.0.0.0 to listen on the network"):
             self.assertIn(said, self.text())
 
     def test_reset_goes_back_to_the_defaults(self):
