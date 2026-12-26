@@ -378,6 +378,9 @@ section.missing { padding: 80px 0 120px; text-align: center; }
 .prose td:first-child code { overflow-wrap: normal; white-space: nowrap; }
 .anchor { margin-left: 0.35em; color: var(--muted); text-decoration: none; opacity: 0; }
 h2:hover .anchor, h3:hover .anchor, h4:hover .anchor, .anchor:focus { opacity: 1; }
+@media (hover: none) {
+  .anchor { opacity: 1; }
+}
 .prose img { border-radius: 6px; }
 .prose blockquote { margin: 0 0 1.2em; padding: 2px 0 2px 16px; border-left: 3px solid var(--accent); color: var(--muted); }
 .prose blockquote p:last-child { margin-bottom: 0; }

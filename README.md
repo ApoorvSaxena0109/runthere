@@ -209,6 +209,8 @@ The skill goes where Claude Code, Codex, Cursor and Gemini CLI look for skills; 
 
 ## Documentation
 
+On the [documentation site](https://apoorvsaxena0109.github.io/runthere/docs.html), use the `#` next to a heading to link to that section. On devices without hover, these links are always visible.
+
 | Page | What it covers |
 |---|---|
 | [Getting started](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md) | Installing, pairing, results, long jobs, Docker, tunnels, uninstalling |
