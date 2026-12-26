@@ -63,6 +63,21 @@ class AgentCase(unittest.TestCase):
 
 
 class InstallTests(AgentCase):
+    def test_broken_skills_link_is_explained_and_preserved(self):
+        self.require_symlinks()
+        skills = self.claude.parent
+        skills.parent.mkdir()
+        skills.symlink_to("../missing", target_is_directory=True)
+
+        result = self.cli("install")
+
+        self.assertEqual(result.returncode, 125, result.stderr)
+        self.assertIn(str(skills), result.stderr)
+        self.assertIn("points nowhere", result.stderr)
+        self.assertIn("repair", result.stderr)
+        self.assertEqual(skills.readlink().as_posix(), "../missing")
+        self.assertFalse((self.home / "missing").exists())
+
     def test_for_every_agent_of_the_user(self):
         self.require_symlinks()
         self.install()
