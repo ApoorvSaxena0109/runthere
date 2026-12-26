@@ -119,6 +119,8 @@ When you are done, press Ctrl+C in the first terminal, close both, and remove th
 | `store.py` | Files under `RUNTHERE_HOME` |
 | `portable.py` | What differs between Windows and the other systems |
 
+`SKILL.md` exists in two places: `src/runthere/SKILL.md` and `skills/runthere/SKILL.md`. If you change one copy, make the same change in the other copy so they stay identical.
+
 Tests are in `tests/`. User documentation is in `README.md` and `docs/`; translations of `README.md` are in `i18n/`.
 
 ## The website
