@@ -205,6 +205,7 @@ class JobManager:
 
     def _load(self) -> dict:
         jobs = {}
+        finished = self.control.finished_jobs()
         for path in self.root.glob("*/job.json"):
             job_id = path.parent.name
             try:
@@ -216,16 +217,30 @@ class JobManager:
                 print(f"runthere: skipping a damaged job record: {path}", file=sys.stderr)
                 continue
             if job["state"] not in FINISHED:
-                self._stop_leftovers(job_id, job)
-                with contextlib.suppress(OSError):
-                    self._park(job)
-                began = "it never started" if job["started"] is None else "it had started"
-                self._note(job, "the worker stopped or restarted before this job finished; "
-                                + began)
-                job.update(state="lost", finished=time.time())
-                owner.note_job_state(self.control, job, {"state": "lost"})
-                with contextlib.suppress(OSError):
-                    self._save(job)
+                event = finished.get(job_id)
+                began = owner._number(job.get("started"))
+                if began is None:
+                    began = owner._number(job.get("created"))
+                ended = owner._number(event.get("time")) if event else None
+                code = event.get("exit_code") if event else None
+                recovered = (event and event.get("token") == job.get("token_id")
+                             and ended is not None and began is not None
+                             and ended >= began - 0.001 and type(code) is int)
+                if recovered:
+                    job.update(state=event["state"], exit_code=code, finished=ended)
+                    with contextlib.suppress(OSError):
+                        self._save(job)
+                else:
+                    self._stop_leftovers(job_id, job)
+                    with contextlib.suppress(OSError):
+                        self._park(job)
+                    began_text = "it never started" if job["started"] is None else "it had started"
+                    self._note(job, "the worker stopped or restarted before this job finished; "
+                                    + began_text)
+                    job.update(state="lost", finished=time.time())
+                    owner.note_job_state(self.control, job, {"state": "lost"})
+                    with contextlib.suppress(OSError):
+                        self._save(job)
             jobs[job_id] = job
         return jobs
 

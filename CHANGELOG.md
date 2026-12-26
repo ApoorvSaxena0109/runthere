@@ -46,6 +46,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ### Fixed
 
+- A job whose final record could not be saved recovers its finished state after a restart from the matching owner-log event ([#257](https://github.com/ApoorvSaxena0109/runthere/issues/257)).
 - `pull` without a job ID no longer says that a path is required too, on Python older than 3.12. Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#196](https://github.com/ApoorvSaxena0109/runthere/pull/196)).
 - A discharging UPS now counts as battery power, both when the worker decides whether to take a job and when it decides whether to stay awake. Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#198](https://github.com/ApoorvSaxena0109/runthere/pull/198)).
 - Job records and hash caches on the client are removed after 90 days without use. Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#205](https://github.com/ApoorvSaxena0109/runthere/pull/205)).
