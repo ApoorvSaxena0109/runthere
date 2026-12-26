@@ -147,6 +147,21 @@ class ScanTests(unittest.TestCase):
         manifest.scan(self.project, unwritable)
         unwritable.save()
 
+    def test_old_cache_files_are_pruned_but_recent_cache_is_kept(self):
+        cache = manifest.StatCache(self.project)
+        cache.path.parent.mkdir(parents=True)
+        old = cache.path.parent / ("a" * 32 + ".json")
+        recent = cache.path.parent / ("b" * 32 + ".json")
+        old.write_text("{}")
+        recent.write_text("{}")
+        stale_time = time.time() - manifest.CACHE_SECONDS - 1
+        os.utime(old, (stale_time, stale_time))
+
+        self.assertTrue(cache.save())
+
+        self.assertFalse(old.exists())
+        self.assertTrue(recent.exists())
+
 
 class ValidateTests(unittest.TestCase):
     def test_hostile_manifests_are_rejected(self):

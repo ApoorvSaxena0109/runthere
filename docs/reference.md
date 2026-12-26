@@ -306,7 +306,7 @@ A local file that is already there keeps its own permissions. A change that a jo
 
 ### Which machine, which folder
 
-The client remembers, for each job, the saved worker and the project folder it came from (in `~/.runthere/jobs/`), and for 30 days the SHA-256 of each file it uploaded, to check the worker's account of what a file held before the job. `wait`, `logs`, `pull`, `cancel`, `rm` and `jobs JOB_ID` use that worker unless you give `--host`, and `wait` and `pull` download into that folder unless you give `--into`. For a job this machine has no record of, they use the default worker and the current directory, and `--changed` requires `--into`.
+The client remembers, for each job, the saved worker and the project folder it came from (in `~/.runthere/jobs/`), and for up to 90 days without use the SHA-256 of each file it uploaded, to check the worker's account of what a file held before the job. Records and uploaded hashes are pruned after 90 days without use; looking up a job refreshes its retention. `wait`, `logs`, `pull`, `cancel`, `rm` and `jobs JOB_ID` use that worker unless you give `--host`, and `wait` and `pull` download into that folder unless you give `--into`. For a job this machine has no record of, they use the default worker and the current directory, and `--changed` requires `--into`.
 
 ### `runthere cancel JOB_ID`, `runthere rm JOB_ID`
 
@@ -420,9 +420,9 @@ Without Docker, jobs also inherit a short list from the environment of `runthere
 |---|---|
 | `hosts.json` | Saved workers, their tokens and addresses, readable only by you |
 | `identity.json` | On the client, the secret that lets a worker know this computer again |
-| `jobs/` | On the client, for each job the saved worker and the project folder it came from, and for 30 days the hashes of the files it uploaded |
+| `jobs/` | On the client, for each job the saved worker and project folder, plus the uploaded file hashes; unused records and hashes are pruned after 90 days |
 | `server/` | The worker's certificate and key, token hashes, uploaded files, job files, workspaces and caches |
 | `server/events.log` | The worker's event log, shown by `runthere worker log`; readable only by you. At 1 MB it becomes `events.log.1`, replacing the last one |
 | `server/service.json` | What `service install` set up |
 | `server/control/`, `server/running.json` | The owner's requests to a running `serve`, and what it says about itself |
-| `cache/` | On the client, hashes of project files, so unchanged ones are not read again. Safe to delete |
+| `cache/` | On the client, hashes of project files, so unchanged ones are not read again; unused files are pruned after 90 days. Safe to delete |

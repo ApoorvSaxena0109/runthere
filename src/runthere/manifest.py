@@ -30,6 +30,7 @@ DEFAULT_IGNORES = (
     "*.runthere-part", ".pytest_cache", ".mypy_cache", ".ruff_cache",
 )
 IGNORE_FILE = ".runthereignore"
+CACHE_SECONDS = 90 * 86400
 
 MAX_ENTRIES = 200_000
 MAX_DEPTH = 64
@@ -341,6 +342,7 @@ class StatCache:
         try:  # agent sandboxes may forbid the write
             private_dir(home())
             private_dir(self.path.parent)
+            self._expire()
             on_disk = _read_cache(self.path).get(WRITTEN)  # a download may have added some
             written = {**(on_disk if isinstance(on_disk, dict) else {}), **self._new}
             write_json(self.path, {**self.entries, WRITTEN: written} if written else self.entries,
@@ -348,6 +350,16 @@ class StatCache:
         except OSError:
             return False
         return True
+
+    def _expire(self) -> None:
+        cutoff = time.time() - CACHE_SECONDS
+        for path in self.path.parent.glob("*.json"):
+            try:
+                info = path.lstat()
+                if stat.S_ISREG(info.st_mode) and info.st_mtime < cutoff:
+                    path.unlink()
+            except OSError:
+                pass
 
 
 def file_entry(path: str, relative: str, info: os.stat_result,
