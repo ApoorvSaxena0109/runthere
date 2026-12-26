@@ -22,7 +22,7 @@ This page follows the newest code. What your installed version may not do yet is
 
 ### `runthere serve`
 
-Share this machine. Runs until Ctrl+C, SIGTERM, a closed terminal or `runthere worker stop`, then cancels running jobs. If it is killed outright, jobs keep running until `serve` is started again, which stops them (see the [security model](security.md)).
+Share this machine. Runs until Ctrl+C, SIGTERM, a closed terminal or `runthere worker stop`, then cancels running jobs. If killed outright, `serve` leaves jobs running until it restarts and stops them. A job that keeps writing output gets a broken pipe unless the worker was started with `--max-log-mb 0` (see the [security model](security.md)).
 
 | Option | Default | Meaning |
 |---|---|---|
@@ -192,7 +192,7 @@ Save an existing token. Without an argument it prompts without echo, or reads a 
 
 ### `runthere token`, `hosts`, `use NAME`, `forget NAME`
 
-Print the saved token; list saved workers (`*` marks the default, with the address tried first); change the default; delete a saved worker. Forgetting does not revoke the token on the worker. The token keeps the address it was made with, whatever is saved later.
+Print the saved token; list saved workers (`*` marks the default, with the address tried first); change the default; delete a saved worker. Forgetting the default worker reports which worker becomes the default or that none remains. Forgetting does not revoke the token on the worker. The token keeps the address it was made with, whatever is saved later.
 
 ### `runthere check`
 
@@ -274,7 +274,7 @@ Wait for a job to finish, print the last lines of its output and download result
 
 ### `runthere jobs [JOB_ID]`
 
-List jobs submitted with this token. With a job ID, show that job and the files it added, modified and deleted. With several saved workers and no `--host`, list the jobs of all of them; one that cannot be reached is named and skipped. `--json` for scripts. States: `uploading`, `queued`, `running`, `succeeded`, `failed`, `cancelled`, `timeout`, `lost` (the job was waiting when `serve` stopped, or the worker crashed or lost power before it ended). A job that is running when `serve` is stopped normally, as at a reboot, ends as `cancelled`.
+List jobs submitted with this token. The table includes the exit code and elapsed run time when available. With a job ID, show that job and the files it added, modified and deleted. With several saved workers and no `--host`, list the jobs of all of them; one that cannot be reached is named and skipped. `--json` for scripts. States: `uploading`, `queued`, `running`, `succeeded`, `failed`, `cancelled`, `timeout`, `lost` (the job was waiting when `serve` stopped, or the worker crashed or lost power before it ended). A job that is running when `serve` is stopped normally, as at a reboot, ends as `cancelled`.
 
 ### `runthere logs JOB_ID`
 
@@ -309,6 +309,8 @@ The client remembers, for each job, the saved worker and the project folder it c
 ### `runthere cancel JOB_ID`, `runthere rm JOB_ID`
 
 Stop a job; delete a finished job and its files from the worker. `cancel` waits up to 10 seconds to see the job stop. If some files cannot be deleted, `rm` says so and keeps the job.
+
+Give `rm` several IDs to remove multiple finished jobs. For example, `runthere rm ID1 ID2 ID3` tries all three and exits with an error if any removal fails. With multiple IDs, `--json` reports a list of removed IDs in `data.removed` and a list of failures with `id` and `message` in `data.failed`. With one ID, `data.removed` stays a string.
 
 ### `runthere agent install`, `runthere agent show`
 
@@ -398,7 +400,7 @@ On the client:
 |---|---|
 | `RUNTHERE_TOKEN` | Token to use instead of the saved default (`--host` takes precedence) |
 | `RUNTHERE_ADDRESS` | `host:port` override for the default worker or `RUNTHERE_TOKEN`; the only address tried. Ignored with `--host`. When a saved worker cannot be reached there, or shows another certificate, the error says the variable replaced its address. While it is set, suggested commands leave out `--host` for the default worker, so that it still applies. To change a saved address for good, use `runthere address` |
-| `RUNTHERE_HOME` | Where runthere keeps its files; default `~/.runthere` |
+| `RUNTHERE_HOME` | Where runthere keeps its files. Relative paths start in the launch directory. Default `~/.runthere` |
 
 Inside every job:
 

@@ -4,14 +4,23 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Added
+
+- `jobs` shows exit codes and run times in the table for one or several workers. Thanks to [karabarez](https://github.com/karabarez) ([#38](https://github.com/ApoorvSaxena0109/runthere/pull/38)).
+
 ### Changed
 
+- `forget` now reports a change of default worker. Thanks to [karabarez](https://github.com/karabarez) ([#39](https://github.com/ApoorvSaxena0109/runthere/pull/39)).
+- `runthere rm` accepts several finished job IDs and attempts each removal. Thanks to [karabarez](https://github.com/karabarez) ([#43](https://github.com/ApoorvSaxena0109/runthere/pull/43)).
 - The Windows CI job also runs the client tests that need no worker on the same machine. Thanks to [manojLuffy](https://github.com/manojLuffy), the first outside contributor ([#17](https://github.com/ApoorvSaxena0109/runthere/pull/17)).
 
 ### Fixed
 
 - A job stopped by `--max-job-disk-mb` or `--min-free-mb` that exited 0 on the way out was reported as a success, and `--changed` downloaded its unfinished files ([#28](https://github.com/ApoorvSaxena0109/runthere/issues/28)).
+- A relative `RUNTHERE_HOME` now gives jobs an absolute cache path. Thanks to [karabarez](https://github.com/karabarez) ([#40](https://github.com/ApoorvSaxena0109/runthere/pull/40)).
+- Unreadable project files now produce a usage error with permission and ignore advice. Thanks to [karabarez](https://github.com/karabarez) ([#42](https://github.com/ApoorvSaxena0109/runthere/pull/42)).
 - A mistyped command that is close to a real one, such as `runthere log`, now names the command that was probably meant (`runthere logs`). Thanks to [gravion-ux](https://github.com/gravion-ux) ([#21](https://github.com/ApoorvSaxena0109/runthere/pull/21)).
+- `new-token --ip host:port` now splits the address, as `pair --ip` already did, instead of issuing a token for `host:port:port` that could never be used. Thanks to [gravion-ux](https://github.com/gravion-ux) ([#51](https://github.com/ApoorvSaxena0109/runthere/pull/51)).
 - `agent install` now names a broken skills folder link and tells the user how to fix it. Thanks to [axmeliee](https://github.com/axmeliee) ([#22](https://github.com/ApoorvSaxena0109/runthere/pull/22)).
 
 ## [0.1.1] - 2026-12-25
