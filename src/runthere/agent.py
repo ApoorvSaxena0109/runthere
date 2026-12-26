@@ -18,9 +18,20 @@ SKILL = Path(__file__).with_name("SKILL.md")
 NAME = "runthere"
 
 
+def _mkdir(folder: Path) -> None:
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+    except FileExistsError as exc:
+        link = Path(exc.filename)
+        if portable.is_link(link) and not link.exists():
+            raise RunthereError(f"{link} points nowhere; repair the link or remove it and try again",
+                                "usage") from None
+        raise
+
+
 def _write(folder: Path) -> None:
     """Put the skill in `folder`, replacing what is there without writing through a link."""
-    folder.mkdir(parents=True, exist_ok=True)
+    _mkdir(folder)
     fd, temporary = tempfile.mkstemp(dir=folder, prefix=".tmp-")
     try:
         with os.fdopen(fd, "wb") as handle:
@@ -34,7 +45,7 @@ def _write(folder: Path) -> None:
 
 def _link(folder: Path, shared: Path) -> str:
     """Make `folder` show the skill in `shared`; how it was done."""
-    folder.parent.mkdir(parents=True, exist_ok=True)
+    _mkdir(folder.parent)
     if portable.is_link(folder):  # a junction is not a symlink, and is not followed either
         folder.unlink()  # ours by its name, wherever it pointed
     elif folder.is_dir():

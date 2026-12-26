@@ -8,6 +8,10 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 - The Windows CI job also runs the client tests that need no worker on the same machine. Thanks to [manojLuffy](https://github.com/manojLuffy), the first outside contributor ([#17](https://github.com/ApoorvSaxena0109/runthere/pull/17)).
 
+### Fixed
+
+- `agent install` now names a broken skills folder link and tells the user how to fix it.
+
 ## [0.1.1] - 2026-12-25
 
 **Upgrade both machines.** With 0.1.0, downloading results after the other machine lost power could replace a good file with an empty one, and a line added to `.runthereignore` with PowerShell's `>>` was ignored, so the file it named was uploaded. Upgrade with `pipx upgrade runthere`, `uv tool upgrade runthere` or `brew upgrade runthere`, then restart `runthere serve`.
