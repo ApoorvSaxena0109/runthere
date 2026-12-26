@@ -160,7 +160,7 @@ def _number(value) -> float | None:
         return None
 
 
-def disk_usage(top: Path, deadline: float) -> tuple[int, bool]:
+def disk_usage(top: Path, deadline: float, seen: set | None = None) -> tuple[int, bool]:
     """Bytes on disk below `top`, and whether everything was counted.
 
     Job folders are hostile, so links are counted as links and never followed: each
@@ -168,7 +168,7 @@ def disk_usage(top: Path, deadline: float) -> tuple[int, bool]:
     """
     flags = os.O_RDONLY | os.O_DIRECTORY | NOFOLLOW | NONBLOCK
     total, complete = 0, True
-    seen: set = set()
+    seen = set() if seen is None else seen
 
     def listing(descriptor: int) -> list:
         nonlocal total, complete
@@ -219,6 +219,91 @@ def disk_usage(top: Path, deadline: float) -> tuple[int, bool]:
             continue
         stack.append((child, listing(child)))
     return total, complete
+
+
+def disk_by_token(directory: Path, tokens: list[dict], deadline: float,
+                  notes: list) -> None:
+    """Add per-token disk estimates without counting a shared store twice."""
+    rows = {token["id"]: token for token in tokens}
+    totals = {token_id: {"jobs": 0, "cache": 0, "blobs": 0} for token_id in rows}
+    stores: dict[str, str] = {}
+    try:
+        token_entries = store.read_json(directory / "tokens.json", {})
+    except (OSError, ValueError, RecursionError):
+        token_entries = {}
+    if not isinstance(token_entries, dict):
+        token_entries = {}
+    for token_id in rows:
+        entry = token_entries.get(token_id)
+        name = entry.get("store") if isinstance(entry, dict) else None
+        stores.setdefault(name if isinstance(name, str) and name else token_id, token_id)
+
+    seen: set = set()
+    unassigned = False
+
+    def add(folder: Path, kind: str, token_id: str | None) -> None:
+        amount, complete = disk_usage(folder, deadline, seen)
+        if token_id in totals:
+            totals[token_id][kind] += amount
+        if not complete:
+            notes.append(f"per-token {kind} sizes are minimums: not everything could be counted")
+
+    jobs = directory / "jobs"
+    try:
+        with os.scandir(jobs) as entries:
+            for entry in entries:
+                if time.monotonic() > deadline:
+                    notes.append("per-token job sizes are minimums: not everything could be counted")
+                    break
+                try:
+                    info = entry.stat(follow_symlinks=False)
+                except OSError:
+                    continue
+                if not stat.S_ISDIR(info.st_mode):
+                    continue
+                folder = jobs / entry.name
+                try:
+                    record = store.read_json(folder / "job.json", {})
+                except (OSError, ValueError, RecursionError):
+                    record = {}
+                    notes.append("per-token job sizes are minimums: a job record could not be read")
+                token_id = record.get("token_id") if isinstance(record, dict) else None
+                if isinstance(token_id, str) and token_id in rows:
+                    add(folder, "jobs", token_id)
+                else:
+                    unassigned = True
+                    add(folder, "jobs", None)
+    except FileNotFoundError:
+        pass
+    except OSError:
+        notes.append("per-token job sizes are minimums: not everything could be counted")
+
+    for kind, root_name in (("cache", "cache"), ("blobs", "blobs"), ("jobs", "workspaces")):
+        root = directory / root_name
+        try:
+            with os.scandir(root) as entries:
+                for entry in entries:
+                    if time.monotonic() > deadline:
+                        notes.append(f"per-token {kind} sizes are minimums: not everything could be counted")
+                        break
+                    try:
+                        info = entry.stat(follow_symlinks=False)
+                    except OSError:
+                        continue
+                    if stat.S_ISDIR(info.st_mode):
+                        token_id = stores.get(entry.name)
+                        if token_id is None:
+                            unassigned = True
+                        add(root / entry.name, kind, token_id)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            notes.append(f"per-token {kind} sizes are minimums: not everything could be counted")
+
+    if unassigned:
+        notes.append("per-token disk sizes are minimums: some files belong to an expired or unknown token")
+    for token in tokens:
+        token["disk"] = totals[token["id"]]
 
 
 def service_file(platform: str | None = None) -> Path | None:
@@ -568,6 +653,7 @@ class Control:
             if not complete:
                 notes.append(f"the size of {name} is a minimum: not everything could be counted")
         disk["jobs"] += disk.pop("workspaces")  # a running job's files may be there
+        disk_by_token(self.directory, tokens, deadline, notes)
         service = service_file()
         return {
             "state_dir": str(self.directory), "serving": serving,
@@ -656,7 +742,8 @@ def render(report: dict) -> str:
     tokens = report["tokens"]
     lines += ["", f"Tokens that were issued: {len(tokens)}"]
     if tokens:
-        lines.append(f"  {'ID':<10}{'CREATED':<18}{'EXPIRES':<18}LABEL")
+        lines.append(f"  {'ID':<10}{'CREATED':<18}{'EXPIRES':<18}{'JOBS':>10}{'CACHE':>10}"
+                     f"{'UPLOADS':>10}  LABEL")
     for token in tokens:
         expires = "never" if token["expires"] is None else (
             "expired" if token["expired"] else when(token["expires"]))
@@ -666,8 +753,10 @@ def render(report: dict) -> str:
                 f" from {token['last_from']}" if token.get("last_from") else "") + ")"
         if "renews_until" in token and not token["expired"]:
             used += f"  (use renews it, up to {when(token['renews_until'])})"
+        disk = token.get("disk", {})
         lines.append(f"  {token['id']:<10}{when(token['created']):<18}{expires:<18}"
-                     f"{token['label']}{used}")
+                     f"{size(disk.get('jobs', 0)):>10}{size(disk.get('cache', 0)):>10}"
+                     f"{size(disk.get('blobs', 0)):>10}  {token['label']}{used}")
 
     jobs = report["jobs"]
     running = sum(job["state"] == "running" for job in jobs)
