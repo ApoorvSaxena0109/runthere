@@ -1517,6 +1517,15 @@ def print_jobs(jobs: list, width: int = 0) -> None:
               f"{code if code is not None else '':<7}{elapsed:<9}{command_text(job)[:60]}")
 
 
+def listed_jobs(jobs: list[dict]) -> list[dict]:
+    facts = [report.job_facts(job) for job in jobs]
+    visible = facts[-report.NEWEST_JOBS:]
+    projects = records.projects({job["id"] for job in visible if job["id"]})
+    for job in visible:
+        job["project"] = projects.get(job["id"])
+    return facts
+
+
 def cmd_jobs(args) -> int:
     if args.job_id:
         return show_job(args)
@@ -1524,8 +1533,8 @@ def cmd_jobs(args) -> int:
     if several_workers(args, config):
         return all_jobs(args, config)
     jobs = connect(args).jobs()
-    args.out.data["jobs"] = [report.job_facts(job) for job in jobs]
     if args.json:
+        args.out.data["jobs"] = listed_jobs(jobs)
         return 0
     if not jobs:
         say("No jobs.")
@@ -1550,7 +1559,8 @@ def all_jobs(args, config: dict) -> int:
             say(f"runthere: skipped {name}: {error}")
     jobs = [{"worker": name, **job} for name, (found, _) in zip(names, answers) for job in found]
     jobs.sort(key=lambda job: job["created"] or 0)
-    args.out.data["jobs"] = [report.job_facts(job) for job in jobs]
+    if args.json:
+        args.out.data["jobs"] = listed_jobs(jobs)
     args.out.data["skipped_workers"] = [{"name": name, "error": str(error)}
                                         for name, (_, error) in zip(names, answers) if error]
     if all(error for _, error in answers):
