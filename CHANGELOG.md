@@ -45,6 +45,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ### Fixed
 
+- A job that finishes despite a final record-write error keeps its real exit status, and the worker restores it from the event log after a restart.
 - `pair`, `setup` and `login` with `--name` now say when the saved worker of that name had another certificate. If it was another machine, its token stays valid until it is revoked there.
 - When a saved worker cannot be reached at `RUNTHERE_ADDRESS`, or shows another certificate there, the error now mentions the variable.
 - `run --env NAME=VALUE` also notes that the value is visible to other users when it is a URL with a password, or the name has `PAT` as a word.

@@ -158,6 +158,32 @@ class LostTests(unittest.TestCase):
 
 
 @unittest.skipUnless(workspace.supported(), "the worker needs Linux or macOS")
+class FinishedRecordTests(Case):
+    def test_a_final_record_write_failure_keeps_the_result_after_restart(self):
+        real_write = jobs.write_json
+
+        def fail_finished(path, value):
+            if path.name == "job.json" and value.get("state") in {
+                    "succeeded", "failed", "cancelled", "timeout"}:
+                raise PermissionError("the job record is read-only")
+            return real_write(path, value)
+
+        with mock.patch.object(jobs, "write_json", side_effect=fail_finished):
+            job_id = self.client.submit(
+                self.project, ["sh", "-c", "echo work done; exit 7"]).job["id"]
+            result = self.wait(self.client, job_id)
+            self.assertEqual((result["state"], result["exit_code"]), ("failed", 7))
+            self.assertIn("could not save its record", self.output(job_id))
+            self.assertNotIn("could not run the job", self.output(job_id))
+
+            self.server.jobs.shutdown()
+            reloaded = JobManager(self.server.jobs.root, self.server.jobs.cache_root)
+            self.addCleanup(reloaded.shutdown)
+            recovered = reloaded.jobs[job_id]
+            self.assertEqual((recovered["state"], recovered["exit_code"]), ("failed", 7))
+
+
+@unittest.skipUnless(workspace.supported(), "the worker needs Linux or macOS")
 class StopTests(Case):
     def test_a_client_that_waits_gets_the_final_state_when_the_worker_stops(self):
         script = ("trap 'echo bye; sleep 1; exit 1' TERM; echo up; "
