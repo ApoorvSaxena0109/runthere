@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import datetime
+import difflib
 import errno
 import getpass
 import json
@@ -1934,7 +1935,10 @@ def expand_short_form(argv: list[str]) -> list[str]:
 def parse(argv: list[str]) -> argparse.Namespace:
     parser = build_parser()
     if argv and not argv[0].startswith("-") and argv[0] not in parser.commands:
-        parser.error(f"{argv[0]!r} is not a runthere command. To run a program on the worker: "
+        close = difflib.get_close_matches(argv[0], parser.commands, n=1)
+        hint = f" Did you mean 'runthere {close[0]}'?" if close else ""
+        parser.error(f"{argv[0]!r} is not a runthere command.{hint} "
+                     "To run a program on the worker: "
                      "runthere run -- PROGRAM ARGS (see runthere --help)")
     args, extra = parser.parse_known_args(argv)
     # argparse takes the paths of `pull` in one run only: also accept them after an option.

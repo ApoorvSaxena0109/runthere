@@ -4,6 +4,10 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Fixed
+
+- A mistyped command that is close to a real one, such as `runthere log`, now names the command that was probably meant (`runthere logs`).
+
 ## [0.1.1] - 2026-12-25
 
 **Upgrade both machines.** With 0.1.0, downloading results after the other machine lost power could replace a good file with an empty one, and a line added to `.runthereignore` with PowerShell's `>>` was ignored, so the file it named was uploaded. Upgrade with `pipx upgrade runthere`, `uv tool upgrade runthere` or `brew upgrade runthere`, then restart `runthere serve`.
