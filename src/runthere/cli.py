@@ -1483,6 +1483,18 @@ def command_text(job: dict) -> str:
     return download.printable(shlex.join(job["command"]))
 
 
+def print_jobs(jobs: list, width: int = 0) -> None:
+    prefix = f"{'WORKER':<{width}}" if width else ""
+    print(f"{prefix}{'ID':<14}{'STATE':<11}{'CREATED':<18}{'EXIT':<7}{'TIME':<9}COMMAND")
+    for job in jobs:
+        prefix = f"{job['worker']:<{width}}" if width else ""
+        start, end = job.get("started"), job.get("finished")
+        elapsed = owner.duration(end - start) if start is not None and end is not None else ""
+        code = job.get("exit_code")
+        print(f"{prefix}{job['id']:<14}{job['state']:<11}{when(job['created']):<18}"
+              f"{code if code is not None else '':<7}{elapsed:<9}{command_text(job)[:60]}")
+
+
 def cmd_jobs(args) -> int:
     if args.job_id:
         return show_job(args)
@@ -1496,9 +1508,7 @@ def cmd_jobs(args) -> int:
     if not jobs:
         say("No jobs.")
         return 0
-    print(f"{'ID':<14}{'STATE':<11}{'CREATED':<18}COMMAND")
-    for job in jobs:
-        print(f"{job['id']:<14}{job['state']:<11}{when(job['created']):<18}{command_text(job)[:60]}")
+    print_jobs(jobs)
     return 0
 
 
@@ -1530,10 +1540,7 @@ def all_jobs(args, config: dict) -> int:
         say("No jobs.")
         return 0
     width = max(8, *(len(name) + 2 for name in names))
-    print(f"{'WORKER':<{width}}{'ID':<14}{'STATE':<11}{'CREATED':<18}COMMAND")
-    for job in jobs:
-        print(f"{job['worker']:<{width}}{job['id']:<14}{job['state']:<11}"
-              f"{when(job['created']):<18}{command_text(job)[:60]}")
+    print_jobs(jobs, width)
     return 0
 
 

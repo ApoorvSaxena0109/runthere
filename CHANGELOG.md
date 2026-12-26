@@ -4,6 +4,10 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Added
+
+- `jobs` shows exit codes and run times in the table for one or several workers.
+
 ### Changed
 
 - The Windows CI job also runs the client tests that need no worker on the same machine. Thanks to [manojLuffy](https://github.com/manojLuffy), the first outside contributor ([#17](https://github.com/ApoorvSaxena0109/runthere/pull/17)).
