@@ -127,7 +127,7 @@ A job's own exit code is passed through. These come from runthere:
 
 | Code | Meaning |
 |---|---|
-| `75` | `--max-wait` ran out; run `runthere wait <job-id>` to carry on |
+| `75` | `--max-wait` ran out; run the `wait`, `run` or `pull` command that the message gives to carry on |
 | `124` | The job hit its `--timeout` |
 | `125` | runthere failed or refused the command (usage, network, token, upload), or a download was incomplete |
 | `127` | The command could not be started on the worker |
