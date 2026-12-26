@@ -114,6 +114,8 @@ class MachineTests(unittest.TestCase):
         self.assertEqual(system.parse_pmset(text), {"source": "battery", "battery_percent": 85})
         self.assertEqual(system.parse_pmset("Now drawing from 'AC Power'\n"),
                          {"source": "mains", "battery_percent": None})
+        self.assertEqual(system.parse_pmset("Now drawing from 'UPS Power'\n"),
+                         {"source": "battery", "battery_percent": None})
 
 
 class EndpointTests(WorkerCase):

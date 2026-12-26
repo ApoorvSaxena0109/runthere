@@ -16,7 +16,7 @@ import unittest
 from pathlib import Path
 
 import runthere
-from runthere import awake
+from runthere import awake, system
 
 # Like systemd-inhibit: refuses what the policy denies, else runs its command and waits.
 INHIBIT = r'''
@@ -96,7 +96,7 @@ class KeeperCase(unittest.TestCase):
 
     def calls(self):
         path = self.root / "calls.jsonl"
-        return [json.loads(l) for l in path.read_text().splitlines()] if path.exists() else []
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 
     def until_status(self, keeper, status, busy=True):
         """Call `update` as the server's loop would, until it says `status`."""
@@ -351,6 +351,15 @@ class PowerSupplyTests(unittest.TestCase):
                     (Path(temporary) / name / key).write_text(value + "\n")
             return awake.linux_on_mains(Path(temporary))
 
+    def observed(self, **supplies):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for name, values in supplies.items():
+                (root / name).mkdir()
+                for key, value in values.items():
+                    (root / name / key).write_text(value + "\n")
+            return awake.linux_on_mains(root), system.power(root)["source"]
+
     def test_power_supplies(self):
         ac = {"type": "Mains", "online": "1"}
         unplugged = {"type": "Mains", "online": "0"}
@@ -369,6 +378,9 @@ class PowerSupplyTests(unittest.TestCase):
         self.assertFalse(self.mains(BAT0=draining, port=usb))
         self.assertTrue(self.mains(BAT0=charging))
         self.assertTrue(awake.linux_on_mains(Path("/nonexistent")))
+        self.assertEqual(self.observed(BAT0=draining, port=usb), (False, "battery"))
+        self.assertEqual(self.observed(UPS={"type": "UPS", "status": "Discharging"}),
+                         (False, "battery"))
 
 
 if __name__ == "__main__":
