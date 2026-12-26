@@ -56,7 +56,7 @@ Messages from runthere start with `runthere:`. Find yours below. `runthere check
 **`cannot reach 192.168.1.42:7722`.** Check in this order:
 
 1. Is `runthere serve` still running on the worker? Is the worker awake?
-2. Does the worker's firewall allow the port? With ufw: `sudo ufw allow 7722/tcp`.
+2. Does the worker's firewall allow the port? With ufw: `sudo ufw allow 7722/tcp`. With firewalld, as on Fedora and RHEL: `sudo firewall-cmd --permanent --add-port=7722/tcp`, then `sudo firewall-cmd --reload`.
 3. Are both machines on the same network or VPN? Some guest and campus networks block machines from reaching each other. Then use a VPN or the [SSH tunnel](getting-started.md#when-the-client-cannot-reach-the-worker).
 4. Did the worker's address change? On the client, `runthere find NAME` looks for it on the local network. Or read the address that `runthere serve` or `runthere code` shows there, and run `runthere address NAME new-ip` on the client. There is no need to pair again. See [When a worker's address changes](reference.md#when-a-workers-address-changes).
 5. Does `serve` show several addresses? Try another one.
