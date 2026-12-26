@@ -434,6 +434,8 @@ Revoking refuses new requests and cancels that token's jobs. `runthere revoke --
 
 ## Uninstall
 
+Uninstalling on a client does not end its access: the tokens it was given stay valid on the workers until they expire, and one made with `--token-days 0` never does. So before you uninstall a client, on each worker it was paired with, run `runthere tokens`, find that computer's tokens and end each with `runthere revoke <token-id>`. See [Take access back](#take-access-back).
+
 1. If you installed the background service, run `runthere service remove` first: once runthere is gone, the command that removes it is gone too. Otherwise stop `runthere serve` with Ctrl+C. Uninstalling stops neither.
 2. Remove the program: `uv tool uninstall runthere` or `pipx uninstall runthere`.
 3. Delete `~/.runthere` (or your `RUNTHERE_HOME` folder). It holds the keys, tokens, job files and caches.
