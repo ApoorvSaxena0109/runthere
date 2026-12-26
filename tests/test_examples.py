@@ -94,10 +94,18 @@ class ExampleTests(unittest.TestCase):
                              "$ runthere run --host alpha", "succeeded", "[exit 0]",
                              "$ runthere run --host beta", "succeeded", "[exit 0]")
 
+    def test_uv_project(self):
+        if not shutil.which("uv"):
+            self.skipTest("needs uv on PATH")
+        output = self.run_example("uv-project")
+        self.assert_in_order(output, "result: 55", "succeeded", "[exit 0]",
+                             "result: 55", "succeeded", "[exit 0]")
+
     def test_every_example_is_covered_and_linked(self):
         names = sorted(path.parent.name for path in EXAMPLES.glob("*/run.sh"))
         self.assertEqual(names, ["container-for-agent-code", "linux-tests-from-laptop",
-                                 "long-analysis", "long-job", "several-workers"])
+                                 "long-analysis", "long-job", "several-workers",
+                                 "uv-project"])
         index = (EXAMPLES / "README.md").read_text(encoding="utf-8")
         for name in names:
             self.assertIn(f"]({name}/)", index)
