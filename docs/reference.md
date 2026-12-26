@@ -373,7 +373,7 @@ It can be exceeded by a few seconds: a request already under way gets at least 3
 | `command` | The command, such as `run` (`status` reports `check`) |
 | `state` | `not_submitted`, `uploading`, `queued`, `running`, `succeeded`, `failed`, `cancelled`, `timeout`, `lost` or null. From `run` it is null when the worker did not answer and the job may have been created; the message says so |
 | `exit_code` | runthere's exit code. A job can exit with the same numbers, so read `state` |
-| `job` | `id`, `command`, `state`, `exit_code` (the job's own), `changes` (counts, with `unlisted` when some items could not be listed), `created`, `started`, `finished`, and from `run` and `wait` also `worker` (the saved worker's name; null for a token that is not saved); or null |
+| `job` | `id`, `command`, `state`, `exit_code` (the job's own, negative when killed by a signal, e.g. `job.exit_code` is -9 while runthere exits with 137), `changes` (counts, with `unlisted` when some items could not be listed), `created`, `started`, `finished`, and from `run` and `wait` also `worker` (the saved worker's name; null for a token that is not saved); or null |
 | `output_tail` | The end of the output: at most 10 lines and 2 KB while running, and 100 lines and 16 KB when finished (64 KB if `--tail` asks for more than 100 lines). A line cut off where the last 64 KB begin is left out, unless it is the only one. Of a line redrawn with a carriage return only the last drawing is kept; terminal colour codes are removed |
 | `downloaded`, `conflicts`, `skipped` | Paths written; paths left alone, as `{"path", "reason"}`. Each list holds at most 50 and has a `_total` |
 | `unchanged_total` | Files that needed no writing |
