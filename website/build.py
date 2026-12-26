@@ -26,6 +26,9 @@ from urllib.parse import unquote, urlsplit
 import markdown
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from i18n.check_translations import BAR, LANGUAGES  # noqa: E402
+
 REPO = "https://github.com/ApoorvSaxena0109/runthere"
 SITE_URL = "https://apoorvsaxena0109.github.io/runthere/"
 BRANCH = "main"
@@ -310,7 +313,24 @@ def collect_pages(root, problems):
     order = []
     for group, names in GROUPS:
         order += names + (extra if group == "Reference" else [])
-    return {name: pages[name] for name in order if name in pages}
+    pages = {name: pages[name] for name in order if name in pages}
+    for code, label in LANGUAGES:
+        source = "i18n/README.%s.md" % code
+        if not (root / source).is_file():
+            continue
+        # Replace the repository language bar, logo and badges with site navigation.
+        text = BAR.sub("", read(root / source))
+        text = re.sub(r"<picture>.*?</picture>", "", text, count=1, flags=re.S)
+        text = re.sub(r"(?m)^\[!\[([^\]]+)\]\([^)]+\)\]", r"[\1]", text)
+        text = re.sub(r"(?m)^\[CI\].*\n(?:^\[.*\]\(https://.*\)\n)*", "", text, count=1)
+        body, headings = render(re.sub(r"(?m)^### ", "# ", text, count=1))
+        if not headings or headings[0][0] != 1:
+            problems.error("%s: missing translated title" % source)
+            continue
+        pages["readme-%s.html" % code] = dict(
+            source=source, lang=code, title=label, description=headings[0][2],
+            body=body, headings=headings)
+    return pages
 
 
 def rewrite_links(root, pages, parts, problems):
@@ -449,7 +469,9 @@ def install_rows(commands):
 def groups(pages):
     """[(group title, [page names])] for the pages that exist."""
     grouped, listed = [], {name for _, names in GROUPS for name in names}
-    for title, names in GROUPS:
+    translations = [name for name, page in pages.items() if "lang" in page]
+    listed.update(translations)
+    for title, names in GROUPS + [("Translations", translations)]:
         here = [name for name in pages if name in names
                 or (title == "Reference" and name not in listed)]
         if here:
@@ -537,9 +559,26 @@ def llms_text(root, pages, problems):
     return "\n".join(out) + "\n"
 
 
-def write_site(root, out, site_url, pages, parts, problems):
+def write_site(root, out, site_url, documents, parts, problems):
     templates = {path.stem: read(path) for path in (HERE / "templates").glob("*.html")}
     base_path = urlsplit(site_url).path or "/"
+    pages = {name: doc for name, doc in documents.items() if "lang" not in doc}
+    languages = {"index.html": ("en", "English")}
+    languages.update({name: (doc["lang"], doc["title"]) for name, doc in documents.items()
+                      if "lang" in doc})
+
+    def language_links(current):
+        if len(languages) == 1:
+            return ""
+        links = ['<a href="%s" lang="%s" hreflang="%s"%s>%s</a>' %
+                 (name, code, code, ' aria-current="page"' if name == current else "", label)
+                 for name, (code, label) in languages.items()]
+        return '<nav class="languages" lang="en" aria-label="Languages">%s</nav>' % " ".join(links)
+
+    alternates = "".join(
+        '<link rel="alternate" hreflang="%s" href="%s">\n' %
+        (code, html.escape(site_url + ("" if name == "index.html" else name)))
+        for name, (code, _) in languages.items()) if len(languages) > 1 else ""
     footer_links = "".join(
         '<li><a href="%s">%s</a></li>' % (name, html.escape(pages[name]["title"])) for name in pages)
 
@@ -559,6 +598,8 @@ def write_site(root, out, site_url, pages, parts, problems):
     def page(name, title, description, content, body_class):
         is_404 = name == "404.html"
         values = {
+            "lang": documents.get(name, {}).get("lang", "en"),
+            "alternates": alternates if name in languages else "",
             "title": html.escape(title),
             "description": html.escape(description),
             "page_url": site_url + ("" if name == "index.html" else name),
@@ -577,6 +618,7 @@ def write_site(root, out, site_url, pages, parts, problems):
         return name if name in pages else "docs.html"
 
     home = {
+        "languages": language_links("index.html"),
         "install": install_rows(install_commands(root, problems)),
         "quick_link": link("quick-start.html"),
         "agents_link": link("agents.html"),
@@ -608,15 +650,20 @@ def write_site(root, out, site_url, pages, parts, problems):
         }, "doc.html")
         page(name, doc["title"] + " · runthere", doc["description"], content, "docs-page")
 
+    for name, doc in documents.items():
+        if "lang" in doc:
+            content = '<article class="wrap prose">%s%s</article>' % (language_links(name), doc["body"])
+            page(name, doc["title"] + " · runthere", doc["description"], content, "docs-page")
+
     page("404.html", "Page not found · runthere", "This page does not exist.",
          fill(templates["404"], {"quick_link": link("quick-start.html")}, "404.html"), "missing")
 
     urls = "".join("<url><loc>%s%s</loc></url>" % (html.escape(site_url), "" if n == "index.html" else n)
-                   for n in ["index.html", "docs.html", *pages])
+                   for n in ["index.html", "docs.html", *documents])
     (out / "sitemap.xml").write_text('<?xml version="1.0" encoding="UTF-8"?>\n'
                                      '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
                                      "%s</urlset>\n" % urls, encoding="utf-8")
-    (out / "llms.txt").write_text(llms_text(root, pages, problems), encoding="utf-8")
+    (out / "llms.txt").write_text(llms_text(root, documents, problems), encoding="utf-8")
 
 
 def copy_assets(root, out, problems):
@@ -652,12 +699,14 @@ class References(HTMLParser):
                 self.links.append((tag, attrs.get("rel", ""), attrs[attr]))
 
 
-def check_site(out, problems):
+def check_site(out, problems, site_url):
     parsed = {path.name: References(read(path)) for path in out.glob("*.html")}
     for name, page in sorted(parsed.items()):
         for duplicate in {i for i in page.ids if page.ids.count(i) > 1}:
             problems.error("%s: duplicate id %s" % (name, duplicate))
         for tag, rel, url in page.links:
+            if tag == "link" and rel == "alternate" and url.startswith(site_url):
+                url = url[len(site_url):] or "index.html"
             parts = urlsplit(url)
             if parts.scheme or url.startswith("//"):
                 if tag != "a" and rel != "canonical" and parts.scheme != "data":
@@ -712,7 +761,7 @@ def main(argv=None):
     rewrite_links(root, pages, parts, problems)
     copy_assets(root, out, problems)
     write_site(root, out, site_url, pages, parts, problems)
-    check_site(out, problems)
+    check_site(out, problems, site_url)
 
     for message in problems.warnings:
         print("warning: " + message, file=sys.stderr)

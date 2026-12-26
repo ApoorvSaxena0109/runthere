@@ -1,6 +1,6 @@
 # Getting started
 
-The [quick start](../README.md#quick-start) gets one job running. This page explains the rest.
+The [quick start](../README.md#quick-start) gets one job running. This page explains the rest. To read the overview in another language, choose a language on the [website](https://apoorvsaxena0109.github.io/runthere/).
 
 Two words are used throughout: the **worker** is the machine that does the work, the **client** is the machine you type on. One machine can be both.
 

@@ -6,6 +6,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ### Added
 
+- The website links to the README in Traditional Chinese, Simplified Chinese, Japanese and Spanish ([#174](https://github.com/ApoorvSaxena0109/runthere/issues/174)).
 - `check` shows the runthere version here and on the worker, and warns when they differ. Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#225](https://github.com/ApoorvSaxena0109/runthere/pull/225)).
 - `run --json` says in `data.attached` whether it joined a job that was already unfinished. Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#226](https://github.com/ApoorvSaxena0109/runthere/pull/226)).
 - `jobs --json` includes the local project folder for each job, or `null` if this computer has no record of it. Thanks to [leofratu](https://github.com/leofratu) ([#218](https://github.com/ApoorvSaxena0109/runthere/pull/218)).
