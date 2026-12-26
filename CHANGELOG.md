@@ -24,6 +24,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ### Fixed
 
+- `jobs` no longer lists the same job more than once when its worker is saved under several names ([#103](https://github.com/ApoorvSaxena0109/runthere/issues/103)).
 - Running `service install` again, or `setup` on a worker that already has the service, keeps the installed slots, Docker options, stay-awake, boot, tunnel and limits unless you say otherwise. `--reset` goes back to the defaults, and `--no-boot`, `--no-tunnel`, `--no-stay-awake` and `--no-docker` turn one setting off. The summary shows the slots and what changes.
 - Troubleshooting gives the firewalld commands for opening the worker's port.
 - The uninstall steps say to revoke a client's tokens on each worker.
