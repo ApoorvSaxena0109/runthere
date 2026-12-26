@@ -102,11 +102,16 @@ class ChangedTests(ResultCommandCase):
         self.assertIn("--changed", result.stderr)
 
     def test_the_run_says_what_was_left_on_the_worker(self):
+        self.server.keep_days = 1
         result, job = self.run_job("echo r > out")
         self.assertIn(f"runthere pull {job} --changed", result.stderr)
+        waited = self.cli("wait", job)
+        self.assertEqual(waited.returncode, 0, waited.stderr)
+        self.assertIn("after 1 day.", waited.stderr)
         self.assertFalse((self.project / "out").exists())
         result, _ = self.run_job("true")
         self.assertNotIn("--changed", result.stderr)
+        self.assertNotIn("after 1 day.", result.stderr)
 
 
 class ExitCodeTests(ResultCommandCase):

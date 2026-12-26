@@ -1063,6 +1063,8 @@ def mention_changes(worker: Worker, job_id: str, host: str | None) -> None:
         if job.get("state") != "succeeded":  # --changed writes nothing then
             fetch = f"{report.pull_command(job_id, host, [])} PATH"
         again = f" Download: {fetch}" if added or modified else ""
+        if note := check.retention(job):
+            say(f"runthere: {note}")
         say(f"runthere: on the worker the job added {added}, changed {modified} and deleted "
             f"{deleted} file(s). See them: runthere jobs {job_id}.{again}")
 
