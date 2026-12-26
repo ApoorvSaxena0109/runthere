@@ -460,5 +460,40 @@ class LiveWorkerTests(WorkerCase):
         self.assertEqual(json.loads(out.splitlines()[-1])["data"]["token"]["expires"], end)
 
 
+class RevokeArgumentTests(unittest.TestCase):
+    def _run_revoke(self, home: Path, *argv: str) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, {"RUNTHERE_HOME": str(home)}), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(["revoke", *argv])
+        return code, out.getvalue(), err.getvalue()
+
+    def test_revoke_requires_either_token_id_or_all(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            home = Path(temporary).resolve()
+            server_dir = home / "server"
+            server_dir.mkdir(parents=True)
+            auth = WorkerAuth(server_dir)
+            token_id, secret, _ = auth.issue("laptop")
+            code_value = auth.create_code(120)
+
+            code, _, err = self._run_revoke(home)
+            self.assertEqual(code, 125)
+            self.assertIn("give one token ID, or --all", err)
+
+            code, _, err = self._run_revoke(home, token_id, "--all")
+            self.assertEqual(code, 125)
+            self.assertIn("give one token ID, or --all", err)
+
+            # Tokens must remain valid and the waiting pairing code must stay open.
+            self.assertEqual(auth.authenticate(secret), token_id)
+            self.assertEqual(len(auth.list_tokens()), 1)
+            self.assertTrue(auth.pairing_path.is_file())
+            nonce = secrets.token_hex(16)
+            proof = security.pairing_proof("client", code_value, FINGERPRINT, nonce)
+            redeemed = auth.redeem(proof, nonce, FINGERPRINT, "second")
+            self.assertTrue(redeemed["token_id"])
+
+
 if __name__ == "__main__":
     unittest.main()
