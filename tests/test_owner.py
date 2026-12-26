@@ -470,6 +470,35 @@ class ReportTests(unittest.TestCase):
         self.assertIn("from 192.0.2.7", text)
         self.assertIn("Jobs: 1 running, 1 queued", text)
 
+    def test_report_counts_disk_by_token_and_counts_shared_store_once(self):
+        auth = WorkerAuth(self.directory)
+        first, _, _ = auth.issue("first")
+        second, _, _ = auth.issue("same computer again")
+        tokens = store.read_json(auth.tokens_path, {})
+        tokens[second]["store"] = first
+        store.write_json(auth.tokens_path, tokens)
+
+        (record(self.directory, "aaaaaaaaaaaa", token_id=first) / "work" / "file").write_bytes(
+            b"a" * 2048)
+        (record(self.directory, "bbbbbbbbbbbb", token_id=second) / "work" / "file").write_bytes(
+            b"b" * 4096)
+        for name, count in (("cache", 8192), ("blobs", 16384)):
+            folder = self.directory / name / first
+            folder.mkdir(parents=True)
+            (folder / "data").write_bytes(b"x" * count)
+        workspace = self.directory / "workspaces" / first / "project"
+        workspace.mkdir(parents=True)
+        (workspace / "file").write_bytes(b"w" * 32768)
+
+        report = self.control.report()
+        by_id = {token["id"]: token["disk"] for token in report["tokens"]}
+        self.assertGreaterEqual(by_id[first]["jobs"], 2048 + 32768)
+        self.assertGreaterEqual(by_id[second]["jobs"], 4096)
+        self.assertEqual(sum(disk["cache"] for disk in by_id.values()), 8192)
+        self.assertEqual(sum(disk["blobs"] for disk in by_id.values()), 16384)
+        self.assertIn("JOBS", owner.render(report))
+        self.assertIn("UPLOADS", owner.render(report))
+
     def test_only_a_live_code_counts_as_open(self):
         self.assertIsNone(self.control.pairing())
         WorkerAuth(self.directory).create_code(ttl=-1)
