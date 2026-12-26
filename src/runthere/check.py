@@ -114,6 +114,8 @@ def overview(workers: list, directory: Path) -> dict:
                         "running", "queued", "slots"):
                 found[key] = status[key]
             version = status.get("version")
+            if "keep_days" in status:
+                found["keep_days"] = status["keep_days"]
             found["version"] = version if isinstance(version, str) and version else None
             found["paused"] = status.get("paused") is True
             found["refusing_on_battery"] = status.get("refusing_on_battery") is True
@@ -197,6 +199,17 @@ def _limits(there: dict) -> str:
     return ", ".join(found)
 
 
+def retention(info: dict) -> str:
+    """Older workers do not report the cleanup interval."""
+    days = info.get("keep_days")
+    if type(days) not in (float, int) or not 0 <= days <= 100_000:
+        return ""
+    if days == 0:
+        return "Jobs can be removed as soon as they finish."
+    unit = "day" if days == 1 else "days"
+    return f"Finished jobs can be removed after {days:g} {unit}."
+
+
 def render(data: dict) -> list[str]:
     """The detailed report as lines of text."""
     there, mine = data["there"], data["here"]
@@ -213,6 +226,8 @@ def render(data: dict) -> list[str]:
     lines = [f"worker '{there['name']}' ({there['address']}): {_state(there)}, "
              f"{there['slots']} slot(s)"]
     lines += [f"  {label:<8}{left:<{width}}{right}" for label, left, right in rows]
+    if note := retention(there):
+        lines.append(f"  {note}")
     warning = _version_warning(mine, there)
     if warning:
         lines.append(warning)
@@ -266,6 +281,8 @@ def render_overview(data: dict) -> list[str]:
             except (KeyError, TypeError, ValueError):
                 text = f"error: {NONSENSE}"
         lines.append(f"{mark} {worker['name']:<{width}}{text}")
+        if note := retention(worker):
+            lines.append(f"    {note}")
         warning = _version_warning(data["here"], worker)
         if warning:
             lines.append(f"    {warning}")

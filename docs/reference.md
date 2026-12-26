@@ -202,6 +202,8 @@ Print the saved token; list saved workers (`*` marks the default, with the addre
 
 ### `runthere check`
 
+Workers report how many days they keep finished jobs. With `--json`, look for `data.there.keep_days` or each entry's `keep_days` in `data.workers`. Older workers omit this field. When you leave changed files on the worker, `run` and `wait` also show the cleanup policy.
+
 Compare this machine with a worker, to decide where to run something. `runthere status` is the same command.
 
 With one saved worker, with `RUNTHERE_TOKEN` set, or with `--host NAME`, it reports:

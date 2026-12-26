@@ -227,16 +227,21 @@ class CheckCommandTests(ResultCommandCase):
         return json.loads(self.ok("check", "--json", *args, **kwargs))["data"]
 
     def test_the_report(self):
+        self.server.keep_days = 2.5
         (self.project / "data").write_bytes(os.urandom(3 << 20))
         text = self.ok("check")
         for expected in ("worker 'box'", "here", "there", "CPU", "memory", "disk", "python3",
                          "link:", "project:", "3.0 MB not yet on the worker"):
             self.assertIn(expected, text)
         self.assertIn("CPU", self.ok("status"))
+        self.assertIn("2.5 days", text)
 
         data = self.check()
         self.assertEqual(data["there"]["name"], "box")
         self.assertEqual(data["there"]["slots"], 1)
+        self.assertEqual(data["there"]["keep_days"], 2.5)
+        del data["there"]["keep_days"]
+        self.assertNotIn("2.5 days", "\n".join(check.render(data)))
         for side in (data["here"], data["there"]):
             self.assertIn("python3", side["tools"])
             self.assertGreater(side["disk_free_gb"], 0)
@@ -299,6 +304,7 @@ class OverviewTests(ResultCommandCase):
         hosts.write_text(json.dumps(config))
 
     def test_every_worker_and_this_machine(self):
+        self.second.keep_days = 0
         self.sleeper()
         job = self.ok("run", "--host", "gpu", "-d", "--", "sleep", "30").strip()
         text = self.ok("check")
@@ -307,6 +313,7 @@ class OverviewTests(ResultCommandCase):
         self.assertRegex(text, r"asleep +unreachable")
         self.assertRegex(text, r"(?m)^ +here ")
         self.assertIn("runthere check --host NAME", text)
+        self.assertIn("as soon as they finish", text)
         self.assertNotIn("link:", text)
 
         data = json.loads(self.ok("check", "--json"))["data"]
@@ -315,6 +322,7 @@ class OverviewTests(ResultCommandCase):
                          [True, True, False])
         self.assertEqual([workers[n]["default"] for n in ("box", "gpu")], [True, False])
         self.assertEqual(workers["gpu"]["running"], 1)
+        self.assertEqual(workers["gpu"]["keep_days"], 0)
         self.assertTrue(workers["asleep"]["error"])
         self.assertIn("cpus", workers["box"])
         self.assertIn("cpus", data["here"])
