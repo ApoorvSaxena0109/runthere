@@ -663,6 +663,8 @@ def cmd_agent_install(args) -> int:
              "shared": "the same folder"}
     for entry in done:
         say(f"runthere: agent skill {words[entry['how']]}: {entry['path']}")
+    say("runthere: start a new agent session, then ask: "
+        "\"Run this project's tests on another machine with runthere.\"")
     return 0
 
 
