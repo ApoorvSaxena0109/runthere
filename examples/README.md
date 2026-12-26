@@ -5,6 +5,7 @@ loopback, and the output it gave.
 
 - [Tests on your Linux box](linux-tests-from-laptop/): edit here, run the tests there, act on the JSON and exit code.
 - [A long job](long-job/): close the terminal, come back for the output and the result files.
+- [Long data analysis](long-analysis/): run a CSV analysis on the worker and fetch its results folder.
 - [Agent-written code in a container](container-for-agent-code/): a `--docker` worker without network. Needs Docker and Node.js.
 
 `common.sh` is shared: it starts throwaway workers on 127.0.0.1, pairs with them and cleans up.
