@@ -144,7 +144,7 @@ Run these on the client, inside your project folder.
 | Compare this machine with the worker | `runthere check` |
 | See your jobs | `runthere jobs` |
 
-- **What is sent:** the current folder; after the first time, only what changed. `.git`, `node_modules`, virtual environments, caches, `.ssh`, `.aws` and files named `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`, `.netrc`, `.npmrc` or `.pypirc` are left out. Other secret or key files are uploaded unless listed in a `.runthereignore` file.
+- **What is sent:** the current folder; after the first time, only what changed. `.git`, `.hg`, `.svn`, `node_modules`, virtual environments (including folders containing `pyvenv.cfg` or a `conda-meta/` directory), caches, `.ssh`, `.aws` and files named `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`, `.netrc`, `.npmrc` or `.pypirc` are left out. Other secret or key files are uploaded unless listed in a `.runthereignore` file.
 - **What comes back:** only what you ask for. A file you have changed yourself in the meantime is not overwritten.
 - **Software:** jobs use what is installed on the worker. Activate a virtual environment *before* `runthere serve`, or [use Docker](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#run-jobs-in-docker).
 - **Ctrl+C** cancels the job, and says so if the worker cannot be reached to do it. A lost connection does not.
