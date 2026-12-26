@@ -337,8 +337,14 @@ def known_job(args, job_id: str):
 
 def print_code(code: str, ttl: int, terms: str) -> None:
     say(f"\n    Pairing code:  {code}\n")
-    lasts = f"{ttl} seconds" if ttl < 120 else f"{ttl // 60} minutes"
-    say(f"    Works once, for {lasts}. Get another with `runthere code`.")
+    minutes, seconds = divmod(ttl, 60)
+    lasts = []
+    if minutes:
+        lasts.append(f"{minutes} minute{'s' if minutes != 1 else ''}")
+    if seconds or not lasts:
+        lasts.append(f"{seconds} second{'s' if seconds != 1 else ''}")
+    duration = " ".join(lasts)
+    say(f"    Works once, for {duration}. Get another with `runthere code`.")
     say(f"    Whoever pairs with it gets access that {terms}.")
 
 

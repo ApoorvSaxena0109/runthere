@@ -1,10 +1,12 @@
 """What is said about a job that could not start, was lost, or was stopped with the worker."""
 
+import io
 import json
 import tempfile
 import threading
 import time
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
 from unittest import mock
 
@@ -79,6 +81,21 @@ class DockerMessageTests(Case):
             'directory"; exit 127;; esac')
         self.server.jobs.docker_image = "img"
         self.assertIn("'make' was not found on the worker: the Docker image", self.said(["make"]))
+
+    def test_a_hung_docker_stop_warns_and_still_terminates_job_processes(self):
+        self.server.jobs.docker = self.docker("sleep 5")
+        self.server.jobs.docker_image = "img"
+        process = type("Process", (), {"pid": 123, "poll": lambda self: 0})()
+        job = {"id": "a" * 32, "token_id": "test"}
+        warning = io.StringIO()
+        with mock.patch.object(jobs, "DOCKER_CLEANUP_SECONDS", 0.1), \
+             mock.patch.object(jobs.processes, "of_job", return_value=[]), \
+             mock.patch.object(jobs.processes, "send") as send, \
+             redirect_stderr(warning):
+            self.server.jobs._terminate(job, process)
+
+        send.assert_called_once()
+        self.assertIn("Docker stop cleanup did not finish; continuing", warning.getvalue())
 
     def test_a_job_that_exits_127_by_itself_gets_no_such_line(self):
         self.server.jobs.docker = self.docker('case "$1" in run) exit 127;; esac')

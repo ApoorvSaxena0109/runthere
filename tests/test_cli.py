@@ -34,6 +34,16 @@ def free_port() -> int:
         return probe.getsockname()[1]
 
 
+class PairingCodeDisplayTests(unittest.TestCase):
+    def test_pairing_code_lifetime_keeps_remainder_seconds(self):
+        for ttl, duration in ((30, "30 seconds"), (60, "1 minute"),
+                              (150, "2 minutes 30 seconds"), (179, "2 minutes 59 seconds"),
+                              (600, "10 minutes")):
+            with self.subTest(ttl=ttl), contextlib.redirect_stderr(io.StringIO()) as output:
+                cli.print_code("ABCD-EFGH", ttl, "stay valid")
+            self.assertIn(f"Works once, for {duration}.", output.getvalue())
+
+
 class CliTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
