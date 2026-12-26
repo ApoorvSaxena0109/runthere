@@ -24,6 +24,8 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ### Fixed
 
+- Failed jobs killed by a signal show its name and the client exit status in `run` and `wait`.
+
 - Running `service install` again, or `setup` on a worker that already has the service, keeps the installed slots, Docker options, stay-awake, boot, tunnel and limits unless you say otherwise. `--reset` goes back to the defaults, and `--no-boot`, `--no-tunnel`, `--no-stay-awake` and `--no-docker` turn one setting off. The summary shows the slots and what changes.
 - Troubleshooting gives the firewalld commands for opening the worker's port.
 - The uninstall steps say to revoke a client's tokens on each worker.
