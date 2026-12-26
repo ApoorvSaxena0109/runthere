@@ -7,7 +7,6 @@ import io
 import os
 import shlex
 import signal
-import socket
 import sys
 import tempfile
 import time
@@ -16,6 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 from runthere import cli, remote
+from helpers import free_port
 
 SOURCES = Path(__file__).resolve().parents[1] / "src"
 
@@ -78,12 +78,6 @@ def program(path: Path, text: str) -> Path:
     path.write_text(text)
     path.chmod(0o755)
     return path
-
-
-def free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
 
 
 @unittest.skipIf(os.name == "nt", "the fake machine needs a POSIX shell")

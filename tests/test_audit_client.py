@@ -10,7 +10,8 @@ import types
 import unittest
 from unittest import mock
 
-from test_cli import environment, free_port
+from helpers import free_port
+from test_cli import environment
 from test_next import JsonCase
 from test_results_cli import ResultCommandCase
 from workercase import WorkerCase
