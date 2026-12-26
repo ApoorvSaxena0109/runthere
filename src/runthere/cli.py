@@ -796,6 +796,7 @@ def follow(worker: Worker, job_id: str, again: str,
             worker.retrying()
             time.sleep(3 if remaining is None else min(3, remaining))
             continue
+        short = len(data) < LOG_CHUNK  # of the whole reply, with what was read again
         offset, data = end, data[again_from:]
         seen = (seen + data)[-SEEN_BYTES:]
         if state == "queued" and not said:
@@ -805,7 +806,7 @@ def follow(worker: Worker, job_id: str, again: str,
             sys.stdout.buffer.flush()
         if state in FINISHED:
             # The worker reads the state before the log, so a short chunk is the last one.
-            if len(data) < LOG_CHUNK:
+            if short:
                 say(f"runthere: job {job_id} {outcome(state, code)}")
                 return state, exit_status(state, code)
         if worker.out_of_time():

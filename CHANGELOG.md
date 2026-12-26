@@ -26,6 +26,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 - A download that meets a read-only file on Windows says how to clear it. Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#204](https://github.com/ApoorvSaxena0109/runthere/pull/204)).
 - A progress bar no longer pushes earlier lines out of the output shown by `--tail` ([#87](https://github.com/ApoorvSaxena0109/runthere/issues/87)). Thanks to [SimplyMar](https://github.com/SimplyMar) ([#228](https://github.com/ApoorvSaxena0109/runthere/pull/228)).
 - On Windows, runthere now writes its redirected messages in UTF-8 so file names and suggested commands keep characters outside the local code page ([#83](https://github.com/ApoorvSaxena0109/runthere/issues/83)). Thanks to [ARTA-MA](https://github.com/ARTA-MA) ([#246](https://github.com/ApoorvSaxena0109/runthere/pull/246)).
+- `run` and `logs -f` no longer drop the rest of the output when a job ended while the connection was lost and much of it was still unread.
 
 ## [0.1.2] - 2026-12-26
 
