@@ -1309,9 +1309,11 @@ def cmd_wait(args) -> int:
     """Block until a job ends, then show the end of its output and fetch results."""
     out = args.out
     outputs = [download.requested(path) for path in args.output]
+    wanted = bool(outputs or args.changed)
+    if args.into is not None and not wanted:
+        raise RunthereError("wait --into needs -o PATH or --changed to select files", "usage")
     worker, record = connect_for(args, args.job_id)
     out.host = hint_host(args, record)
-    wanted = bool(outputs or args.changed)
     into = destination(args, record) if wanted else None
     if wanted:
         out.into = str(into.resolve())
