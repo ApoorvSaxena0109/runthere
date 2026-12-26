@@ -24,5 +24,3 @@ Messages that include **absolute paths** point into the job folder on the worker
 
 - Pass relative paths to your compiler or test runner where possible (for example `pytest --tb=short` or `make` from the project root).
 - Otherwise leave `"problemMatcher": []` or define a custom matcher with `"fileLocation": ["relative", "${workspaceFolder}"]` that strips the worker's `.../work/` prefix.
-
-Tested on Linux (`runthere run --dir <workspace> ...` against a local loopback worker).

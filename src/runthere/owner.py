@@ -647,6 +647,7 @@ class Control:
                 notes.append(f"the size of {name} is a minimum: not everything could be counted")
         disk["jobs"] += disk.pop("workspaces")  # a running job's files may be there
         disk_by_token(self.directory, tokens, deadline, notes)
+        notes[:] = dict.fromkeys(notes)  # one folder after another says the same
         service = service_file()
         return {
             "state_dir": str(self.directory), "serving": serving,
