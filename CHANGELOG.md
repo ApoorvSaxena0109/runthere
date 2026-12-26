@@ -12,6 +12,8 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 - `forget` now reports a change of default worker. Thanks to [karabarez](https://github.com/karabarez) ([#39](https://github.com/ApoorvSaxena0109/runthere/pull/39)).
 - `runthere rm` accepts several finished job IDs and attempts each removal. Thanks to [karabarez](https://github.com/karabarez) ([#43](https://github.com/ApoorvSaxena0109/runthere/pull/43)).
+- The agent skill now explains how much output a running job returns ([#49](https://github.com/ApoorvSaxena0109/runthere/issues/49)).
+
 - The Windows CI job also runs the client tests that need no worker on the same machine. Thanks to [manojLuffy](https://github.com/manojLuffy), the first outside contributor ([#17](https://github.com/ApoorvSaxena0109/runthere/pull/17)).
 
 ### Fixed
