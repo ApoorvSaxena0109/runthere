@@ -161,7 +161,7 @@ class CliTests(unittest.TestCase):
     def test_detach_wait_and_results(self):
         self.pair()
         job = self.ok("run", "-d", "--", "sh", "-c",
-                      "sleep 2; echo 42 > answer.txt; echo finished").strip()
+                      "sleep 5; echo 42 > answer.txt; echo finished").strip()
         early = self.cli("wait", job, "--max-wait", "0.2")
         self.assertEqual(early.returncode, 75, early.stderr)
         done = self.cli("wait", job, "-o", "answer.txt", "--into", "got")
