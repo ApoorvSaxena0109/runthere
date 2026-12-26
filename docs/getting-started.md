@@ -86,7 +86,14 @@ pipx upgrade runthere
 brew upgrade runthere
 ```
 
-Restart `runthere serve` afterwards. Commands may still change between versions, so install the same code on both machines.
+Commands may still change between versions, so install the same code on both machines.
+
+A worker that is already running keeps the old code until it is restarted. After upgrading the worker:
+
+- If you started `runthere serve` in a terminal, stop it with Ctrl+C and start it again.
+- If it runs as a [background service](#keep-the-worker-running) (`runthere service status` says), run `runthere service install` there again. It keeps the service's settings and asks before it restarts it.
+
+Unfinished jobs are lost by the restart, so let them finish first. Then run `runthere check` on the client: it shows the version here and on the worker, and warns if they differ.
 
 A background service that runthere 0.1.0 set up from a Homebrew install points at a folder that `brew upgrade` removes. After upgrading, run `runthere service install` there again.
 

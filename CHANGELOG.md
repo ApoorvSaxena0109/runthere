@@ -10,6 +10,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 - `check` reports the versions of `git`, `uv` and `ffmpeg`. Thanks to [MFTTT11](https://github.com/MFTTT11) ([#242](https://github.com/ApoorvSaxena0109/runthere/pull/242)).
 - `worker status` shows the disk space that each token uses. Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#247](https://github.com/ApoorvSaxena0109/runthere/pull/247)).
 - The website's front page shows the Homebrew install command. Thanks to [MFTTT11](https://github.com/MFTTT11) ([#229](https://github.com/ApoorvSaxena0109/runthere/pull/229)).
+- The update steps in the guide say how to restart or refresh the worker, background service included.
 - Examples for several workers, a `uv` project and VS Code tasks, and a guide to running a Jupyter notebook. Thanks to [MFTTT11](https://github.com/MFTTT11) ([#232](https://github.com/ApoorvSaxena0109/runthere/pull/232)).
 - The website links to the README in Traditional Chinese, Simplified Chinese, Japanese and Spanish ([#174](https://github.com/ApoorvSaxena0109/runthere/issues/174)). Thanks to [sahillshah](https://github.com/sahillshah) ([#249](https://github.com/ApoorvSaxena0109/runthere/pull/249)).
 - `check` shows the runthere version here and on the worker, and warns when they differ. Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#225](https://github.com/ApoorvSaxena0109/runthere/pull/225)).
