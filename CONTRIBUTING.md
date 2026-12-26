@@ -19,7 +19,7 @@ Do not report security problems in an issue or a pull request. See [Reporting se
 
 ## Get a working copy
 
-You need git and Python 3.9 or newer, on Linux or macOS. (On Windows only the client runs, and only its tests in `tests/test_windows.py`.) To send a pull request, fork the repository on GitHub and clone your fork instead.
+You need git and Python 3.9 or newer, on Linux or macOS. On Windows only the client runs. To send a pull request, fork the repository on GitHub and clone your fork instead.
 
 ```bash
 git clone https://github.com/ApoorvSaxena0109/runthere.git
@@ -50,6 +50,14 @@ Do not skip the pip upgrade: old versions of pip cannot install this project in 
 With the environment active, `runthere` and `python -m runthere` run the code in `src/`. Restart `runthere serve` after changing code that the worker runs.
 
 ## Run the tests
+
+On Windows, run the same command as the Windows CI job from the repository root. It includes the Windows suite and client checks that can run without a local worker.
+
+```powershell
+python -m unittest discover -s tests -p "test_windows.py" -v
+```
+
+On Linux or macOS, run the full suite from the repository root.
 
 ```bash
 python -m unittest discover -s tests

@@ -99,6 +99,7 @@ class ProgramTests(unittest.TestCase):
         self.assertIn("runthere serve --docker python:3", said.getvalue())
 
 
+@unittest.skipIf(os.name == "nt", "Windows name matching takes precedence over the simulated macOS platform")
 class MacNameTests(unittest.TestCase):
     def test_a_name_in_other_capitals_or_accent_form_was_uploaded(self):
         for sent, named in (("Data.txt", "data.txt"), ("caf\u00e9", "cafe\u0301")):
