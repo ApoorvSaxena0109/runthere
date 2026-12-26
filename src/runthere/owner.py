@@ -846,9 +846,11 @@ def apply_flags(control: Control, server) -> None:
 
 
 def _job_event(job: dict, message: str) -> None:
-    # A closed terminal must not prevent recording a state transition.
+    # Not on stdout: a process that runs jobs may print a result there for another
+    # program to read. A closed terminal must not prevent recording a state transition.
     with contextlib.suppress(OSError, ValueError):
-        print(f"[{time.strftime('%H:%M:%S')}] job {job.get('id')} {message}", flush=True)
+        print(f"[{time.strftime('%H:%M:%S')}] job {job.get('id')} {message}",
+              file=sys.stderr, flush=True)
 
 
 def note_job_state(control: Control, job: dict, changes: dict) -> None:
