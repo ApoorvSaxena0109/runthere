@@ -53,7 +53,7 @@ If a skills directory is a link to a missing target, the install names the broke
 
 **5. Check.** Paste this to the agent:
 
-```text
+```prompt
 Run `runthere check`. Then run this project's tests on another machine with runthere and tell me the result.
 If this computer is not paired yet, stop and tell me. I will pair it myself.
 ```

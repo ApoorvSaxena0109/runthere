@@ -7,6 +7,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 ### Added
 
 - `jobs` shows exit codes and run times in the table for one or several workers. Thanks to [karabarez](https://github.com/karabarez) ([#38](https://github.com/ApoorvSaxena0109/runthere/pull/38)).
+- The documentation site has Copy buttons for PowerShell commands and the coding agent prompt ([#140](https://github.com/ApoorvSaxena0109/runthere/issues/140)).
 
 ### Changed
 

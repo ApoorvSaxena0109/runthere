@@ -73,6 +73,15 @@ class BuildTests(unittest.TestCase):
             "security-policy.html", "contributing.html", "code-of-conduct.html",
             "changelog.html"})
 
+    def test_copy_buttons_for_powershell_and_the_agent_prompt(self):
+        windows = (self.out / "getting-started.html").read_text(encoding="utf-8")
+        agents = (self.out / "agents.html").read_text(encoding="utf-8")
+        for command in ("py -m pip install --user pipx", "mkdir runthere-test"):
+            self.assertIn('data-copy><pre tabindex="0"><code>' + command, windows)
+        self.assertIn('data-copy="prompt"><pre tabindex="0"><code>Run `runthere check`', agents)
+        for lang in ("text", ""):
+            self.assertNotIn("data-copy", build.code_block(lang, "sample output"))
+
     def test_internal_links_work_under_the_project_path(self):
         checked = 0
         for name, page in self.pages.items():
