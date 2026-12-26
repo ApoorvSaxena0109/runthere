@@ -41,6 +41,7 @@ The reply is one JSON object. **While `next` is not null, run it, as given.** Th
 - If `state` is `succeeded` but `exit_code` is 125, the job did its work and only the download is incomplete (`error` says why). Do not run it again: fetch what is missing with `runthere pull JOB_ID PATH --json --max-wait 90`.
 - Once `run --detach` has submitted the job (`job` is set), `next` is null. Pick the job up with `runthere wait JOB_ID --json --max-wait 90`, where `JOB_ID` is `job.id`; give it the same `-o`.
 - A local file that differs from what the job started with is not overwritten; `error.type` is `conflict`. To compare, fetch the job's version into a new folder: `runthere pull JOB_ID PATH --into DIR --json`.
+- `output_tail` holds only the end of the output. The first compile error or failing test is often further up: once the job has finished, `runthere logs JOB_ID` (without `--json`) prints the whole log, so search it before guessing at the cause or running the job again, for example by piping it to `grep -n -m 20 -i error`.
 - `runthere jobs JOB_ID --json` lists what a job changed. `runthere cancel JOB_ID --json` stops it. `runthere jobs --json` lists the newest 20 jobs, the latest last.
 - While a job is running, `output_tail` contains at most the last 10 lines and 2 KB, even with `runthere logs JOB_ID --tail 200 --json`. Run that command again after the job finishes to see more.
 

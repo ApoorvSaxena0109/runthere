@@ -233,6 +233,10 @@ class SkillTests(unittest.TestCase):
         for phrase in ("--timeout SECONDS", "`timeout`", "124", "runthere cancel JOB_ID --json"):
             self.assertIn(phrase, self.text)
 
+    def test_it_says_how_to_see_earlier_output(self):
+        for phrase in ("`output_tail` holds only the end", "`runthere logs JOB_ID`", "grep -n"):
+            self.assertIn(phrase, self.text)
+
     def test_it_keeps_agents_away_from_pairing_and_the_default(self):
         for command in re.findall(r"(?m)^(runthere [^\n]*)$", self.text):
             self.assertNotIn(command.split()[1], ("pair", "login", "token", "new-token", "use"))

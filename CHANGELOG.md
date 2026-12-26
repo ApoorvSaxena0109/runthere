@@ -39,6 +39,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 - `pull --json` on a queued or running job now gives a `wait` command in `next`.
 - `agent show --short` forbids the same commands as the full skill, names `-o` and `--host`, and says that exit code 75 can be a failed job's own.
 - The agent skill says when to pass `run --timeout` and how to stop a stuck job.
+- The agent skill says how to search the whole output of a finished job.
 
 ## [0.1.2] - 2026-12-26
 
