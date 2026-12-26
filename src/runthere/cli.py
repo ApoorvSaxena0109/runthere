@@ -501,10 +501,12 @@ def cmd_new_token(args) -> int:
     directory = server_dir()
     listen = read_json(directory / "listen.json", {"bind": "0.0.0.0", "port": DEFAULT_PORT})
     ip, others = args.ip, []
-    if not ip:
+    port = args.port or listen["port"]
+    if ip:
+        ip, port = split_address(ip, port)  # --ip may carry the port, as in pair/address
+    else:
         ip, *others = (system.local_addresses() if listen["bind"] == "0.0.0.0"
                        else [listen["bind"]])
-    port = args.port or listen["port"]
     fingerprint = security.ensure_certificate(directory)[2]
     label = args.name or "created on this machine"
     token_id, secret, expires = WorkerAuth(directory).issue(label, args.token_days)
@@ -703,8 +705,14 @@ def cmd_forget(args) -> int:
     with changing_hosts() as config:
         if config["hosts"].pop(args.name, None) is None:
             raise RunthereError(f"no saved worker called {args.name!r} (see `runthere hosts`)", "usage")
-        if config["default"] == args.name:
+        changed = config["default"] == args.name
+        if changed:
             config["default"] = next(iter(config["hosts"]), None)
+    if changed:
+        if config["default"] is None:
+            say("No default worker remains.")
+        else:
+            say(f"Default worker is now '{config['default']}'.")
     label = f"{portable.user_name()}@{socket.gethostname()}"
     say(f"Forgot '{args.name}'. Its token stays valid until revoked. To end this machine's "
         "access too, run on that machine:\n"
@@ -1484,6 +1492,18 @@ def command_text(job: dict) -> str:
     return download.printable(shlex.join(job["command"]))
 
 
+def print_jobs(jobs: list, width: int = 0) -> None:
+    prefix = f"{'WORKER':<{width}}" if width else ""
+    print(f"{prefix}{'ID':<14}{'STATE':<11}{'CREATED':<18}{'EXIT':<7}{'TIME':<9}COMMAND")
+    for job in jobs:
+        prefix = f"{job['worker']:<{width}}" if width else ""
+        start, end = job.get("started"), job.get("finished")
+        elapsed = owner.duration(end - start) if start is not None and end is not None else ""
+        code = job.get("exit_code")
+        print(f"{prefix}{job['id']:<14}{job['state']:<11}{when(job['created']):<18}"
+              f"{code if code is not None else '':<7}{elapsed:<9}{command_text(job)[:60]}")
+
+
 def cmd_jobs(args) -> int:
     if args.job_id:
         return show_job(args)
@@ -1497,9 +1517,7 @@ def cmd_jobs(args) -> int:
     if not jobs:
         say("No jobs.")
         return 0
-    print(f"{'ID':<14}{'STATE':<11}{'CREATED':<18}COMMAND")
-    for job in jobs:
-        print(f"{job['id']:<14}{job['state']:<11}{when(job['created']):<18}{command_text(job)[:60]}")
+    print_jobs(jobs)
     return 0
 
 
@@ -1531,10 +1549,7 @@ def all_jobs(args, config: dict) -> int:
         say("No jobs.")
         return 0
     width = max(8, *(len(name) + 2 for name in names))
-    print(f"{'WORKER':<{width}}{'ID':<14}{'STATE':<11}{'CREATED':<18}COMMAND")
-    for job in jobs:
-        print(f"{job['worker']:<{width}}{job['id']:<14}{job['state']:<11}"
-              f"{when(job['created']):<18}{command_text(job)[:60]}")
+    print_jobs(jobs, width)
     return 0
 
 
@@ -1651,13 +1666,35 @@ def cmd_cancel(args) -> int:
     return 0
 
 
+def remove_job(args, job_id: str) -> None:
+    worker, _ = connect_for(args, job_id)
+    with known_job(args, job_id):
+        worker.remove(job_id)
+    records.forget(job_id)
+    say(f"Removed {job_id} from the worker.")
+
+
 def cmd_rm(args) -> int:
-    worker, _ = connect_for(args, args.job_id)
-    with known_job(args, args.job_id):
-        worker.remove(args.job_id)
-    records.forget(args.job_id)
-    args.out.data["removed"] = args.job_id
-    say(f"Removed {args.job_id} from the worker.")
+    if len(args.job_ids) == 1:
+        remove_job(args, args.job_ids[0])
+        args.out.data["removed"] = args.job_ids[0]
+        return 0
+
+    removed = []
+    failed = []
+    for job_id in args.job_ids:
+        try:
+            remove_job(args, job_id)
+        except (RunthereError, OSError) as exc:
+            if isinstance(exc, OSError) and portable.closed_pipe(exc):
+                raise
+            failed.append({"id": job_id, "message": str(exc)})
+            say(f"runthere: {job_id}: {exc}")
+        else:
+            removed.append(job_id)
+    args.out.data.update(removed=removed, failed=failed)
+    if failed:
+        raise RunthereError(f"Could not remove {len(failed)} of {len(args.job_ids)} jobs.", "conflict")
     return 0
 
 
@@ -1917,9 +1954,12 @@ def build_parser() -> Parser:
                      help="where to download to (default: the project the job came from)")
     json_option(sub)
     for name, handler, help_text in (("cancel", cmd_cancel, "stop a job"),
-                                     ("rm", cmd_rm, "delete a finished job from the worker")):
+                                     ("rm", cmd_rm, "delete finished jobs from the worker")):
         sub = remote(name, handler, help_text)
-        sub.add_argument("job_id", help=JOB_ID)
+        if name == "rm":
+            sub.add_argument("job_ids", metavar="JOB_ID", nargs="+", help=JOB_ID)
+        else:
+            sub.add_argument("job_id", help=JOB_ID)
         json_option(sub)
     parser.commands = commands.choices
     return parser

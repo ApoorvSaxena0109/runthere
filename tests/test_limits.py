@@ -93,7 +93,9 @@ class PriorityTests(JobCase):
 
     @unittest.skipUnless(os.path.exists("/proc/self/autogroup"), "no scheduler autogroups")
     def test_the_session_of_a_job_is_lowered_as_a_whole(self):
-        log = self.run_job(["sh", "-c", "sleep 0.5; cat /proc/self/autogroup"])[1]
+        # Lowering can take a moment when other processes are doing the same.
+        log = self.run_job(["sh", "-c", "for i in $(seq 50); do grep -q 'nice 10' /proc/self/autogroup "
+                            "&& break; sleep 0.1; done; cat /proc/self/autogroup"])[1]
         self.assertTrue(log.strip().endswith(b"nice 10"), log)
 
 

@@ -6,7 +6,7 @@ import os
 import unittest
 from unittest import mock
 
-from runthere import cli
+from runthere import cli, security
 from runthere.client import Worker, pair
 from runthere.store import home, server_dir
 from test_first_run import Command
@@ -65,6 +65,15 @@ class WordTests(Command):
         code, _, err = self.run_command("run", "--", "")
         self.assertEqual(code, ERROR)
         self.assertIn("nothing to run", err)
+
+    def test_new_token_splits_a_port_given_with_the_address(self):
+        code, out, err = self.run_command("new-token", "--ip", "127.0.0.1:47821")
+        self.assertEqual(code, 0, err)
+        self.assertIn("for 127.0.0.1:47821;", err)
+        self.assertNotIn("47821:47821", err)
+        token = next(line for line in out.splitlines() if line.startswith("rt_"))
+        self.assertEqual((security.decode_token(token)["host"],
+                          security.decode_token(token)["port"]), ("127.0.0.1", 47821))
 
     def test_an_address_with_a_space_is_refused_plainly(self):
         code, _, err = self.run_command("pair", "--ip", "not a host", "--code", "AAAA-AAAA")

@@ -14,7 +14,7 @@ from . import portable
 
 
 def home() -> Path:
-    return Path(os.environ.get("RUNTHERE_HOME") or Path.home() / ".runthere")
+    return Path(os.environ.get("RUNTHERE_HOME") or Path.home() / ".runthere").absolute()
 
 
 FLUSH_AT_ONCE = 16  # flushes that wait together share the disk's work
