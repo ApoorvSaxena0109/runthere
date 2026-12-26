@@ -156,6 +156,33 @@ class InstallTests(AgentCase):
                                   if not p.is_symlink()], [])
                 path.unlink()
 
+    def check_broken_skills_link(self, link: Path, *args):
+        self.require_symlinks()
+        link.parent.mkdir(parents=True, exist_ok=True)
+        target = self.root / "missing"
+        link.symlink_to(target, target_is_directory=True)
+        original = os.readlink(link)
+
+        result = self.cli("install", *args, "--json")
+        self.assertEqual(result.returncode, 125, result.stderr)
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(os.readlink(link), original)
+        self.assertFalse(target.exists())
+
+        message = f"{link} points nowhere; repair the link or remove it and try again"
+        self.assertIn(message, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["error"], {"type": "usage", "message": message})
+
+    def test_a_broken_claude_skills_link(self):
+        self.check_broken_skills_link(self.claude.parent)
+
+    def test_a_broken_shared_skills_link(self):
+        self.check_broken_skills_link(self.shared.parent)
+
+    def test_a_broken_ancestor_of_the_dir(self):
+        link = self.root / "other"
+        self.check_broken_skills_link(link, "--dir", str(link / "skills"))
+
     def test_one_copy_into_another_folder(self):
         folder = self.root / "skills"
         self.install("--dir", str(folder))
