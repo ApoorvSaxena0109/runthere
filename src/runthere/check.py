@@ -8,7 +8,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import RunthereError, Unreachable, access, system, upload
+from . import RunthereError, Unreachable, __version__, access, system, upload
 from .client import ADDRESS_REPLACED
 from .download import printable
 from .report import size_text
@@ -20,7 +20,7 @@ NONSENSE = "the worker sent a reply that makes no sense"
 
 
 def here(folder: Path, with_tools: bool = True) -> dict:
-    facts = system.describe(folder)
+    facts = {**system.describe(folder), "version": __version__}
     if with_tools:
         facts["tools"], facts["tools_complete"] = system.tools()
     return facts
@@ -28,6 +28,8 @@ def here(folder: Path, with_tools: bool = True) -> dict:
 
 def _there(worker, name: str) -> dict:
     status = worker.status()
+    version = status.get("version")
+    status["version"] = version if isinstance(version, str) and version else None
     status["token"] = access.token_report(status, time.time())  # None from an older worker
     reply = worker.tools()
     found = reply.get("tools")
@@ -111,6 +113,8 @@ def overview(workers: list, directory: Path) -> dict:
             for key in ("os", "cpus", "load", "memory_gb", "disk_free_gb", "gpus", "power",
                         "running", "queued", "slots"):
                 found[key] = status[key]
+            version = status.get("version")
+            found["version"] = version if isinstance(version, str) and version else None
             found["paused"] = status.get("paused") is True
             found["refusing_on_battery"] = status.get("refusing_on_battery") is True
             found["refusing_on_disk"] = status.get("refusing_on_disk") is True
@@ -170,6 +174,13 @@ def _state(facts: dict) -> str:
     return f"{word} ({facts['running']} running, {facts['queued']} queued)"
 
 
+def _version_warning(mine: dict, there: dict) -> str | None:
+    local, remote = mine.get("version"), there.get("version")
+    if isinstance(local, str) and isinstance(remote, str) and local and remote and local != remote:
+        return f"Warning: runthere versions differ (here {local}, there {remote})."
+    return None
+
+
 def _limits(there: dict) -> str:
     """The limits in force there."""
     given = there.get("limits")
@@ -192,6 +203,7 @@ def render(data: dict) -> list[str]:
     rows = [("", "here", "there")]
     for label, text in (("system", lambda f: f["os"]), ("CPU", _cpu), ("memory", _memory),
                         ("disk", lambda f: f"{f['disk_free_gb']} GB free"), ("GPU", _gpu),
+                        ("version", lambda f: f.get("version") or "unknown"),
                         ("power", _power)):
         rows.append((label, text(mine), text(there)))
     for tool in system.TOOL_NAMES:
@@ -201,6 +213,9 @@ def render(data: dict) -> list[str]:
     lines = [f"worker '{there['name']}' ({there['address']}): {_state(there)}, "
              f"{there['slots']} slot(s)"]
     lines += [f"  {label:<8}{left:<{width}}{right}" for label, left, right in rows]
+    warning = _version_warning(mine, there)
+    if warning:
+        lines.append(warning)
     token = there.get("token")
     if token:
         lines.append(f"  your access: {access.until(token['expires'], token['hard_expires'])}")
@@ -246,15 +261,20 @@ def render_overview(data: dict) -> list[str]:
             text = f"{what}: {short}"
         else:
             try:
-                text = f"{_state(worker):<30}{summary(worker)}"
+                version = worker.get("version") or "unknown"
+                text = f"{_state(worker):<30}{summary(worker)}  runthere {version}"
             except (KeyError, TypeError, ValueError):
                 text = f"error: {NONSENSE}"
         lines.append(f"{mark} {worker['name']:<{width}}{text}")
+        warning = _version_warning(data["here"], worker)
+        if warning:
+            lines.append(f"    {warning}")
         if not worker["error"] and worker.get("docker_image"):
             lines.append(f"    Jobs run in the Docker image {_image(worker)}")
         token = worker.get("token")
         if token and token["warning"]:
             lines.append(f"    Warning: {token['warning']}")
-    lines.append(f"  {'here':<{width}}{'':<30}{summary(data['here'])}")
+    version = data["here"].get("version") or "unknown"
+    lines.append(f"  {'here':<{width}}{'':<30}{summary(data['here'])}  runthere {version}")
     lines.append("For the link speed, tools and upload size of one: runthere check --host NAME")
     return lines
