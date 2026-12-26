@@ -211,20 +211,22 @@ class DownloadTests(unittest.TestCase):
 
     @unittest.skipUnless(ON_WINDOWS, "a POSIX rename replaces read-only files")
     def test_a_read_only_file_is_left_and_reported_at_once(self):
-        target = self.out / "locked"
+        target = self.out / "read only file"
         target.write_bytes(b"old")
         os.chmod(target, 0o444)
         self.addCleanup(os.chmod, target, 0o666)
-        worker = FakeWorker({"locked": b"new"})
+        worker = FakeWorker({"read only file": b"new"})
         worker.files = lambda job, request: {
-            "files": [{"path": "locked", "size": 3, "mode": 0o644, "sha256": digest_of(b"new"),
+            "files": [{"path": "read only file", "size": 3, "mode": 0o644, "sha256": digest_of(b"new"),
                        "status": "modified", "before": digest_of(b"old")}],
             "deleted": [], "unmatched": []}
         started = time.monotonic()
-        report = self.fetch(worker, "locked")
+        report = self.fetch(worker, "read only file")
         self.assertLess(time.monotonic() - started, 5)
-        self.assertEqual([path for path, _ in report.conflicts], ["locked"])
-        self.assertEqual(self.written(), {"locked": b"old"})
+        self.assertEqual([path for path, _ in report.conflicts], ["read only file"])
+        self.assertIn("local file is read-only", report.conflicts[0][1])
+        self.assertIn('attrib -r "read only file"', report.conflicts[0][1])
+        self.assertEqual(self.written(), {"read only file": b"old"})
 
     def test_a_second_download_of_a_file_is_turned_away(self):
         data = b"new contents"

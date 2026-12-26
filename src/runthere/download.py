@@ -504,6 +504,15 @@ def _new_mode(mode: int) -> int:
     return manifest.permissions(mode) & ~mask | 0o600
 
 
+def _is_read_only_file(path: Path) -> bool:
+    """Whether Windows marks an existing regular file as read-only."""
+    try:
+        info = path.stat()
+    except OSError:
+        return False
+    return stat.S_ISREG(info.st_mode) and not info.st_mode & stat.S_IWRITE
+
+
 def _receive(response, plan: _Wanted, offset: int, deadline: float | None,
              plans: list) -> bool:
     """Take one file from the stream and put it in place; False if it did not verify."""
@@ -561,6 +570,12 @@ def _receive(response, plan: _Wanted, offset: int, deadline: float | None,
             portable.replace(partial, plan.target)
         except OSError as exc:
             partial.unlink(missing_ok=True)
+            if (os.name == "nt" and isinstance(exc, PermissionError)
+                    and _is_read_only_file(plan.target)):
+                path = plan.path.replace("/", "\\")
+                raise _Conflict(
+                    f'local file is read-only; clear the attribute with `attrib -r "{path}"`'
+                ) from None
             raise _Conflict(f"cannot write it: {exc.strerror}") from None
         except _Conflict:
             partial.unlink(missing_ok=True)
