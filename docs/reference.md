@@ -50,7 +50,7 @@ One `serve` runs per `RUNTHERE_HOME`.
 
 ### `runthere code`
 
-Open pairing again with a new code. Accepts `--code-ttl`, `--token-days`, `--max-days` and `--no-renew`. It says so when `serve` is not running on this machine.
+Open pairing again with a new code. Accepts `--code-ttl`, `--token-days`, `--max-days` and `--no-renew`. While `serve` is running on this machine, it also prints the address and the `pair` command to run on the other machine, as `serve` does; otherwise it says that `serve` is not running.
 
 ### `runthere new-token`
 
@@ -120,11 +120,13 @@ Keep the worker running without a terminal: a systemd user service on Linux (`~/
 | `--tunnel USER@HOST` | none | Keep `ssh -R` to that server open; the worker then listens on `127.0.0.1`. Needs a key login that works without typing anything |
 | `--stay-awake` | off | Do not sleep while on mains power |
 | `--bind ADDRESS`, `--port N` | what `serve` last used | |
+| `--no-boot`, `--no-tunnel`, `--no-stay-awake`, `--no-docker` | | Turn that setting of the installed service off |
+| `--reset` | off | Use the defaults for every setting not given; the address and port stay as last used |
 | `--slots N`, `--docker IMAGE`, `--docker-gpus`, `--docker-network none` | as for `serve` | |
-| [Limits on jobs](#limits-on-jobs) | as for `serve` | Written into the service file; `install` without them goes back to the defaults |
+| [Limits on jobs](#limits-on-jobs) | as for `serve` | Written into the service file |
 | `--yes` | off | Do not ask |
 
-`serve` options not listed here keep their defaults. The variables a job would inherit (such as `PATH`) are copied from your shell into the service file, leaving out names that look like secrets. On Linux, logs are in `journalctl --user -u runthere.service`; on macOS, in `server/service.log` under `RUNTHERE_HOME`, which is not rotated.
+When the service is already installed, a setting that is not given stays as it is there; the defaults above are for a first install and for `--reset`. `serve` options not listed here keep their defaults. The variables a job would inherit (such as `PATH`) are copied from your shell into the service file, leaving out names that look like secrets. On Linux, logs are in `journalctl --user -u runthere.service`; on macOS, in `server/service.log` under `RUNTHERE_HOME`, which is not rotated.
 
 ### `runthere service status`, `runthere service remove`
 
@@ -258,7 +260,7 @@ For builds that reuse what they made last time:
 runthere run --workspace --tail 30 -- make
 ```
 
-Runs of the same folder from the same client then use one folder on the worker, at the same path each time. Before a job, the files you changed are written into it, the ones you removed from the project are deleted from it, and everything else that earlier jobs made stays. A changed file gets the worker's time, so a build tool sees it as newer than what it built even if the two clocks differ. An unchanged one keeps its time, and so does a file that already holds your content, such as an output you downloaded. An uploaded file that a job changed or deleted is put back to your version, and counts as older than the files you have since changed. The exception is a file that a job made and that you have since only downloaded: when a later job changes it, the job's version stays, until you edit your copy.
+Runs of the same folder from the same client then use one folder on the worker, at the same path each time. Before a job, the files you changed are written into it, the ones you removed from the project are deleted from it (a file that is still there but that the ignore rules now exclude is not: the workspace keeps its copy, which is no longer treated as uploaded, and which `--changed` leaves alone until a job changes it; the worker is sent fingerprints of the excluded paths, not their names), and everything else that earlier jobs made stays. A changed file gets the worker's time, so a build tool sees it as newer than what it built even if the two clocks differ. An unchanged one keeps its time, and so does a file that already holds your content, such as an output you downloaded. An uploaded file that a job changed or deleted is put back to your version, and counts as older than the files you have since changed. The exception is a file that a job made and that you have since only downloaded: when a later job changes it, the job's version stays, until you edit your copy.
 
 - One such job at a time: a second one is refused while the first is unfinished (the same command on the same files attaches to it).
 - The job's results are what is in the folder when it ends, so `--changed` and the count of changed files include what earlier runs left there.
@@ -291,7 +293,7 @@ Print a job's output. `-f`, `--follow` streams until it ends; `--tail N` prints 
 
 ### `runthere pull JOB_ID [PATH...]`
 
-Download files or folders from a finished job, or with `--changed` everything it added or modified, if it succeeded; from a job that did not, name the paths. `--into DIR` chooses the destination (default: the job's project).
+Download files or folders from a finished job, or with `--changed` everything it added or modified, if it succeeded; from a job that did not, name the paths. `--into DIR` chooses the destination (default: the job's project). `--max-wait SECONDS` returns after that long with exit 75; the same `pull` again gets the rest (see [Time limits](#time-limits)).
 
 ### Getting results
 
@@ -356,7 +358,7 @@ Some networks do not allow such searches: on a network that is not yours, ask fi
 
 ## Time limits
 
-`--max-wait` on `run` and `wait` is a budget for the whole command, counted from its start: reading and uploading the project, waiting for the job and downloading results. When it runs out, the command exits 75 and can be run again to get further (except in the case below): `wait` for a job that exists, or the same `run` if it ran out during the upload. If nothing at all got further, for example because one file is too large to send in that time, it exits 125 with a `transfer` error instead, so that a loop cannot go on for ever.
+`--max-wait` on `run`, `wait` and `pull` is a budget for the whole command, counted from its start: reading and uploading the project, waiting for the job and downloading results. When it runs out, the command exits 75 and can be run again to get further (except in the case below): `wait` for a job that exists, the same `run` if it ran out during the upload, or the same `pull`. If nothing at all got further, for example because one file is too large to send in that time, it exits 125 with a `transfer` error instead, so that a loop cannot go on for ever.
 
 If it runs out while the worker is taking the job (the request is sent and not yet answered), `run` also exits 125 with a `transfer` error: `state` is null, the job may have been created and `next` is `runthere jobs --json`. Look there before running the command again. runthere 0.1.0 reports `not_submitted` at that moment although the job may exist.
 
@@ -382,7 +384,7 @@ It can be exceeded by a few seconds: a request already under way gets at least 3
 
 Error types: `usage`, `unreachable`, `auth` (no token, or it was refused), `certificate`, `busy` (also: the worker's owner has paused it, or it is on battery), `not_found`, `conflict`, `too_large`, `transfer` and `internal`.
 
-**`next`.** Run it, and what it returns, until it is null; this comes to an end once the job does. Note `ok`, `error`, `conflicts` and `skipped` of a `run`, `wait` or `pull` reply first: a `jobs`, `logs` or `check` reply only adds detail and does not repeat them. It is `wait` while a job is unfinished (or the same `run` if the time ran out during the upload; once `run --detach` has submitted the job it is null, so pick the job up with `runthere wait JOB_ID --json --max-wait 90`), `logs --tail 200` after a failed job whose output was cut, `jobs JOB_ID` after a conflict, a skipped file, a path that was not there (unless the job did not succeed and changed nothing) or too many changes, and `check` when the worker cannot be reached, refuses the token or a transfer got no further. A `transfer` error after which a job may have been created leads to `jobs` instead. When waiting loses the worker, `error.message` ends with the `runthere wait` command that resumes. A `check` never suggests anything. `next` never cancels or removes a job, and never adds `--new` or `--follow`.
+**`next`.** Run it, and what it returns, until it is null; this comes to an end once the job does. Note `ok`, `error`, `conflicts` and `skipped` of a `run`, `wait` or `pull` reply first: a `jobs`, `logs` or `check` reply only adds detail and does not repeat them. It is `wait` while a job is unfinished (or the same `run` if the time ran out during the upload, and the same `pull` if it ran out during a `pull`; once `run --detach` has submitted the job it is null, so pick the job up with `runthere wait JOB_ID --json --max-wait 90`), `logs --tail 200` after a failed job whose output was cut, `jobs JOB_ID` after a conflict, a skipped file, a path that was not there (unless the job did not succeed and changed nothing) or too many changes, and `check` when the worker cannot be reached, refuses the token or a transfer got no further. A `transfer` error after which a job may have been created leads to `jobs` instead. When waiting loses the worker, `error.message` ends with the `runthere wait` command that resumes. A `check` never suggests anything. `next` never cancels or removes a job, and never adds `--new` or `--follow`.
 
 ## Exit codes
 

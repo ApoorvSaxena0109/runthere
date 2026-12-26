@@ -85,6 +85,57 @@ class NextTests(JsonCase):
         self.assertEqual(last["downloaded"], ["out"])
         self.assertEqual((self.project / "out").read_text(), "done\n")
 
+    def test_a_wait_keeps_the_tail_that_was_asked_for(self):
+        for tail, shown in (("2", "3\n4\n"), ("0", "")):
+            with self.subTest(tail=tail):
+                first = self.json("run", "--json", "--new", "--max-wait", "2", "--tail", tail,
+                                  "--", "sh", "-c", "seq 1 4; sleep 5")
+                job = first["job"]["id"]
+                self.assertEqual(first["exit_code"], 75)
+                self.assertEqual(shlex.split(first["next"]), [
+                    "runthere", "wait", job, "--json", "--max-wait", "2", "--tail", tail])
+                again = self.json(*shlex.split(first["next"])[1:])  # still running, or done
+                if again["next"]:
+                    self.assertIn(f"--tail {tail}", again["next"])
+                self.assertEqual(self.follow(again)[-1]["output_tail"], shown)
+
+    def test_the_resume_commands_for_a_person_keep_the_tail(self):
+        first = self.cli("run", "--max-wait", "2", "--tail", "7", "--", "sleep", "8")
+        self.assertEqual(first.returncode, 75, first.stderr)
+        said = [line for line in first.stderr.splitlines() if "runthere wait " in line]
+        self.assertEqual(len(said), 2, first.stderr)  # if interrupted, and check again
+        for line in said:
+            self.assertIn("--tail 7", line)
+        job = said[-1].split("runthere wait ")[1].split()[0]
+        again = self.cli("wait", job, "--max-wait", "1", "--tail", "0")
+        self.assertEqual(again.returncode, 75, again.stderr)
+        self.assertIn("--max-wait 1 --tail 0", again.stderr)
+
+    def test_a_pull_of_an_unfinished_job_is_sent_to_wait(self):
+        running = self.detached("sleep 4; mkdir -p out; echo done > out/a")
+        queued = self.detached("echo two > two")
+        into = self.root / "into"
+        into.mkdir()
+        for job, state in ((running, "running"), (queued, "queued")):
+            with self.subTest(state=state):
+                reply = self.json("pull", job, "two", "--changed", "--into", str(into),
+                                  "--host", "box", "--json")
+                self.assertEqual((reply["exit_code"], reply["state"], reply["error"]["type"]),
+                                 (125, state, "busy"))
+                self.assertEqual(shlex.split(reply["next"]), [
+                    "runthere", "wait", job, "--json", "--host", "box", "--max-wait", "90",
+                    "-o", "two", "--changed", "--into", str(into)])
+        limited = self.json("pull", running, "out", "--json", "--max-wait", "30")
+        self.assertEqual(shlex.split(limited["next"]), [
+            "runthere", "wait", running, "--json", "--max-wait", "30", "-o", "out",
+            "--into", str(self.project)])
+        last = self.follow(limited)[-1]
+        self.assertEqual((last["exit_code"], last["downloaded"]), (0, ["out/a"]))
+
+    def detached(self, script: str) -> str:
+        """The ID of a job that was submitted and not waited for."""
+        return self.ok("run", "--detach", "--", "sh", "-c", script).strip()
+
     def test_a_failing_job(self):
         first = self.json("run", "--json", "--", "sh", "-c", "seq 1 500; exit 3")
         job = first["job"]["id"]
@@ -218,6 +269,39 @@ class BudgetTests(JsonCase):
         self.assertEqual((first["exit_code"], first["error"]["type"]), (125, "transfer"))
         self.assertEqual(first["next"], "runthere check --json")
         self.assertEqual(len(self.follow(first)), 2)
+
+
+    def test_a_pull_cut_short_is_finished_by_pull(self):
+        _, job = self.run_job("echo 1 > a; echo 2 > b")
+        release = self.slow_send("b")
+        first = self.json("pull", job, "a", "b", "--json", "--max-wait", "2")
+        self.assertEqual((first["exit_code"], first["state"], first["error"]),
+                         (75, "succeeded", None))
+        self.assertEqual(first["downloaded"], ["a"])
+        self.assertEqual(shlex.split(first["next"]), [
+            "runthere", "pull", job, "a", "b", "--json", "--max-wait", "2",
+            "--into", str(self.project)])
+        release.set()
+        last = self.follow(first)[-1]
+        self.assertEqual((last["exit_code"], last["downloaded"], last["unchanged_total"]),
+                         (0, ["b"], 1))
+
+    def test_a_pull_that_gets_nowhere_ends(self):
+        _, job = self.run_job("echo 1 > a")
+        self.slow_send("a")
+        first = self.json("pull", job, "a", "--json", "--max-wait", "2")
+        self.assertEqual((first["exit_code"], first["error"]["type"], first["downloaded"]),
+                         (125, "transfer", []))
+        self.assertEqual(first["next"], "runthere check --json")
+        self.assertEqual(len(self.follow(first)), 2)
+
+    def test_a_person_is_told_how_to_pull_the_rest(self):
+        _, job = self.run_job("echo 1 > a; echo 2 > b")
+        self.slow_send("b")
+        result = self.cli("pull", job, "a", "b", "--max-wait", "2")
+        self.assertEqual(result.returncode, 75, result.stderr)
+        self.assertIn(f"runthere pull {job} a b --max-wait 2 --into", result.stderr)
+        self.assertEqual((self.project / "a").read_text(), "1\n")
 
 
 class EnvelopeTests(JsonCase):

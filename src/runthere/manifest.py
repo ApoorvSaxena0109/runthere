@@ -130,6 +130,11 @@ def ignored(relative: str, patterns: list[str]) -> bool:
     return bool(rooted) and any(_rooted(relative, pattern) for pattern in rooted)
 
 
+def tag(path: str) -> str:
+    """What a worker is told of a path that was left out, instead of its name."""
+    return hashlib.sha256(path.encode("utf-8", "surrogatepass")).hexdigest()[:32]
+
+
 def _left_out(relative: str, patterns: list[str]) -> bool:
     """Whether an upload leaves this out."""
     if ignored(relative, patterns):

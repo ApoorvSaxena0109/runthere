@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import secrets
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -174,10 +175,30 @@ def _state(facts: dict) -> str:
     return f"{word} ({facts['running']} running, {facts['queued']} queued)"
 
 
+UPDATE_GUIDE = "https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#update"
+
+
+def version_advice(here: str, there: str, name: str = "The worker") -> str:
+    """Which of two differing versions to upgrade, and how."""
+    mine, theirs = (tuple(int(n) for n in re.findall(r"\d+", v)) for v in (here, there))
+    # A development or pre-release version is not ordered by its numbers alone.
+    plain = all(re.fullmatch(r"\d+(\.\d+)*", v) for v in (here, there))
+    if plain and theirs < mine:
+        advice = (f"{name} is older: upgrade runthere there, then restart `runthere serve` or "
+                  "run `runthere service install` again there.")
+    elif plain and mine < theirs:
+        advice = "This computer is older: upgrade runthere here."
+    else:
+        advice = ("Upgrade the older one; on a worker, then restart `runthere serve` or run "
+                  "`runthere service install` again.")
+    return f"{advice} See {UPDATE_GUIDE}"
+
+
 def _version_warning(mine: dict, there: dict) -> str | None:
     local, remote = mine.get("version"), there.get("version")
     if isinstance(local, str) and isinstance(remote, str) and local and remote and local != remote:
-        return f"Warning: runthere versions differ (here {local}, there {remote})."
+        return (f"Warning: runthere versions differ (here {local}, there {remote}). "
+                + version_advice(local, printable(remote)))
     return None
 
 

@@ -86,9 +86,16 @@ pipx upgrade runthere
 brew upgrade runthere
 ```
 
-Restart `runthere serve` afterwards. Commands may still change between versions, so install the same code on both machines.
+Commands may still change between versions, so install the same code on both machines.
 
-A background service that runthere 0.1.0 set up from a Homebrew install points at a folder that `brew upgrade` removes. After upgrading, run `runthere service install` there again, with the same options.
+A worker that is already running keeps the old code until it is restarted. After upgrading the worker:
+
+- If you started `runthere serve` in a terminal, stop it with Ctrl+C and start it again.
+- If it runs as a [background service](#keep-the-worker-running) (`runthere service status` says), run `runthere service install` there again. It keeps the service's settings and asks before it restarts it.
+
+Unfinished jobs are lost by the restart, so let them finish first. Then run `runthere check` on the client: it shows the version here and on the worker, and warns if they differ.
+
+A background service that runthere 0.1.0 set up from a Homebrew install points at a folder that `brew upgrade` removes. After upgrading, run `runthere service install` there again.
 
 ## Windows
 
@@ -381,7 +388,7 @@ runthere service status    # is it running, and will it survive a logout or rest
 runthere service remove    # stop it and delete its files; tokens and job files stay
 ```
 
-What it cannot do: a closed lid, a flat battery, the desktop's own power settings or a person can still suspend the machine, and nothing can reach it then. Without `--stay-awake` an idle machine may also go to sleep. Without `--boot`, and always on macOS, it starts only once you log in. A machine that asks for a disk password at startup waits for someone to type it. After upgrading runthere, run `service install` again, with the same options.
+What it cannot do: a closed lid, a flat battery, the desktop's own power settings or a person can still suspend the machine, and nothing can reach it then. Without `--stay-awake` an idle machine may also go to sleep. Without `--boot`, and always on macOS, it starts only once you log in. A machine that asks for a disk password at startup waits for someone to type it. After upgrading runthere, run `service install` again. It keeps the settings of the installed service, except those you give anew: `--no-boot`, `--no-tunnel`, `--no-stay-awake` and `--no-docker` turn one off, and `--reset` goes back to the defaults.
 
 The service is new. Check `runthere service status` after the first restart and the first sleep of the worker.
 
@@ -426,6 +433,8 @@ runthere revoke <token-id>
 Revoking refuses new requests and cancels that token's jobs. `runthere revoke --all` withdraws every token and cancels a pairing code that has not been used.
 
 ## Uninstall
+
+Uninstalling on a client does not end its access: the tokens it was given stay valid on the workers until they expire, and one made with `--token-days 0` never does. So before you uninstall a client, on each worker it was paired with, run `runthere tokens`, find that computer's tokens and end each with `runthere revoke <token-id>`. See [Take access back](#take-access-back).
 
 1. If you installed the background service, run `runthere service remove` first: once runthere is gone, the command that removes it is gone too. Otherwise stop `runthere serve` with Ctrl+C. Uninstalling stops neither.
 2. Remove the program: `uv tool uninstall runthere` or `pipx uninstall runthere`.

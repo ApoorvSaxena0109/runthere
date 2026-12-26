@@ -256,6 +256,15 @@ class CheckCommandTests(ResultCommandCase):
         self.assertIn(f"version {__version__}", text)
         self.assertIn("runthere versions differ", text)
 
+    def test_the_warning_says_which_side_to_upgrade(self):
+        for version, said in (("0.0.9", "The worker is older: upgrade runthere there, then "
+                                        "restart `runthere serve`"),
+                              ("999.0", "This computer is older: upgrade runthere here")):
+            with self.subTest(version), mock.patch("runthere.server.__version__", version):
+                text = self.ok("check")
+            self.assertIn(said, text)
+            self.assertIn("getting-started.md#update", text)
+
     def test_worker_without_a_version_is_shown_as_unknown(self):
         with mock.patch("runthere.server.__version__", None):
             text = self.ok("check")

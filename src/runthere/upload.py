@@ -131,6 +131,8 @@ def submit(worker, directory: Path, command: list[str], env: dict | None = None,
     }
     if keep_workspace:  # one workspace for each folder this computer sends
         spec["workspace"] = hashlib.sha256(os.fsencode(project.root)).hexdigest()[:32]
+        # Still here, so the workspace keeps its copies. Their names stay on this computer.
+        spec["left_out"] = [manifest.tag(path) for path in project.left_out]
     # True while a request that may have made the job has had no answer.
     asked = {"unanswered": False}
     try:
