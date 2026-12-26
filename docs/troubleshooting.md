@@ -90,6 +90,10 @@ Messages from runthere start with `runthere:`. Find yours below. `runthere check
 | A job shows `lost` | It was waiting when `serve` stopped, or the worker crashed, was killed or lost power before the job ended; the job's output says whether it had started. A file that the job was writing may be cut short, and `-o` downloads it: check it before you use it. Only an empty one does not replace a file here that has content. A job that had not started has no files to download. Run the job again if that is safe. |
 | A job shows `cancelled` that nobody cancelled from here | Its output says why: the worker's owner cancelled it, `serve` was stopped while it ran, as at a reboot, or its token was revoked, or expired while it waited. |
 
+If the worker says it could not save the finished job record, the job still reports its exit code
+while that worker is running. After a restart it may show as `lost` because the final record never
+reached disk. Check the worker's free space and permissions before submitting more jobs.
+
 ## Getting results
 
 **`NOT written:`** Each path is followed by why: usually the job changed a file that also differs here, and your file was kept; it can also be that something stopped the write (permissions, or a file where a folder should be). The line after the list is a command that fetches the job's version into another folder, so you can compare the two. See [the rules](reference.md#getting-results).

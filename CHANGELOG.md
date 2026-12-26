@@ -17,6 +17,8 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ### Fixed
 
+- A job keeps its actual exit code when the worker cannot save its final record, and the worker reports the write failure ([#156](https://github.com/ApoorvSaxena0109/runthere/issues/156)).
+
 - A Docker daemon that hangs no longer blocks the worker while it cleans up after a job. Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#148](https://github.com/ApoorvSaxena0109/runthere/pull/148)).
 - On Linux, a job that started at the same moment as another could keep the full priority.
 - Pairing-code lifetime output now includes any remaining seconds instead of rounding down to whole minutes ([#178](https://github.com/ApoorvSaxena0109/runthere/issues/178)). Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#189](https://github.com/ApoorvSaxena0109/runthere/pull/189)).
