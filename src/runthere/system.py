@@ -18,7 +18,8 @@ from . import portable
 
 TOOLS_SCRIPT = Path(__file__).with_name("tools.sh")
 TOOL_NAMES = ("python3", "venv", "torch", "tensorflow", "jax", "numpy", "node", "gcc", "g++",
-              "clang", "make", "cmake", "cargo", "go", "java", "docker", "nvcc")
+              "clang", "make", "cmake", "cargo", "go", "java", "docker", "nvcc",
+              "git", "uv", "ffmpeg")
 TOOLS_SECONDS = 20
 POWER_SUPPLIES = Path("/sys/class/power_supply")
 
@@ -209,7 +210,8 @@ _VERSION = re.compile(r"[0-9]+\.[0-9]+(?:\.[0-9]+)*")
 _WINDOWS_TOOLS = (("node", "--version"), ("gcc", "--version"), ("g++", "--version"),
                   ("clang", "--version"), ("make", "--version"), ("cmake", "--version"),
                   ("cargo", "--version"), ("go", "version"), ("java", "-version"),
-                  ("docker", "--version"), ("nvcc", "--version"))
+                  ("docker", "--version"), ("nvcc", "--version"),
+                  ("git", "--version"), ("uv", "--version"), ("ffmpeg", "-version"))
 _PACKAGES = """
 from importlib.metadata import version
 
