@@ -32,7 +32,8 @@ CODE_SECONDS = 120
 _PATH = 'PATH="$HOME/.local/bin:$PATH:/opt/homebrew/bin:/usr/local/bin"; export PATH\n'
 # Runs "$1" as after logging in, so that the service gets the PATH that jobs would have
 # under a `serve` typed there. Other shells than these may not take `-l -c`.
-_LOGIN = ('case ${SHELL##*/} in bash|zsh|sh|dash|ksh|fish) exec "$SHELL" -l -c "$1";; esac; '
+_LOGIN = ('case ${SHELL##*/} in fish) exec "$SHELL" -l -c \'sh -c "$argv[1]"\' "$1";; '
+          'bash|zsh|sh|dash|ksh) exec "$SHELL" -l -c "$1";; esac; '
           'exec sh -c "$1"')
 # Reads only. `worker status` is asked only where there is a worker folder already,
 # because it would otherwise make one.
@@ -83,10 +84,14 @@ class Ssh:
             shutil.rmtree(self.folder, ignore_errors=True)
 
     def script(self, text: str, show: bool = False) -> str:
-        """Run shell commands there. stderr is left alone: ssh talks to the person on it,
-        and a shared connection left behind would keep a captured one open."""
-        done = subprocess.run([self.program, *self.options, "--", self.target, "sh", "-s"],
-                              input=text.encode(), stdout=None if show else subprocess.PIPE)
+        """Run shell commands there in the login environment used by `talk`.
+
+        stderr is left alone: ssh talks to the person on it, and a shared connection left
+        behind would keep a captured one open.
+        """
+        command = shlex.join(["sh", "-c", _LOGIN, "sh", text])
+        done = subprocess.run([self.program, *self.options, "--", self.target, command],
+                              stdin=subprocess.DEVNULL, stdout=None if show else subprocess.PIPE)
         if done.returncode:
             raise RunthereError(f"a step on {self.target} failed (exit status "
                                 f"{done.returncode}); what ssh or the command said is above",
