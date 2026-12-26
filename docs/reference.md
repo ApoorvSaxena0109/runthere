@@ -290,7 +290,7 @@ Print a job's output. `-f`, `--follow` streams until it ends; `--tail N` prints 
 
 ### `runthere pull JOB_ID [PATH...]`
 
-Download files or folders from a finished job, or with `--changed` everything it added or modified, if it succeeded; from a job that did not, name the paths. `--into DIR` chooses the destination (default: the job's project).
+Download files or folders from a finished job, or with `--changed` everything it added or modified, if it succeeded; from a job that did not, name the paths. `--into DIR` chooses the destination (default: the job's project). `--max-wait SECONDS` returns after that long with exit 75; the same `pull` again gets the rest (see [Time limits](#time-limits)).
 
 ### Getting results
 
@@ -355,7 +355,7 @@ Some networks do not allow such searches: on a network that is not yours, ask fi
 
 ## Time limits
 
-`--max-wait` on `run` and `wait` is a budget for the whole command, counted from its start: reading and uploading the project, waiting for the job and downloading results. When it runs out, the command exits 75 and can be run again to get further (except in the case below): `wait` for a job that exists, or the same `run` if it ran out during the upload. If nothing at all got further, for example because one file is too large to send in that time, it exits 125 with a `transfer` error instead, so that a loop cannot go on for ever.
+`--max-wait` on `run`, `wait` and `pull` is a budget for the whole command, counted from its start: reading and uploading the project, waiting for the job and downloading results. When it runs out, the command exits 75 and can be run again to get further (except in the case below): `wait` for a job that exists, the same `run` if it ran out during the upload, or the same `pull`. If nothing at all got further, for example because one file is too large to send in that time, it exits 125 with a `transfer` error instead, so that a loop cannot go on for ever.
 
 If it runs out while the worker is taking the job (the request is sent and not yet answered), `run` also exits 125 with a `transfer` error: `state` is null, the job may have been created and `next` is `runthere jobs --json`. Look there before running the command again. runthere 0.1.0 reports `not_submitted` at that moment although the job may exist.
 
@@ -381,7 +381,7 @@ It can be exceeded by a few seconds: a request already under way gets at least 3
 
 Error types: `usage`, `unreachable`, `auth` (no token, or it was refused), `certificate`, `busy` (also: the worker's owner has paused it, or it is on battery), `not_found`, `conflict`, `too_large`, `transfer` and `internal`.
 
-**`next`.** Run it, and what it returns, until it is null; this comes to an end once the job does. Note `ok`, `error`, `conflicts` and `skipped` of a `run`, `wait` or `pull` reply first: a `jobs`, `logs` or `check` reply only adds detail and does not repeat them. It is `wait` while a job is unfinished (or the same `run` if the time ran out during the upload; once `run --detach` has submitted the job it is null, so pick the job up with `runthere wait JOB_ID --json --max-wait 90`), `logs --tail 200` after a failed job whose output was cut, `jobs JOB_ID` after a conflict, a skipped file, a path that was not there (unless the job did not succeed and changed nothing) or too many changes, and `check` when the worker cannot be reached, refuses the token or a transfer got no further. A `transfer` error after which a job may have been created leads to `jobs` instead. When waiting loses the worker, `error.message` ends with the `runthere wait` command that resumes. A `check` never suggests anything. `next` never cancels or removes a job, and never adds `--new` or `--follow`.
+**`next`.** Run it, and what it returns, until it is null; this comes to an end once the job does. Note `ok`, `error`, `conflicts` and `skipped` of a `run`, `wait` or `pull` reply first: a `jobs`, `logs` or `check` reply only adds detail and does not repeat them. It is `wait` while a job is unfinished (or the same `run` if the time ran out during the upload, and the same `pull` if it ran out during a `pull`; once `run --detach` has submitted the job it is null, so pick the job up with `runthere wait JOB_ID --json --max-wait 90`), `logs --tail 200` after a failed job whose output was cut, `jobs JOB_ID` after a conflict, a skipped file, a path that was not there (unless the job did not succeed and changed nothing) or too many changes, and `check` when the worker cannot be reached, refuses the token or a transfer got no further. A `transfer` error after which a job may have been created leads to `jobs` instead. When waiting loses the worker, `error.message` ends with the `runthere wait` command that resumes. A `check` never suggests anything. `next` never cancels or removes a job, and never adds `--new` or `--follow`.
 
 ## Exit codes
 

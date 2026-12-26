@@ -246,6 +246,39 @@ class BudgetTests(JsonCase):
         self.assertEqual(len(self.follow(first)), 2)
 
 
+    def test_a_pull_cut_short_is_finished_by_pull(self):
+        _, job = self.run_job("echo 1 > a; echo 2 > b")
+        release = self.slow_send("b")
+        first = self.json("pull", job, "a", "b", "--json", "--max-wait", "2")
+        self.assertEqual((first["exit_code"], first["state"], first["error"]),
+                         (75, "succeeded", None))
+        self.assertEqual(first["downloaded"], ["a"])
+        self.assertEqual(shlex.split(first["next"]), [
+            "runthere", "pull", job, "a", "b", "--json", "--max-wait", "2",
+            "--into", str(self.project)])
+        release.set()
+        last = self.follow(first)[-1]
+        self.assertEqual((last["exit_code"], last["downloaded"], last["unchanged_total"]),
+                         (0, ["b"], 1))
+
+    def test_a_pull_that_gets_nowhere_ends(self):
+        _, job = self.run_job("echo 1 > a")
+        self.slow_send("a")
+        first = self.json("pull", job, "a", "--json", "--max-wait", "2")
+        self.assertEqual((first["exit_code"], first["error"]["type"], first["downloaded"]),
+                         (125, "transfer", []))
+        self.assertEqual(first["next"], "runthere check --json")
+        self.assertEqual(len(self.follow(first)), 2)
+
+    def test_a_person_is_told_how_to_pull_the_rest(self):
+        _, job = self.run_job("echo 1 > a; echo 2 > b")
+        self.slow_send("b")
+        result = self.cli("pull", job, "a", "b", "--max-wait", "2")
+        self.assertEqual(result.returncode, 75, result.stderr)
+        self.assertIn(f"runthere pull {job} a b --max-wait 2 --into", result.stderr)
+        self.assertEqual((self.project / "a").read_text(), "1\n")
+
+
 class EnvelopeTests(JsonCase):
     def test_every_command(self):
         self.old("data")

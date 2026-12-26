@@ -205,12 +205,14 @@ def next_command(args, out: Outcome, exit_code: int) -> str | None:
         wait = MAX_WAIT if args.max_wait is None else args.max_wait
         return wait_command(job_id, host, args.output, out.into, args.changed,
                             json=args.json, max_wait=wait, tail=args.tail)
+    if name == "pull" and (unfinished or (kind == "transfer" and out.progress)):
+        options = ["--json"] if args.json else []
+        if args.max_wait is not None:
+            options += ["--max-wait", f"{args.max_wait:g}"]
+        return pull_command(args.job_id, host, args.paths, args.changed, out.into, tuple(options))
     if kind == "transfer":
         if out.unanswered:  # running it again could run the job twice
             return simple("jobs")
-        if name == "pull" and out.progress:
-            return pull_command(args.job_id, host, args.paths, args.changed, out.into,
-                                ("--json",) if args.json else ())
         return simple("check")
     if job_id and (waiting or name == "pull"):
         missing = kind == "not_found" and not nothing_to_list(out.state, out.job,

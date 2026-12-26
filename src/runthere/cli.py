@@ -1553,16 +1553,28 @@ def cmd_pull(args) -> int:
     out.host = hint_host(args, record)
     into = destination(args, record)
     out.into = str(into.resolve())
+    set_budget(args, worker)
     with known_job(args, args.job_id):
         job = worker.job(args.job_id)
     set_job(args, job)
     if job["state"] not in FINISHED:
         raise RunthereError(f"job {args.job_id} is still running; "
                             f"use `runthere wait {args.job_id}`", "busy")
-    found = download.download(worker, args.job_id, into, paths=outputs, changed=args.changed,
-                              succeeded=job["state"] == "succeeded",
-                              submitted=submitted_to(into, record),
-                              uploaded=records.uploaded(args.job_id), lost=job["state"] == "lost")
+    try:
+        found = download.download(worker, args.job_id, into, paths=outputs, changed=args.changed,
+                                  succeeded=job["state"] == "succeeded",
+                                  submitted=submitted_to(into, record),
+                                  uploaded=records.uploaded(args.job_id),
+                                  deadline=worker.deadline, lost=job["state"] == "lost")
+    except OutOfTime as exc:
+        note(out, getattr(exc, "report", None))
+        if not exc.progress:
+            raise  # `ran_out` says that nothing got further
+        out.unfinished = True
+        say(f"runthere: --max-wait ran out while downloading; {len(out.downloaded)} file(s) "
+            "written so far. Get the rest with: "
+            + report.next_command(args, out, EXIT_STILL_RUNNING))
+        return EXIT_STILL_RUNNING
     tell(found, args.job_id, out.host, outputs, args.changed, job)
     say_unlisted(job)
     note_problems(out, found, job["state"] == "succeeded")
@@ -1887,6 +1899,8 @@ def build_parser() -> Parser:
                      help="download everything the job added or modified, if it succeeded")
     sub.add_argument("--into", metavar="DIR",
                      help="where to download to (default: the project the job came from)")
+    sub.add_argument("--max-wait", type=seconds, metavar="SECONDS",
+                     help="return after this long in all with exit 75; pull again for the rest")
     json_option(sub)
     for name, handler, help_text in (("cancel", cmd_cancel, "stop a job"),
                                      ("rm", cmd_rm, "delete finished jobs from the worker")):
