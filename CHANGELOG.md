@@ -10,6 +10,8 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 - `check` reports the versions of `git`, `uv` and `ffmpeg`. Thanks to [MFTTT11](https://github.com/MFTTT11) ([#242](https://github.com/ApoorvSaxena0109/runthere/pull/242)).
 - `worker status` shows the disk space that each token uses. Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#247](https://github.com/ApoorvSaxena0109/runthere/pull/247)).
 - The website's front page shows the Homebrew install command. Thanks to [MFTTT11](https://github.com/MFTTT11) ([#229](https://github.com/ApoorvSaxena0109/runthere/pull/229)).
+- The version warning of `check`, and the summary of `setup`, say which side is older and point to the update steps.
+- The update steps in the guide say how to restart or refresh the worker, background service included.
 - Examples for several workers, a `uv` project and VS Code tasks, and a guide to running a Jupyter notebook. Thanks to [MFTTT11](https://github.com/MFTTT11) ([#232](https://github.com/ApoorvSaxena0109/runthere/pull/232)).
 - The website links to the README in Traditional Chinese, Simplified Chinese, Japanese and Spanish ([#174](https://github.com/ApoorvSaxena0109/runthere/issues/174)). Thanks to [sahillshah](https://github.com/sahillshah) ([#249](https://github.com/ApoorvSaxena0109/runthere/pull/249)).
 - `check` shows the runthere version here and on the worker, and warns when they differ. Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#225](https://github.com/ApoorvSaxena0109/runthere/pull/225)).
@@ -17,15 +19,27 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 - `jobs --json` includes the local project folder for each job, or `null` if this computer has no record of it. Thanks to [leofratu](https://github.com/leofratu) ([#218](https://github.com/ApoorvSaxena0109/runthere/pull/218)).
 - `run`, `wait` and `pull` show examples in `--help`, and `runthere --help` links to the guide and troubleshooting ([#144](https://github.com/ApoorvSaxena0109/runthere/issues/144)). Thanks to [sogav21](https://github.com/sogav21) ([#221](https://github.com/ApoorvSaxena0109/runthere/pull/221)).
 - An example of a long data analysis whose input stays on the worker ([#217](https://github.com/ApoorvSaxena0109/runthere/issues/217)). Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#222](https://github.com/ApoorvSaxena0109/runthere/pull/222)).
+- `runthere code` prints the address of the running worker and the `pair` command to use on the other machine.
+- `pull --max-wait SECONDS` returns within that time with exit 75 and the files written so far; running the same `pull` again gets the rest.
 
 ### Fixed
 
+- Running `service install` again, or `setup` on a worker that already has the service, keeps the installed slots, Docker options, stay-awake, boot, tunnel and limits unless you say otherwise. `--reset` goes back to the defaults, and `--no-boot`, `--no-tunnel`, `--no-stay-awake` and `--no-docker` turn one setting off. The summary shows the slots and what changes.
+- Troubleshooting gives the firewalld commands for opening the worker's port.
+- The uninstall steps say to revoke a client's tokens on each worker.
+- `run --workspace` no longer deletes the worker's copy of a file that you add to `.runthereignore`. This needs the new version on both machines.
 - `service install --docker` carries `DOCKER_HOST` into the background service. Thanks to [MFTTT11](https://github.com/MFTTT11) ([#243](https://github.com/ApoorvSaxena0109/runthere/pull/243)).
 - The worker no longer offers the addresses of Podman, LXD, LXC and Incus bridges. Thanks to [MFTTT11](https://github.com/MFTTT11) ([#240](https://github.com/ApoorvSaxena0109/runthere/pull/240)).
 - `setup` runs its steps with the environment of a login shell on the other machine. Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#197](https://github.com/ApoorvSaxena0109/runthere/pull/197)).
 - A download that meets a read-only file on Windows says how to clear it. Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#204](https://github.com/ApoorvSaxena0109/runthere/pull/204)).
 - A progress bar no longer pushes earlier lines out of the output shown by `--tail` ([#87](https://github.com/ApoorvSaxena0109/runthere/issues/87)). Thanks to [SimplyMar](https://github.com/SimplyMar) ([#228](https://github.com/ApoorvSaxena0109/runthere/pull/228)).
 - On Windows, runthere now writes its redirected messages in UTF-8 so file names and suggested commands keep characters outside the local code page ([#83](https://github.com/ApoorvSaxena0109/runthere/issues/83)). Thanks to [ARTA-MA](https://github.com/ARTA-MA) ([#246](https://github.com/ApoorvSaxena0109/runthere/pull/246)).
+- `run` and `logs -f` no longer drop the rest of the output when a job ended while the connection was lost and much of it was still unread.
+- The `wait` commands in `next` and in the messages that say how to resume keep your `--tail N`.
+- `pull --json` on a queued or running job now gives a `wait` command in `next`.
+- `agent show --short` forbids the same commands as the full skill, names `-o` and `--host`, and says that exit code 75 can be a failed job's own.
+- The agent skill says when to pass `run --timeout` and how to stop a stuck job.
+- The agent skill says how to search the whole output of a finished job.
 
 ## [0.1.2] - 2026-12-26
 

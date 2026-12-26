@@ -88,7 +88,11 @@ class OutputTests(JobCase):
 class PriorityTests(JobCase):
     def test_jobs_run_at_a_lower_priority(self):
         wanted = max(10, os.getpriority(os.PRIO_PROCESS, 0))
-        code = "import os, time; time.sleep(0.5); print(os.getpriority(os.PRIO_PROCESS, 0))"
+        # The worker lowers it after the job has started, later on a busy machine.
+        code = ("import os, time\nfor _ in range(100):\n"
+                "    seen = os.getpriority(os.PRIO_PROCESS, 0)\n"
+                f"    if seen == {wanted}: break\n"
+                "    time.sleep(0.1)\nprint(seen)")
         self.assertEqual(self.run_job([PYTHON, "-c", code])[1].strip(), str(wanted).encode())
 
     @unittest.skipUnless(os.path.exists("/proc/self/autogroup"), "no scheduler autogroups")
@@ -328,7 +332,7 @@ class OptionTests(unittest.TestCase):
     def test_the_service_keeps_the_limits(self):
         wanted = Limits(max_timeout=60, allow_battery=False)
         args = cli.parse(["service", "install", "--max-timeout", "60"])
-        self.assertEqual(limits.from_args(args), wanted)
+        self.assertEqual(limits.given(args), {"max_timeout": 60})
         plan = service.Plan(Path("/h"), "0.0.0.0", 7722, 1, None, False, False, False, None,
                             None, "/usr/bin/python3", {}, 0, wanted)
         self.assertEqual(plan.serve_argv()[-2:], ["--max-timeout", "60"])

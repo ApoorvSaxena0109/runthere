@@ -109,6 +109,18 @@ def add_options(sub: argparse.ArgumentParser) -> None:
                        help="take new jobs while this computer runs on battery")
 
 
+# Each option of `add_options`, and the field of `Limits` that it sets.
+OPTIONS = {"max_log_mb": "log_mb", "nice": "nice", "max_timeout": "max_timeout",
+           "max_job_disk_mb": "job_disk_mb", "min_free_mb": "min_free_mb",
+           "max_memory_mb": "memory_mb", "max_cpus": "cpus", "allow_battery": "allow_battery"}
+
+
+def given(args) -> dict:
+    """The limits named on a command line whose options default to None."""
+    return {field: getattr(args, option) for option, field in OPTIONS.items()
+            if getattr(args, option) is not None}
+
+
 def from_args(args) -> Limits:
     return Limits(args.max_log_mb, args.nice, args.max_timeout, args.max_job_disk_mb,
                   args.min_free_mb, args.max_memory_mb, args.max_cpus, args.allow_battery)

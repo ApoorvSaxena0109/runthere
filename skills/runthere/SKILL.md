@@ -29,6 +29,8 @@ runthere run --json --max-wait 90 -o dist -- make release
 
 Keep `--max-wait` below your own command timeout. Options go before `--`; for pipes or `&&` use `-- sh -c '...'`.
 
+`--max-wait` limits only how long you wait: the job goes on. For a command that might hang or never end, such as a test suite or one that may start a server, also pass `--timeout SECONDS`, well above the time it should need. The worker then stops it: `state` is `timeout` and the reply's `exit_code` is 124. `runthere cancel JOB_ID --json` stops a job that is already stuck.
+
 The reply is one JSON object. **While `next` is not null, run it, as given.** Then read `state`, `job.exit_code`, `output_tail` and `error`. Note `ok`, `error`, `conflicts` and `skipped` of each `run`, `wait` or `pull` reply before you run its `next`: a `jobs`, `logs` or `check` reply only adds detail and does not repeat them. Exit code 75 means not finished, not failed: do not submit the command again. Only with `state` `failed` is 75 the job's own exit code.
 
 `data.project` names the folder `run` sent. If the job misses a file, check that it is the right one (`--dir` sets it) and that the file is not one of those left out, below.
@@ -36,9 +38,10 @@ The reply is one JSON object. **While `next` is not null, run it, as given.** Th
 ## 3. Results
 
 - `-o PATH` (repeatable) downloads a file or folder when the job ends. `--changed` downloads everything the job added or modified, if it succeeded. Otherwise files stay on that machine.
-- If `state` is `succeeded` but `exit_code` is 125, the job did its work and only the download is incomplete (`error` says why). Do not run it again: fetch what is missing with `runthere pull JOB_ID PATH --json`.
+- If `state` is `succeeded` but `exit_code` is 125, the job did its work and only the download is incomplete (`error` says why). Do not run it again: fetch what is missing with `runthere pull JOB_ID PATH --json --max-wait 90`.
 - Once `run --detach` has submitted the job (`job` is set), `next` is null. Pick the job up with `runthere wait JOB_ID --json --max-wait 90`, where `JOB_ID` is `job.id`; give it the same `-o`.
 - A local file that differs from what the job started with is not overwritten; `error.type` is `conflict`. To compare, fetch the job's version into a new folder: `runthere pull JOB_ID PATH --into DIR --json`.
+- `output_tail` holds only the end of the output. The first compile error or failing test is often further up: once the job has finished, `runthere logs JOB_ID` (without `--json`) prints the whole log, so search it before guessing at the cause or running the job again, for example by piping it to `grep -n -m 20 -i error`.
 - `runthere jobs JOB_ID --json` lists what a job changed. `runthere cancel JOB_ID --json` stops it. `runthere jobs --json` lists the newest 20 jobs, the latest last.
 - While a job is running, `output_tail` contains at most the last 10 lines and 2 KB, even with `runthere logs JOB_ID --tail 200 --json`. Run that command again after the job finishes to see more.
 

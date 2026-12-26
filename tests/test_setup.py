@@ -177,6 +177,17 @@ class SetupTests(unittest.TestCase):
         self.assertIn("already serving", err)
         self.assertEqual((self.read("uv.log"), self.read("service.log")), before)
 
+    def test_the_summary_says_which_side_to_upgrade(self):
+        args = argparse.Namespace(target="me@box", boot=False, docker=None, port=None,
+                                  no_service=False, source=None)
+        for version, said in (("0.0.9", "me@box is older: upgrade runthere there, then restart"),
+                              ("999.0", "This computer is older: upgrade runthere here")):
+            there = {"has": set(), "os": "Linux", "runthere": "/r",
+                     "version": f"runthere {version}"}
+            self.assertIn(said, "\n".join(remote._summary(there, args)))
+        there["version"] = f"runthere {remote.__version__}"
+        self.assertNotIn("older", "\n".join(remote._summary(there, args)))
+
     def test_options_a_serve_in_a_terminal_cannot_take_are_refused(self):
         code, _, err = self.setup_()
         self.assertEqual(code, 0, err + self.read("serve.out"))

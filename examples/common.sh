@@ -3,7 +3,8 @@
 # Uses `runthere` from PATH, or set RUNTHERE_SRC to the src folder of a checkout
 # (and PYTHON to the Python to run it with, if not python3).
 set -eu
-T=$(mktemp -d)
+# A template, because macOS's plain mktemp does not look at TMPDIR.
+T=$(mktemp -d "${TMPDIR:-/tmp}/runthere.XXXXXX")
 PY=${PYTHON:-python3}
 PIDS=""
 cleanup() {

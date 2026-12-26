@@ -116,7 +116,7 @@ def _results(outputs: list, changed: bool, into: str | None) -> list:
 
 def wait_command(job_id: str, host: str | None, outputs: list, into: str | None,
                  changed: bool = False, *, json: bool = False,
-                 max_wait: float | None = None) -> str:
+                 max_wait: float | None = None, tail: int | None = None) -> str:
     """The command that picks a job up again without losing where its results go."""
     words = ["runthere", "wait", job_id]
     if json:
@@ -125,6 +125,8 @@ def wait_command(job_id: str, host: str | None, outputs: list, into: str | None,
         words += ["--host", host]
     if max_wait is not None:
         words += ["--max-wait", f"{max_wait:g}"]
+    if tail is not None:
+        words += ["--tail", str(tail)]
     return portable.join_command(words + _results(outputs, changed, into))
 
 
@@ -180,9 +182,16 @@ def next_command(args, out: Outcome, exit_code: int) -> str | None:
     --new, cancel or rm, nor anything a worker said except a checked job ID."""
     name = args.command_name
     kind = out.error["type"] if out.error else None
-    if name == "check" or kind in ("usage", "busy") or out.unpaired:  # `check` not at itself
+    # A `pull` of an unfinished job is refused as busy: `wait` gets its results.
+    early = name == "pull" and kind == "busy" and out.state in ("queued", "running")
+    # Not `check` at itself, and nothing for a `run` or another command refused as busy.
+    if name == "check" or kind == "usage" or (kind == "busy" and not early) or out.unpaired:
         return None
     host = out.host or getattr(args, "host", None)
+    if early:
+        wait = MAX_WAIT if args.max_wait is None else args.max_wait
+        return wait_command(args.job_id, host, args.paths, out.into, args.changed,
+                            json=args.json, max_wait=wait)
 
     def simple(*words: str, tail: tuple = ()) -> str:
         return portable.join_command(["runthere", *words, *_common(args, host), *tail])
@@ -202,13 +211,15 @@ def next_command(args, out: Outcome, exit_code: int) -> str | None:
             return _run_command(args, host) if name == "run" else None
         wait = MAX_WAIT if args.max_wait is None else args.max_wait
         return wait_command(job_id, host, args.output, out.into, args.changed,
-                            json=args.json, max_wait=wait)
+                            json=args.json, max_wait=wait, tail=args.tail)
+    if name == "pull" and (unfinished or (kind == "transfer" and out.progress)):
+        options = ["--json"] if args.json else []
+        if args.max_wait is not None:
+            options += ["--max-wait", f"{args.max_wait:g}"]
+        return pull_command(args.job_id, host, args.paths, args.changed, out.into, tuple(options))
     if kind == "transfer":
         if out.unanswered:  # running it again could run the job twice
             return simple("jobs")
-        if name == "pull" and out.progress:
-            return pull_command(args.job_id, host, args.paths, args.changed, out.into,
-                                ("--json",) if args.json else ())
         return simple("check")
     if job_id and (waiting or name == "pull"):
         missing = kind == "not_found" and not nothing_to_list(out.state, out.job,

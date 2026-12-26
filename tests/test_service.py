@@ -207,6 +207,13 @@ class ServiceCase(unittest.TestCase):
 
         self.said, self.asked, self.answer = [], [], "yes"
         self.port = free_port()
+        # Other test files bind ports at the same time, so whether this one is still free
+        # is looked at only where a test about busy ports sets `probe_ports`.
+        self.probe_ports, probe = False, service._port_problem
+        patch = mock.patch.object(service, "_port_problem",
+                                  lambda *where: probe(*where) if self.probe_ports else None)
+        patch.start()
+        self.addCleanup(patch.stop)
         self.host = service.Host(
             platform=self.platform, environ=self.environ, executable=str(self.bin / "python3"),
             uid=4242, run=self.guarded_run, interactive=lambda: True, ask=self.ask,
@@ -447,6 +454,12 @@ class LinuxTests(ServiceCase):
         self.assertIn("1 whose name looks like a secret left out", self.text())
         self.assertIn("CONDA_PREFIX, LANG, PATH, RUNTHERE_HOME", self.text())
 
+    def test_a_port_taken_meanwhile_does_not_matter(self):
+        with socket.socket() as other:  # another test file, running at the same time
+            other.bind(("0.0.0.0", 0))
+            other.listen()
+            self.assertEqual(self.install(port=other.getsockname()[1]), 0, self.text())
+
     def test_refusals_write_nothing(self):
         self.host.uid = 0
         self.assert_refused("as root")
@@ -474,6 +487,7 @@ class LinuxTests(ServiceCase):
         (self.bin / "docker").unlink()
         self.assert_refused("not installed", docker="python")
 
+        self.probe_ports = True
         with socket.socket() as taken:
             taken.bind(("127.0.0.1", 0))
             taken.listen()
@@ -487,11 +501,13 @@ class LinuxTests(ServiceCase):
             self.assert_refused("cannot reliably start")
 
     def test_the_address_can_change_while_our_service_listens(self):
-        self.install()
         with socket.socket() as ours:  # stands for the running service's socket
             ours.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            ours.bind(("0.0.0.0", self.port))
+            ours.bind(("0.0.0.0", 0))
+            self.port = ours.getsockname()[1]
+            self.install()
             ours.listen()
+            self.probe_ports = True
             self.assertEqual(self.install(bind="127.0.0.1"), 0)
 
     def test_saying_no_installs_nothing(self):
@@ -567,10 +583,57 @@ class LinuxTests(ServiceCase):
         self.assertFalse(self.config.exists())
         self.assertFalse(self.state()["active"]["runthere.service"])
 
+    def test_reinstalling_without_options_keeps_the_recorded_settings(self):
+        limits = bounds.Limits(nice=3, max_timeout=600, allow_battery=False)
+        self.install(slots=3, docker="img", docker_gpus=True, docker_network="none",
+                     stay_awake=True, boot=True, tunnel="me@server", limits=limits)
+        record = json.loads((self.server / "service.json").read_text())
+        units = self.lines(), self.lines("runthere-tunnel.service")
+        self.said.clear()
+        self.assertEqual(service.install(service.Options(), self.host), 0, self.text())
+        self.assertEqual(json.loads((self.server / "service.json").read_text()), record)
+        self.assertEqual((self.lines(), self.lines("runthere-tunnel.service")), units)
+        self.assertIn("Slots        3 job(s) at once", self.text())
+
+    def test_an_option_given_on_reinstall_changes_only_that_setting(self):
+        self.install(slots=3, docker="img", stay_awake=True,
+                     limits=bounds.Limits(nice=3, allow_battery=False))
+        self.said.clear()
+        self.install(slots=2, limits={"max_timeout": 60})
+        record = json.loads((self.server / "service.json").read_text())
+        self.assertEqual((record["slots"], record["docker"], record["stay_awake"]),
+                         (2, "img", True))
+        self.assertEqual((record["limits"]["nice"], record["limits"]["max_timeout"]), (3, 60))
+        self.assertIn("slots change from 3 to 2", self.text())
+
+    def test_recorded_settings_can_be_turned_off(self):
+        self.install(slots=3, docker="img", docker_gpus=True, docker_network="none",
+                     stay_awake=True, boot=True, tunnel="me@server")
+        self.said.clear()
+        self.install(docker=False, stay_awake=False, boot=False, tunnel=False)
+        record = json.loads((self.server / "service.json").read_text())
+        self.assertEqual([record[k] for k in ("slots", "docker", "docker_gpus", "docker_network",
+                                              "stay_awake", "boot", "tunnel")],
+                         [3, None, False, None, False, False, None])
+        for said in ("jobs no longer run in img", "no longer kept awake when idle",
+                     "lingering, which runthere turned on, is turned off",
+                     "Add --bind 0.0.0.0 to listen on the network"):
+            self.assertIn(said, self.text())
+
+    def test_reset_goes_back_to_the_defaults(self):
+        self.install(slots=3, stay_awake=True, limits=bounds.Limits(nice=3, allow_battery=False))
+        self.said.clear()
+        self.install(reset=True)
+        record = json.loads((self.server / "service.json").read_text())
+        self.assertEqual((record["slots"], record["stay_awake"], record["limits"]["nice"]),
+                         (1, False, 10))
+        self.assertIn("slots change from 3 to 1", self.text())
+        self.assertIn("no longer kept awake when idle", self.text())
+
     def test_reinstalling_says_what_changes(self):
         self.install(docker="img", tunnel="me@server")
         self.said.clear()
-        self.install()
+        self.install(reset=True)
         text = self.text()
         self.assertIn("Replaces", text)
         self.assertIn("the tunnel to me@server is removed", text)
@@ -614,7 +677,7 @@ class LinuxTests(ServiceCase):
     def test_reinstalling_without_boot_undoes_our_lingering(self):
         self.install(boot=True)
         self.said.clear()
-        self.install()
+        self.install(boot=False)
         self.assertIn("Starts       when you log in", self.text())
         self.assertIn("lingering, which runthere turned on, is turned off", self.text())
         self.assertFalse(self.state()["linger"])
@@ -884,6 +947,12 @@ class MacTests(ServiceCase):
             self.install()
         self.assertFalse(self.plist().exists())
         self.assertEqual(self.state()["active"], {})
+
+    def test_a_port_taken_meanwhile_does_not_matter(self):
+        with socket.socket() as other:  # another test file, running at the same time
+            other.bind(("0.0.0.0", 0))
+            other.listen()
+            self.assertEqual(self.install(port=other.getsockname()[1]), 0, self.text())
 
     def test_refusals_write_nothing(self):
         self.state(no_manager=True)

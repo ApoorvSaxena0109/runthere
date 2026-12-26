@@ -22,7 +22,7 @@ import subprocess
 import sys
 import tempfile
 
-from . import DEFAULT_PORT, RunthereError, __version__, access, cli, download, portable
+from . import DEFAULT_PORT, RunthereError, __version__, access, check, cli, download, portable
 
 # The latest release on PyPI. Not pinned to this version: `uv tool upgrade` keeps to a pin.
 SOURCE = "runthere"
@@ -183,6 +183,9 @@ def _summary(there: dict, args) -> list:
         lines.append(f"  - use the runthere already installed: "
                      f"{download.printable(there.get('version') or 'version unknown')}"
                      f" (this computer has {__version__})")
+        found = download.printable(there.get("version", "")).rpartition(" ")[2]
+        if found and found != __version__:
+            lines.append(f"    {check.version_advice(__version__, found, args.target)}")
     else:
         lines.append(f"  - install runthere: {shlex.join(_install_command(there, args))}")
     if server and not change:

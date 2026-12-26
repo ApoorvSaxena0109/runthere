@@ -242,7 +242,7 @@ def open_pairing(auth: WorkerAuth, args) -> None:
 
 
 def serve_hints(bind: str, addresses: list, port: int, wsl: bool = False) -> list:
-    """What `serve` says to do next, under the pairing code."""
+    """What `serve` and `code` say to do next, under the pairing code."""
     option = "" if port == DEFAULT_PORT else f" --port {port}"
     if bind.startswith("127."):
         return ["\n  Only this machine can connect. To let an SSH server in, run here, "
@@ -262,6 +262,10 @@ def serve_hints(bind: str, addresses: list, port: int, wsl: bool = False) -> lis
         lines.append(f"  This is WSL: from Windows on this PC use --ip 127.0.0.1{option}. Another "
                      "computer may not reach the address above; see Windows in the guide.")
     return lines
+
+
+def on_wsl() -> bool:
+    return "microsoft" in os.uname().release.lower()
 
 
 def service_command(args) -> str:
@@ -338,8 +342,7 @@ def cmd_serve(args) -> int:
         say("  paused       no new jobs until you run `runthere worker resume`")
     if not args.no_code:
         open_pairing(server.auth, args)
-        wsl = "microsoft" in os.uname().release.lower()
-        for line in serve_hints(args.bind, addresses, args.port, wsl):
+        for line in serve_hints(args.bind, addresses, args.port, on_wsl()):
             say(line)
     say("\n  Or create a token here and paste it there:  runthere new-token")
     if sys.stderr.isatty():  # not when a service or a log file is reading
@@ -381,9 +384,18 @@ def cmd_serve(args) -> int:
 
 def cmd_code(args) -> int:
     open_pairing(WorkerAuth(server_dir()), args)
-    if not owner.Control(server_dir()).is_serving():
+    control = owner.Control(server_dir())
+    if not control.is_serving():
         say("    Note: `runthere serve` is not running here; start it before pairing. Started by "
             "hand, it shows a new code, which replaces this one.")
+        return 0
+    running = control.running_info() or {}
+    bind, port = running.get("bind"), running.get("port")
+    if bind and port:  # not yet recorded for a moment while `serve` starts
+        addresses = [bind] if bind != "0.0.0.0" else system.local_addresses()
+        say(f"\n  address      {', '.join(addresses)}   port {port}")
+        for line in serve_hints(bind, addresses, port, on_wsl()):
+            say(line)
     return 0
 
 
@@ -748,7 +760,7 @@ def resume_command(args, job_id: str, host: str | None, outputs: list, into: str
     """The `wait` to give in an error message; with --json, in the form an agent runs."""
     max_wait = report.MAX_WAIT if args.json and args.max_wait is None else args.max_wait
     return report.wait_command(job_id, host, outputs, into, args.changed, json=args.json,
-                               max_wait=max_wait)
+                               max_wait=max_wait, tail=args.tail)
 
 
 def say_not_answering(out, again: str) -> None:
@@ -796,6 +808,7 @@ def follow(worker: Worker, job_id: str, again: str,
             worker.retrying()
             time.sleep(3 if remaining is None else min(3, remaining))
             continue
+        short = len(data) < LOG_CHUNK  # of the whole reply, with what was read again
         offset, data = end, data[again_from:]
         seen = (seen + data)[-SEEN_BYTES:]
         if state == "queued" and not said:
@@ -805,7 +818,7 @@ def follow(worker: Worker, job_id: str, again: str,
             sys.stdout.buffer.flush()
         if state in FINISHED:
             # The worker reads the state before the log, so a short chunk is the last one.
-            if len(data) < LOG_CHUNK:
+            if short:
                 say(f"runthere: job {job_id} {outcome(state, code)}")
                 return state, exit_status(state, code)
         if worker.out_of_time():
@@ -1018,7 +1031,7 @@ def fetch_results(args, worker: Worker, job_id: str, into: Path, outputs: list[s
             say(f"runthere: --max-wait ran out while downloading; {len(out.downloaded)} file(s) "
                 "written so far. Get the rest with: "
                 + report.wait_command(job_id, out.host, outputs, out.into, args.changed,
-                                      max_wait=args.max_wait))
+                                      max_wait=args.max_wait, tail=args.tail))
             out.unfinished = True
             return EXIT_STILL_RUNNING
         message = "nothing could be downloaded within --max-wait; raise it"
@@ -1232,7 +1245,7 @@ def cmd_run(args) -> int:
         found = saved and record["root"] == str(directory)
         into = None if found and directory == Path.cwd().resolve() else str(directory)
         again = report.wait_command(job_id, out.host, outputs, into, args.changed,
-                                    max_wait=args.max_wait)
+                                    max_wait=args.max_wait, tail=args.tail)
         if args.detach:
             if not args.json:
                 print(job_id)
@@ -1338,7 +1351,8 @@ def cmd_wait(args) -> int:
             print_tail(worker, args.job_id, TAIL if args.tail is None else args.tail)
     if state not in FINISHED:
         return still_running(out, args.job_id, state, report.wait_command(
-            args.job_id, out.host, outputs, where, args.changed, max_wait=args.max_wait), silent)
+            args.job_id, out.host, outputs, where, args.changed, max_wait=args.max_wait,
+            tail=args.tail), silent)
     say(f"runthere: job {args.job_id} {outcome(state, job['exit_code'])}")
     code = exit_status(state, job["exit_code"])
     if not wanted:
@@ -1539,16 +1553,28 @@ def cmd_pull(args) -> int:
     out.host = hint_host(args, record)
     into = destination(args, record)
     out.into = str(into.resolve())
+    set_budget(args, worker)
     with known_job(args, args.job_id):
         job = worker.job(args.job_id)
     set_job(args, job)
     if job["state"] not in FINISHED:
         raise RunthereError(f"job {args.job_id} is still running; "
                             f"use `runthere wait {args.job_id}`", "busy")
-    found = download.download(worker, args.job_id, into, paths=outputs, changed=args.changed,
-                              succeeded=job["state"] == "succeeded",
-                              submitted=submitted_to(into, record),
-                              uploaded=records.uploaded(args.job_id), lost=job["state"] == "lost")
+    try:
+        found = download.download(worker, args.job_id, into, paths=outputs, changed=args.changed,
+                                  succeeded=job["state"] == "succeeded",
+                                  submitted=submitted_to(into, record),
+                                  uploaded=records.uploaded(args.job_id),
+                                  deadline=worker.deadline, lost=job["state"] == "lost")
+    except OutOfTime as exc:
+        note(out, getattr(exc, "report", None))
+        if not exc.progress:
+            raise  # `ran_out` says that nothing got further
+        out.unfinished = True
+        say(f"runthere: --max-wait ran out while downloading; {len(out.downloaded)} file(s) "
+            "written so far. Get the rest with: "
+            + report.next_command(args, out, EXIT_STILL_RUNNING))
+        return EXIT_STILL_RUNNING
     tell(found, args.job_id, out.host, outputs, args.changed, job)
     say_unlisted(job)
     note_problems(out, found, job["state"] == "succeeded")
@@ -1873,6 +1899,8 @@ def build_parser() -> Parser:
                      help="download everything the job added or modified, if it succeeded")
     sub.add_argument("--into", metavar="DIR",
                      help="where to download to (default: the project the job came from)")
+    sub.add_argument("--max-wait", type=seconds, metavar="SECONDS",
+                     help="return after this long in all with exit 75; pull again for the rest")
     json_option(sub)
     for name, handler, help_text in (("cancel", cmd_cancel, "stop a job"),
                                      ("rm", cmd_rm, "delete finished jobs from the worker")):

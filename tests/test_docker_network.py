@@ -166,7 +166,7 @@ class ServiceTests(ServiceCase):
         self.assertEqual(self.record()["docker_network"], "none")
 
         self.said.clear()
-        self.install(docker="img")
+        self.install(docker="img", reset=True)
         self.assertIn("containers get network access again", self.text())
         self.assertNotIn("--docker-network", self.unit())
         self.assertIsNone(self.record()["docker_network"])

@@ -175,7 +175,7 @@ class FollowAcrossARestartTests(unittest.TestCase):
                     raise client.Unreachable("cannot reach it")
                 log, state = (ticks, "running") if self.calls == 1 else (after, "lost")
                 offset = max(0, len(log) + offset) if offset < 0 else offset
-                data = log[offset:]
+                data = log[offset:offset + cli.LOG_CHUNK]  # as much as one reply holds
                 return data, offset + len(data), state, None
 
         written = io.BytesIO()
@@ -195,6 +195,15 @@ class FollowAcrossARestartTests(unittest.TestCase):
         text = self.followed(ticks.encode() + self.NOTE)
         self.assertEqual(text, ticks + self.NOTE.decode())
         self.assertNotIn("lost some", self.said)
+
+    def test_more_than_one_reply_of_unread_output_all_arrives(self):
+        rest = b"".join(b"line %d\n" % n for n in range(40000))  # several replies' worth
+        ticks = "".join(f"tick {n}\n" for n in range(1, 9))
+        for tail in (False, True):  # as `run` follows, and as `logs -f --tail` does
+            with self.subTest(tail=tail):
+                text = self.followed(ticks.encode() + rest, tail=tail)
+                self.assertEqual(len(text), len(ticks) + len(rest))
+                self.assertEqual(text, ticks + rest.decode())
 
     def test_output_cut_short_by_a_power_cut_is_not_read_from_the_middle(self):
         for after in (self.NOTE, b"tick 1\n" + self.NOTE):

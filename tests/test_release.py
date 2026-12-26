@@ -42,6 +42,33 @@ class VersionTests(unittest.TestCase):
         self.assertEqual([link for link in links if not link.startswith("https://")], [])
 
 
+class ShownVersionTests(unittest.TestCase):
+    """The places where the version is written by hand."""
+
+    NUMBER = r"\d+\.\d+\.\d+(?:(?:a|b|rc|\.post|\.dev)\d+)*"
+
+    def test_the_status_note_of_the_readme_and_its_translations(self):
+        for path in [ROOT / "README.md", *sorted(ROOT.glob("i18n/README.*.md"))]:
+            with self.subTest(file=path.name):
+                notes = re.findall(r"(?m)^> .*$", path.read_text(encoding="utf-8"))
+                shown = [found for note in notes for found in re.findall(self.NUMBER, note)]
+                self.assertEqual(shown, [__version__])
+
+    def test_the_version_in_sample_output(self):
+        paths = [ROOT / "README.md", *ROOT.glob("i18n/README.*.md"),
+                 ROOT / "docs" / "assets" / "demo.svg",
+                 ROOT / "examples" / "several-workers" / "README.md",
+                 # Not part of the sdist.
+                 *ROOT.glob("website/demo/*.txt"),
+                 *ROOT.glob(".github/ISSUE_TEMPLATE/bug_report.yml")]
+        for path in paths:
+            name = path.relative_to(ROOT).as_posix()
+            with self.subTest(file=name):
+                text = path.read_text(encoding="utf-8")
+                for shown in re.findall(rf"runthere ({self.NUMBER})", text):
+                    self.assertEqual(shown, __version__, f"{name} shows an old version")
+
+
 class MetadataTests(unittest.TestCase):
     def test_the_project_links_include_the_website(self):
         text = read("pyproject.toml")
