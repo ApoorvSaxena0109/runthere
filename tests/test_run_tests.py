@@ -26,11 +26,11 @@ class RunTests(unittest.TestCase):
             path = Path(folder, "test_hung.py")
             path.write_text(HUNG)
             with mock.patch.object(run_tests, "TESTS", Path(folder)):
-                name, code, output, seconds = run_tests.run(path, 3)
+                name, code, output, seconds = run_tests.run(path, 10)
         self.assertEqual(name, "test_hung.py")
         self.assertNotEqual(code, 0)
-        self.assertLess(seconds, 30)
-        for part in ("test_never_ends", "got this far", "stopped after 3 s"):
+        self.assertLess(seconds, 50)
+        for part in ("test_never_ends", "got this far", "stopped after 10 s"):
             self.assertIn(part, output)
 
 

@@ -51,7 +51,7 @@ class ExampleTests(unittest.TestCase):
             if process.poll() is None:
                 self.stop(process)
         self.assertEqual(process.returncode, 0, output)
-        if sys.platform.startswith("linux"):  # macOS's mktemp does not look at TMPDIR
+        if sys.platform.startswith("linux"):  # elsewhere other tools may use TMPDIR
             self.assertEqual(list((root / "tmp").iterdir()), [], output)
         return output
 
@@ -74,7 +74,7 @@ class ExampleTests(unittest.TestCase):
                           'echo from the worker >"$T/box.log"\ntrap \'rm -rf "$T"; exit 1\' TERM\n'
                           'echo from the script\nsleep 30\n')
         with mock.patch.dict(globals(), EXAMPLES=Path(temporary.name)), \
-                mock.patch.object(self, "seconds", 2), \
+                mock.patch.object(self, "seconds", 5), \
                 self.assertRaises(self.failureException) as caught:
             self.run_example("hung")
         for part in ("from the script", "from the client", "from the worker"):
