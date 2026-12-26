@@ -1,4 +1,4 @@
-<!-- i18n-source: README.md sha256:05042c2b18c592c1 -->
+<!-- i18n-source: README.md sha256:24999ff789cebd00 -->
 <!-- i18n-languages:start -->
 [English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-TW.md) · [简体中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-CN.md) · [日本語](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ja.md) · Español
 <!-- i18n-languages:end -->
@@ -226,5 +226,7 @@ La skill se instala donde Claude Code, Codex, Cursor y Gemini CLI buscan las ski
 ## Contribuir y licencia
 
 Los informes de errores y las correcciones son bienvenidos: consulta [CONTRIBUTING.md](https://github.com/ApoorvSaxena0109/runthere/blob/main/CONTRIBUTING.md) y el [Código de conducta](https://github.com/ApoorvSaxena0109/runthere/blob/main/CODE_OF_CONDUCT.md). Los cambios se registran en [CHANGELOG.md](https://github.com/ApoorvSaxena0109/runthere/blob/main/CHANGELOG.md).
+
+[![Contributors](https://contrib.rocks/image?repo=ApoorvSaxena0109/runthere)](https://github.com/ApoorvSaxena0109/runthere/graphs/contributors)
 
 runthere se publica bajo la [licencia Apache 2.0](https://github.com/ApoorvSaxena0109/runthere/blob/main/LICENSE). Su única dependencia directa es [cryptography](https://github.com/pyca/cryptography), que instala tu gestor de paquetes.

@@ -27,11 +27,25 @@ class AgentCase(unittest.TestCase):
         self.project.mkdir()
         self.shared = self.home / ".agents" / "skills" / "runthere"
         self.claude = self.home / ".claude" / "skills" / "runthere"
+        # Path.home() reads USERPROFILE on Windows, including in the CLI subprocess.
+        home = mock.patch.dict(os.environ, {"HOME": str(self.home), "USERPROFILE": str(self.home)})
+        home.start()
+        self.addCleanup(home.stop)
+        os.environ.pop("CLAUDE_CONFIG_DIR", None)
+
+    def require_symlinks(self):
+        if os.name == "nt":
+            probe = self.root / "probe"
+            try:
+                probe.symlink_to(self.home, target_is_directory=True)
+            except OSError as error:
+                if error.winerror == 1314:
+                    self.skipTest("Windows requires permission to create symbolic links")
+                raise
+            probe.unlink()
 
     def cli(self, *args, **env):
-        settings = environment(self.root / "state", HOME=str(self.home), **env)
-        if "CLAUDE_CONFIG_DIR" not in env:
-            settings.pop("CLAUDE_CONFIG_DIR", None)
+        settings = environment(self.root / "state", **env)
         return subprocess.run([sys.executable, "-m", "runthere", "agent", *args],
                               cwd=self.project, env=settings, capture_output=True, text=True,
                               timeout=60)
@@ -50,10 +64,11 @@ class AgentCase(unittest.TestCase):
 
 class InstallTests(AgentCase):
     def test_for_every_agent_of_the_user(self):
+        self.require_symlinks()
         self.install()
         self.assertEqual((self.shared / "SKILL.md").read_text(), self.text())
         self.assertTrue(self.claude.is_symlink())
-        self.assertEqual(os.readlink(self.claude), "../../.agents/skills/runthere")
+        self.assertEqual(self.claude.readlink().as_posix(), "../../.agents/skills/runthere")
         self.assertEqual((self.claude / "SKILL.md").read_text(), self.text())
         self.install()  # again changes nothing
         self.assertTrue(self.claude.is_symlink())
@@ -76,20 +91,24 @@ class InstallTests(AgentCase):
         self.assertEqual((self.claude / "notes").read_text(), "mine")
 
     def test_a_skills_folder_that_is_already_shared(self):
+        self.require_symlinks()
         (self.home / ".agents" / "skills").mkdir(parents=True)
         (self.home / ".claude").mkdir()
-        (self.home / ".claude" / "skills").symlink_to("../.agents/skills")
+        # Windows cannot follow a link whose target is written with forward slashes.
+        (self.home / ".claude" / "skills").symlink_to(os.path.join("..", ".agents", "skills"),
+                                                      target_is_directory=True)
         self.install()
         self.assertFalse(self.shared.is_symlink())
         self.assertEqual((self.claude / "SKILL.md").read_text(), self.text())
 
     def test_links_are_replaced_and_never_written_through(self):
+        self.require_symlinks()
         other = self.root / "other"
         other.mkdir()
         (other / "SKILL.md").write_text("theirs")
         (other / "kept").write_text("theirs")
         self.claude.parent.mkdir(parents=True)
-        self.claude.symlink_to(other)
+        self.claude.symlink_to(other, target_is_directory=True)
         self.shared.mkdir(parents=True)
         (self.shared / "SKILL.md").symlink_to(other / "kept")
         self.install()
@@ -98,20 +117,19 @@ class InstallTests(AgentCase):
         self.assertEqual((self.claude / "SKILL.md").read_text(), self.text())
 
     def test_a_copy_where_linking_fails(self):
-        with mock.patch.dict(os.environ, {"HOME": str(self.home)}), \
-                mock.patch.object(agent.os, "symlink", side_effect=OSError("no links here")):
-            os.environ.pop("CLAUDE_CONFIG_DIR", None)
+        with mock.patch.object(agent.os, "symlink", side_effect=OSError("no links here")):
             done = agent.install()
         self.assertEqual([entry["how"] for entry in done], ["written", "copy"])
         self.assertFalse(self.claude.is_symlink())
         self.assertEqual((self.claude / "SKILL.md").read_bytes(), agent.SKILL.read_bytes())
 
     def test_into_a_project(self):
+        self.require_symlinks()
         (self.project / "CLAUDE.md").write_text("the user's")
         (self.project / "AGENTS.md").write_text("the user's")
         done = json.loads(self.install("--project", "--json").stdout)
         self.assertEqual(done["data"]["installed_total"], 2)
-        self.assertEqual(os.readlink(self.project / ".claude" / "skills" / "runthere"),
+        self.assertEqual((self.project / ".claude" / "skills" / "runthere").readlink().as_posix(),
                          "../../.agents/skills/runthere")
         self.assertEqual((self.project / ".claude/skills/runthere/SKILL.md").read_text(),
                          self.text())
@@ -120,6 +138,7 @@ class InstallTests(AgentCase):
         self.assertEqual((self.project / "AGENTS.md").read_text(), "the user's")
 
     def test_a_project_that_leads_outside_gets_nothing(self):
+        self.require_symlinks()
         outside = self.root / "outside"
         for link in (".agents", ".claude", ".agents/skills", ".claude/skills/runthere",
                      ".agents/skills/runthere/SKILL.md"):
@@ -128,7 +147,7 @@ class InstallTests(AgentCase):
                 path = self.project / link
                 path.parent.mkdir(parents=True, exist_ok=True)
                 target = outside / "file" if link.endswith(".md") else outside
-                path.symlink_to(target)
+                path.symlink_to(target, target_is_directory=target == outside)
                 result = self.cli("install", "--project")
                 self.assertEqual(result.returncode, 125, result.stderr)
                 self.assertIn("outside the project", result.stderr)
@@ -136,6 +155,33 @@ class InstallTests(AgentCase):
                 self.assertEqual([p for p in self.project.rglob("SKILL.md")
                                   if not p.is_symlink()], [])
                 path.unlink()
+
+    def check_broken_skills_link(self, link: Path, *args):
+        self.require_symlinks()
+        link.parent.mkdir(parents=True, exist_ok=True)
+        target = self.root / "missing"
+        link.symlink_to(target, target_is_directory=True)
+        original = os.readlink(link)
+
+        result = self.cli("install", *args, "--json")
+        self.assertEqual(result.returncode, 125, result.stderr)
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(os.readlink(link), original)
+        self.assertFalse(target.exists())
+
+        message = f"{link} points nowhere; repair the link or remove it and try again"
+        self.assertIn(message, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["error"], {"type": "usage", "message": message})
+
+    def test_a_broken_claude_skills_link(self):
+        self.check_broken_skills_link(self.claude.parent)
+
+    def test_a_broken_shared_skills_link(self):
+        self.check_broken_skills_link(self.shared.parent)
+
+    def test_a_broken_ancestor_of_the_dir(self):
+        link = self.root / "other"
+        self.check_broken_skills_link(link, "--dir", str(link / "skills"))
 
     def test_one_copy_into_another_folder(self):
         folder = self.root / "skills"
