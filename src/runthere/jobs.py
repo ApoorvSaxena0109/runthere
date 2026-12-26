@@ -5,7 +5,6 @@ from __future__ import annotations
 import contextlib
 import itertools
 import os
-import queue
 import re
 import secrets
 import shutil
@@ -191,7 +190,12 @@ class JobManager:
         self.store_of = store_of or (lambda token_id: token_id)
         self.keeps_cache = keeps_cache or is_active
         self.lock = threading.RLock()
-        self.pending: queue.Queue = queue.Queue()
+        self.pending: dict[str, list[str]] = {}
+        self.ready_tokens: list[str] = []
+        self.ready_set: set[str] = set()
+        self.dispatching_tokens: set[str] = set()
+        self.last_served: dict[str, float] = {}
+        self.pending_condition = threading.Condition(self.lock)
         self.cancel_requested: set[str] = set()
         self.cancelled_by_owner: set[str] = set()
         self.closing = False
@@ -431,12 +435,47 @@ class JobManager:
         return job
 
     def enqueue(self, job: dict) -> None:
-        with self.lock:
+        token_id = job["token_id"]
+        with self.pending_condition:
             if job["state"] != "uploading":  # cancelled while the upload was arriving
                 return
             with contextlib.suppress(OSError):  # disk full: run it anyway, from memory
                 self._update(job, state="queued")
-        self.pending.put(job["id"])
+            self.pending.setdefault(token_id, []).append(job["id"])
+            self._ready(token_id)
+            self.pending_condition.notify()
+
+    def _ready(self, token_id: str) -> None:
+        if (not self.closing and token_id in self.pending and token_id not in self.ready_set
+                and token_id not in self.dispatching_tokens):
+            self.ready_tokens.append(token_id)
+            self.ready_set.add(token_id)
+
+    def _take_pending(self) -> tuple[str | None, str | None]:
+        with self.pending_condition:
+            while not self.closing and not self.ready_tokens:
+                self.pending_condition.wait(0.2)
+            if self.closing:
+                return None, None
+            index = min(range(len(self.ready_tokens)),
+                        key=lambda n: self.last_served.get(self.ready_tokens[n], 0.0))
+            token_id = self.ready_tokens.pop(index)
+            self.ready_set.remove(token_id)
+            job_id = self.pending[token_id].pop(0)
+            if not self.pending[token_id]:
+                del self.pending[token_id]
+            self.dispatching_tokens.add(token_id)
+            return job_id, token_id
+
+    def _release_token(self, token_id: str, started: bool = False) -> None:
+        with self.pending_condition:
+            if token_id not in self.dispatching_tokens:
+                return
+            self.dispatching_tokens.remove(token_id)
+            if started:
+                self.last_served[token_id] = time.monotonic()
+            self._ready(token_id)
+            self.pending_condition.notify_all()
 
     def get(self, job_id: str, token_id: str, earlier: frozenset = frozenset()) -> dict | None:
         job = self.jobs.get(job_id)
@@ -511,19 +550,20 @@ class JobManager:
                 _delete(cache)
 
     def shutdown(self) -> None:
-        self.closing = True
+        with self.pending_condition:
+            self.closing = True
+            self.pending_condition.notify_all()
         deadline = time.monotonic() + SHUTDOWN_SECONDS
         for thread in self.threads:
             thread.join(timeout=max(0, deadline - time.monotonic()))
 
     def _work(self) -> None:
         while not self.closing:
+            job_id, token_id = self._take_pending()
+            if job_id is None:
+                return
             try:
-                job_id = self.pending.get(timeout=0.2)
-            except queue.Empty:
-                continue
-            try:
-                self._process(job_id)
+                self._process(job_id, token_id)
             except Exception as exc:  # a broken job must not take the queue down
                 try:
                     self._fail(job_id, exc)
@@ -531,8 +571,10 @@ class JobManager:
                     job = self.jobs.get(job_id)
                     if job:
                         job.update(state="failed", exit_code=127, finished=time.time())
+            finally:
+                self._release_token(token_id)
 
-    def _process(self, job_id: str) -> None:
+    def _process(self, job_id: str, token_id: str) -> None:
         # While the owner has paused the worker, or it runs on a battery it must not use,
         # this thread holds the job it took.
         while True:
@@ -551,6 +593,7 @@ class JobManager:
                 self._cancel_inactive(job)
                 return
             self._update(job, state="running", started=time.time())
+            self._release_token(token_id, started=True)
         self._run(job)
 
     def _fail(self, job_id: str, exc: Exception) -> None:
