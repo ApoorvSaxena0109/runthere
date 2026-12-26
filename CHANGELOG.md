@@ -4,12 +4,17 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Added
+
+- `jobs --json` includes the local project folder for each job, or `null` if this computer has no record of it. Thanks to [leofratu](https://github.com/leofratu) ([#218](https://github.com/ApoorvSaxena0109/runthere/pull/218)).
+- `run`, `wait` and `pull` show examples in `--help`, and `runthere --help` links to the guide and troubleshooting ([#144](https://github.com/ApoorvSaxena0109/runthere/issues/144)). Thanks to [sogav21](https://github.com/sogav21) ([#221](https://github.com/ApoorvSaxena0109/runthere/pull/221)).
+- An example of a long data analysis whose input stays on the worker ([#217](https://github.com/ApoorvSaxena0109/runthere/issues/217)). Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#222](https://github.com/ApoorvSaxena0109/runthere/pull/222)).
+
 ## [0.1.2] - 2026-12-26
 
 ### Added
 
 - `runthere tokens --json` lists issued tokens under `data.tokens` for scripts. Thanks to [Ayushsingh0002](https://github.com/Ayushsingh0002) ([#191](https://github.com/ApoorvSaxena0109/runthere/pull/191)).
-- `jobs --json` includes the local project folder for each job, or `null` if this computer has no record of it.
 - `jobs` shows exit codes and run times in the table for one or several workers. Thanks to [karabarez](https://github.com/karabarez) ([#38](https://github.com/ApoorvSaxena0109/runthere/pull/38)).
 - The documentation site has Copy buttons for PowerShell commands and the coding agent prompt ([#140](https://github.com/ApoorvSaxena0109/runthere/issues/140)). Thanks to [sahillshah](https://github.com/sahillshah) ([#212](https://github.com/ApoorvSaxena0109/runthere/pull/212)).
 
