@@ -207,6 +207,13 @@ class ServiceCase(unittest.TestCase):
 
         self.said, self.asked, self.answer = [], [], "yes"
         self.port = free_port()
+        # Other test files bind ports at the same time, so whether this one is still free
+        # is looked at only where a test about busy ports sets `probe_ports`.
+        self.probe_ports, probe = False, service._port_problem
+        patch = mock.patch.object(service, "_port_problem",
+                                  lambda *where: probe(*where) if self.probe_ports else None)
+        patch.start()
+        self.addCleanup(patch.stop)
         self.host = service.Host(
             platform=self.platform, environ=self.environ, executable=str(self.bin / "python3"),
             uid=4242, run=self.guarded_run, interactive=lambda: True, ask=self.ask,
@@ -447,6 +454,12 @@ class LinuxTests(ServiceCase):
         self.assertIn("1 whose name looks like a secret left out", self.text())
         self.assertIn("CONDA_PREFIX, LANG, PATH, RUNTHERE_HOME", self.text())
 
+    def test_a_port_taken_meanwhile_does_not_matter(self):
+        with socket.socket() as other:  # another test file, running at the same time
+            other.bind(("0.0.0.0", 0))
+            other.listen()
+            self.assertEqual(self.install(port=other.getsockname()[1]), 0, self.text())
+
     def test_refusals_write_nothing(self):
         self.host.uid = 0
         self.assert_refused("as root")
@@ -474,6 +487,7 @@ class LinuxTests(ServiceCase):
         (self.bin / "docker").unlink()
         self.assert_refused("not installed", docker="python")
 
+        self.probe_ports = True
         with socket.socket() as taken:
             taken.bind(("127.0.0.1", 0))
             taken.listen()
@@ -487,11 +501,13 @@ class LinuxTests(ServiceCase):
             self.assert_refused("cannot reliably start")
 
     def test_the_address_can_change_while_our_service_listens(self):
-        self.install()
         with socket.socket() as ours:  # stands for the running service's socket
             ours.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            ours.bind(("0.0.0.0", self.port))
+            ours.bind(("0.0.0.0", 0))
+            self.port = ours.getsockname()[1]
+            self.install()
             ours.listen()
+            self.probe_ports = True
             self.assertEqual(self.install(bind="127.0.0.1"), 0)
 
     def test_saying_no_installs_nothing(self):
@@ -931,6 +947,12 @@ class MacTests(ServiceCase):
             self.install()
         self.assertFalse(self.plist().exists())
         self.assertEqual(self.state()["active"], {})
+
+    def test_a_port_taken_meanwhile_does_not_matter(self):
+        with socket.socket() as other:  # another test file, running at the same time
+            other.bind(("0.0.0.0", 0))
+            other.listen()
+            self.assertEqual(self.install(port=other.getsockname()[1]), 0, self.text())
 
     def test_refusals_write_nothing(self):
         self.state(no_manager=True)
