@@ -52,6 +52,25 @@ class WorkspaceTests(Case):
         with self.assertRaisesRegex(RunthereError, "took over this workspace"):
             self.client.files(first["id"], ["built/count"])
 
+    def test_a_file_that_is_ignored_from_now_on_stays(self):
+        self.put("model.ckpt", "start")
+        self.put("cache/index", "start")
+        self.put("gone.txt", "old")
+        first, said = self.run_("echo trained > model.ckpt; echo built > cache/index")
+        self.assertEqual(first["state"], "succeeded", said)
+        self.put(".runthereignore", "model.ckpt\ncache/\n")
+        (self.project / "gone.txt").unlink()
+        look = "cat model.ckpt cache/index; test -e gone.txt || echo removed"
+        second, said = self.run_(look)
+        self.assertEqual(said, "trained\nbuilt\nremoved\n")
+        # No longer one of the uploaded files: deleting the local copies changes nothing.
+        (self.project / ".runthereignore").unlink()
+        (self.project / "model.ckpt").unlink()
+        (self.project / "cache" / "index").unlink()
+        (self.project / "cache").rmdir()
+        third, said = self.run_(look)
+        self.assertEqual(said, "trained\nbuilt\nremoved\n")
+
     def test_a_folder_renamed_in_capitals_only_is_renamed_there(self):
         """On a case-insensitive disk the folder stays, held by what the job made in it."""
         self.put("Utils/Deep/a.txt", "one")

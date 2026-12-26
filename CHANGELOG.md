@@ -25,6 +25,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 ### Fixed
 
 - Running `service install` again, or `setup` on a worker that already has the service, keeps the installed slots, Docker options, stay-awake, boot, tunnel and limits unless you say otherwise. `--reset` goes back to the defaults, and `--no-boot`, `--no-tunnel`, `--no-stay-awake` and `--no-docker` turn one setting off. The summary shows the slots and what changes.
+- `run --workspace` no longer deletes the worker's copy of a file that you add to `.runthereignore`. This needs the new version on both machines.
 - `service install --docker` carries `DOCKER_HOST` into the background service. Thanks to [MFTTT11](https://github.com/MFTTT11) ([#243](https://github.com/ApoorvSaxena0109/runthere/pull/243)).
 - The worker no longer offers the addresses of Podman, LXD, LXC and Incus bridges. Thanks to [MFTTT11](https://github.com/MFTTT11) ([#240](https://github.com/ApoorvSaxena0109/runthere/pull/240)).
 - `setup` runs its steps with the environment of a login shell on the other machine. Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#197](https://github.com/ApoorvSaxena0109/runthere/pull/197)).

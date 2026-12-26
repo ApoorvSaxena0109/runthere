@@ -265,6 +265,8 @@ def _submission(data: bytes, fold: bool) -> dict:
             and (spec.get("workspace") is None
                  or (isinstance(spec["workspace"], str)
                      and workspace.KEY.fullmatch(spec["workspace"]) is not None))
+            and isinstance(spec.get("left_out", []), list)
+            and all(isinstance(path, str) for path in spec.get("left_out", []))
         )
     except (zlib.error, ValueError, KeyError, TypeError, AttributeError, RecursionError):
         valid = False
@@ -566,6 +568,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             record, bad = store.materialise(key, files, dirs, directory / "work")
             write_json(directory / "files.json", record, compact=True)
+            if kept:
+                write_json(directory / workspace.LEFT_OUT, spec.get("left_out", []), compact=True)
         except OSError as exc:
             jobs.remove(job["id"])
             status = 507 if exc.errno in DISK_FULL else 400

@@ -31,6 +31,7 @@ from .store import private_dir, read_json, write_json
 
 KEY = re.compile(r"[0-9a-f]{32}")  # a hash the client makes of its project's folder
 STATE = "state.json"  # the job whose folder holds the workspace, and what was put there
+LEFT_OUT = "left_out.json"  # in a job's folder: what the ignore rules kept from its upload
 _FOLDER = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
 
 
@@ -109,6 +110,13 @@ def _remove_old(root: int, path: str) -> None:
         parts.pop()
 
 
+def _listed(path: str, left_out: set) -> bool:
+    """Whether the client still has `path` and its ignore rules exclude it, by name or
+    with a folder above it, which ends in a slash there."""
+    return path in left_out or any(path[:end + 1] in left_out
+                                   for end, char in enumerate(path) if char == "/")
+
+
 def _recase(root: int, current: set) -> None:
     """On a disk that takes names differing in capitals for one, a folder that the project
     now spells otherwise keeps its old capitals if something that a job made kept it there,
@@ -157,7 +165,7 @@ def _holds(name: str, folder: int, info, size: int, digest: str) -> bool:
 
 
 def _merge(fresh: Path, target: Path, record: list, before: list, delete, made: set,
-           used: int) -> list:
+           used: int, left_out: set) -> list:
     """Bring `target` up to date with the upload in `fresh`. Returns the new record.
 
     Build tools go by times, so these say what is newer than what:
@@ -169,6 +177,9 @@ def _merge(fresh: Path, target: Path, record: list, before: list, delete, made: 
     - One that a job changed and that goes back to what it was is newer than what was
       built before `used`, when the last job ended, but older than what changed on the
       client.
+
+    A file that was uploaded last time and is not now is removed, unless the ignore
+    rules have excluded it since (`left_out`): then it stays, and is not in the new record.
 
     `made` holds the paths that a job made before they were ever uploaded, and that
     the client has since only downloaded; it is updated. When a job changes one of
@@ -186,7 +197,8 @@ def _merge(fresh: Path, target: Path, record: list, before: list, delete, made: 
     try:
         current = {entry[0] for entry in record}
         for path in previous.keys() - current:  # first: a new name may differ in case only
-            _remove_old(root, path)
+            if not _listed(path, left_out):
+                _remove_old(root, path)
         _recase(root, current)
         for path, size, digest, mtime_ns in record:
             name = path.rsplit("/", 1)[-1]
@@ -268,7 +280,8 @@ def prepare(base: Path, jobs_root: Path, job_id: str, delete) -> tuple[Path, str
         record = read_json(jobs_root / job_id / "files.json", [])
         if _is_folder(stable):
             made &= {entry[0] for entry in record}
-            record = _merge(fresh, stable, record, before, delete, made, used)
+            left_out = set(read_json(jobs_root / job_id / LEFT_OUT, []))
+            record = _merge(fresh, stable, record, before, delete, made, used, left_out)
             write_json(jobs_root / job_id / "files.json", record, compact=True)
             shutil.rmtree(fresh)
         else:  # the first run, or the earlier one's files were deleted
