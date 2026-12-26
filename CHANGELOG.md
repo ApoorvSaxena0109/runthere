@@ -15,6 +15,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 ### Fixed
 
 - A progress bar no longer pushes earlier lines out of the output shown by `--tail` ([#87](https://github.com/ApoorvSaxena0109/runthere/issues/87)).
+- On Windows, runthere now writes its redirected messages in UTF-8 so file names and suggested commands keep characters outside the local code page ([#83](https://github.com/ApoorvSaxena0109/runthere/issues/83)).
 
 ## [0.1.2] - 2026-12-26
 

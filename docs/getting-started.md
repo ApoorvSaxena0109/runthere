@@ -139,6 +139,8 @@ Your command runs on the worker, so write it for Linux or macOS:
 
 A result whose name Windows cannot hold (such as `run:1.log` or `nul`), or that differs from another only in capitals, is not written, and runthere says which. The other files are downloaded.
 
+When you pipe or redirect stdout or stderr on Windows, runthere writes its own text to that stream in UTF-8, even if `PYTHONIOENCODING` selects another encoding. The console keeps its encoding. Job output passes through as the worker sent it.
+
 Without Developer Mode, Windows may not allow links: `agent install` then writes a copy of the skill for Claude Code instead of linking it.
 
 ## Pair the machines
