@@ -21,7 +21,7 @@ Use runthere when a command is too heavy for this machine and another machine yo
 
 Run `runthere check --json`, then `runthere run --json --max-wait 90 -- <command>`. While `next` is not null, run it. Read `state`, `job.exit_code`, `output_tail` and `error`. Exit code 75 means the job is still running.
 
-Never pair, log in, or manage tokens. Run only what the task needs.
+Never pair, log in, or manage tokens. Never run `serve`, `setup`, `service install`, `worker clean` or `worker reset`. Do not send secrets with `--env` unless the user asks. Run only what the task needs.
 
 Full instructions: `runthere agent show`
 """

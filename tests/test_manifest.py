@@ -1,6 +1,7 @@
 import errno
 import hashlib
 import os
+import sys
 import tempfile
 import time
 import unittest
@@ -105,6 +106,7 @@ class ScanTests(unittest.TestCase):
         self.write(".runthereignore", b"\xef\xbb\xbfdata.csv\n# caf\xe9\n*.log\n")
         self.assertEqual(self.paths(), [".runthereignore", "main.py"])
 
+    @unittest.skipIf(sys.platform == "darwin", "build/ and Build/ are one folder on this disk")
     def test_user_ignore_patterns_follow_platform_case_sensitivity(self):
         self.write("build/out.bin")
         self.write("Build/out.bin")
