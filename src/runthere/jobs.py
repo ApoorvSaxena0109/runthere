@@ -36,6 +36,7 @@ MAX_ENV_LINE = 65535  # bytes; `docker run --env-file` refuses longer lines
 SHUTDOWN_SECONDS = 20  # to stop every job: docker's grace period, then ours
 FREE_SECONDS = 2  # how often the free space is looked at while a job runs
 DISK_SECONDS = 5  # the least time between two measurements of a job's folder
+DOCKER_CLEANUP_SECONDS = 10  # a stopped Docker daemon must not keep a worker slot or startup blocked
 
 
 class Busy(Exception):
@@ -236,9 +237,17 @@ class JobManager:
         session = pid if same and processes.started(pid) == job["born"] else None
         processes.kill_job(job_id, session)
         if job["state"] == "running" and self.docker:
-            subprocess.run([self.docker, "rm", "-f", f"runthere-{job_id}"], capture_output=True)
+            self._docker_cleanup(["rm", "-f", f"runthere-{job_id}"])
         with contextlib.suppress(OSError):
             (self.directory(job_id) / ENV_FILE).unlink()
+
+    def _docker_cleanup(self, args: list[str]) -> None:
+        """Bound a best-effort Docker cleanup command and keep the worker moving on failure."""
+        try:
+            subprocess.run([self.docker, *args], capture_output=True, timeout=DOCKER_CLEANUP_SECONDS)
+        except (OSError, subprocess.SubprocessError) as exc:
+            print(f"runthere: Docker {args[0]} cleanup did not finish; "
+                  f"continuing ({exc})", file=sys.stderr)
 
     def _store(self, job: dict) -> str:
         """Whose cache a job uses: its token's, or the one that token took over."""
@@ -365,7 +374,7 @@ class JobManager:
         if complete and found:  # nothing at all may mean docker failed: ask again
             self.image_tools = (image, found)
         elif not complete:  # stopping the docker command does not stop its container
-            subprocess.run([self.docker, "rm", "-f", name], capture_output=True)
+            self._docker_cleanup(["rm", "-f", name])
         return {"tools": found, "complete": complete}
 
     def submitted(self, token_id: str, submit_id: str) -> dict | None:
@@ -742,8 +751,7 @@ class JobManager:
     def _terminate(self, job: dict, process: subprocess.Popen) -> None:
         """Ask everything the job started to end; `_clean_up` kills what does not."""
         if self.docker_image and self.docker:
-            subprocess.run([self.docker, "stop", "-t", "5", f"runthere-{job['id']}"],
-                           capture_output=True)
+            self._docker_cleanup(["stop", "-t", "5", f"runthere-{job['id']}"])
         processes.send(processes.of_job(job["id"], process.pid), signal.SIGTERM)
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
@@ -755,7 +763,7 @@ class JobManager:
         # Stop anything the job left running in the background.
         processes.kill_job(job["id"], process.pid)
         if self.docker_image and self.docker:
-            subprocess.run([self.docker, "rm", "-f", f"runthere-{job['id']}"], capture_output=True)
+            self._docker_cleanup(["rm", "-f", f"runthere-{job['id']}"])
 
 
 def env_file_problem(settings: dict) -> str | None:
