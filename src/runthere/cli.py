@@ -1650,13 +1650,35 @@ def cmd_cancel(args) -> int:
     return 0
 
 
+def remove_job(args, job_id: str) -> None:
+    worker, _ = connect_for(args, job_id)
+    with known_job(args, job_id):
+        worker.remove(job_id)
+    records.forget(job_id)
+    say(f"Removed {job_id} from the worker.")
+
+
 def cmd_rm(args) -> int:
-    worker, _ = connect_for(args, args.job_id)
-    with known_job(args, args.job_id):
-        worker.remove(args.job_id)
-    records.forget(args.job_id)
-    args.out.data["removed"] = args.job_id
-    say(f"Removed {args.job_id} from the worker.")
+    if len(args.job_ids) == 1:
+        remove_job(args, args.job_ids[0])
+        args.out.data["removed"] = args.job_ids[0]
+        return 0
+
+    removed = []
+    failed = []
+    for job_id in args.job_ids:
+        try:
+            remove_job(args, job_id)
+        except (RunthereError, OSError) as exc:
+            if isinstance(exc, OSError) and portable.closed_pipe(exc):
+                raise
+            failed.append({"id": job_id, "message": str(exc)})
+            say(f"runthere: {job_id}: {exc}")
+        else:
+            removed.append(job_id)
+    args.out.data.update(removed=removed, failed=failed)
+    if failed:
+        raise RunthereError(f"Could not remove {len(failed)} of {len(args.job_ids)} jobs.", "conflict")
     return 0
 
 
@@ -1914,9 +1936,12 @@ def build_parser() -> Parser:
                      help="where to download to (default: the project the job came from)")
     json_option(sub)
     for name, handler, help_text in (("cancel", cmd_cancel, "stop a job"),
-                                     ("rm", cmd_rm, "delete a finished job from the worker")):
+                                     ("rm", cmd_rm, "delete finished jobs from the worker")):
         sub = remote(name, handler, help_text)
-        sub.add_argument("job_id", help=JOB_ID)
+        if name == "rm":
+            sub.add_argument("job_ids", metavar="JOB_ID", nargs="+", help=JOB_ID)
+        else:
+            sub.add_argument("job_id", help=JOB_ID)
         json_option(sub)
     parser.commands = commands.choices
     return parser

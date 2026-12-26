@@ -310,6 +310,8 @@ The client remembers, for each job, the saved worker and the project folder it c
 
 Stop a job; delete a finished job and its files from the worker. `cancel` waits up to 10 seconds to see the job stop. If some files cannot be deleted, `rm` says so and keeps the job.
 
+Give `rm` several IDs to remove multiple finished jobs. For example, `runthere rm ID1 ID2 ID3` tries all three and exits with an error if any removal fails. With multiple IDs, `--json` reports a list of removed IDs in `data.removed` and a list of failures with `id` and `message` in `data.failed`. With one ID, `data.removed` stays a string.
+
 ### `runthere agent install`, `runthere agent show`
 
 `show` prints the instructions for coding agents, a skill file. `install` puts it where agents look for skills:
