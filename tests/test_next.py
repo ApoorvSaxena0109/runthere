@@ -111,6 +111,31 @@ class NextTests(JsonCase):
         self.assertEqual(again.returncode, 75, again.stderr)
         self.assertIn("--max-wait 1 --tail 0", again.stderr)
 
+    def test_a_pull_of_an_unfinished_job_is_sent_to_wait(self):
+        running = self.detached("sleep 4; mkdir -p out; echo done > out/a")
+        queued = self.detached("echo two > two")
+        into = self.root / "into"
+        into.mkdir()
+        for job, state in ((running, "running"), (queued, "queued")):
+            with self.subTest(state=state):
+                reply = self.json("pull", job, "two", "--changed", "--into", str(into),
+                                  "--host", "box", "--json")
+                self.assertEqual((reply["exit_code"], reply["state"], reply["error"]["type"]),
+                                 (125, state, "busy"))
+                self.assertEqual(shlex.split(reply["next"]), [
+                    "runthere", "wait", job, "--json", "--host", "box", "--max-wait", "90",
+                    "-o", "two", "--changed", "--into", str(into)])
+        limited = self.json("pull", running, "out", "--json", "--max-wait", "30")
+        self.assertEqual(shlex.split(limited["next"]), [
+            "runthere", "wait", running, "--json", "--max-wait", "30", "-o", "out",
+            "--into", str(self.project)])
+        last = self.follow(limited)[-1]
+        self.assertEqual((last["exit_code"], last["downloaded"]), (0, ["out/a"]))
+
+    def detached(self, script: str) -> str:
+        """The ID of a job that was submitted and not waited for."""
+        return self.ok("run", "--detach", "--", "sh", "-c", script).strip()
+
     def test_a_failing_job(self):
         first = self.json("run", "--json", "--", "sh", "-c", "seq 1 500; exit 3")
         job = first["job"]["id"]

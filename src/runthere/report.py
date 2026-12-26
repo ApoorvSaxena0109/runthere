@@ -182,9 +182,16 @@ def next_command(args, out: Outcome, exit_code: int) -> str | None:
     --new, cancel or rm, nor anything a worker said except a checked job ID."""
     name = args.command_name
     kind = out.error["type"] if out.error else None
-    if name == "check" or kind in ("usage", "busy") or out.unpaired:  # `check` not at itself
+    # A `pull` of an unfinished job is refused as busy: `wait` gets its results.
+    early = name == "pull" and kind == "busy" and out.state in ("queued", "running")
+    # Not `check` at itself, and nothing for a `run` or another command refused as busy.
+    if name == "check" or kind == "usage" or (kind == "busy" and not early) or out.unpaired:
         return None
     host = out.host or getattr(args, "host", None)
+    if early:
+        wait = MAX_WAIT if args.max_wait is None else args.max_wait
+        return wait_command(args.job_id, host, args.paths, out.into, args.changed,
+                            json=args.json, max_wait=wait)
 
     def simple(*words: str, tail: tuple = ()) -> str:
         return portable.join_command(["runthere", *words, *_common(args, host), *tail])
