@@ -11,7 +11,7 @@ from unittest import mock
 
 from workercase import WorkerCase
 
-from runthere import RunthereError, cli, workspace
+from runthere import RunthereError, cli, manifest, workspace
 
 
 class Case(WorkerCase):
@@ -255,6 +255,15 @@ class RunTests(Case):
         self.assertEqual(lines, ["runthere: not uploaded (ignore rules): .env, node_modules/, "
                                  "src/__pycache__/"])
         self.assertIn("and 2 more", cli.left_out_text([str(n) for n in range(8)]))
+
+class LeftOutNameTests(unittest.TestCase):
+    def test_a_worker_gets_tags_of_ignored_paths_and_matches_them_by_folder(self):
+        left_out = {manifest.tag("notes/private.txt"), manifest.tag("data/")}
+        self.assertNotIn("private", "".join(left_out))
+        for path in ("notes/private.txt", "data/big/rows.csv"):
+            self.assertTrue(workspace._listed(path, left_out), path)
+        for path in ("notes/other.txt", "data"):
+            self.assertFalse(workspace._listed(path, left_out), path)
 
 
 if __name__ == "__main__":

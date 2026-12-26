@@ -27,6 +27,7 @@ import stat
 import time
 from pathlib import Path
 
+from .manifest import tag
 from .store import private_dir, read_json, write_json
 
 KEY = re.compile(r"[0-9a-f]{32}")  # a hash the client makes of its project's folder
@@ -112,9 +113,9 @@ def _remove_old(root: int, path: str) -> None:
 
 def _listed(path: str, left_out: set) -> bool:
     """Whether the client still has `path` and its ignore rules exclude it, by name or
-    with a folder above it, which ends in a slash there."""
-    return path in left_out or any(path[:end + 1] in left_out
-                                   for end, char in enumerate(path) if char == "/")
+    with a folder above it, which ends in a slash there. `left_out` holds tags of names."""
+    return tag(path) in left_out or any(tag(path[:end + 1]) in left_out
+                                        for end, char in enumerate(path) if char == "/")
 
 
 def _untouched(root: int, path: str, size: int, mtime_ns: int) -> bool:
