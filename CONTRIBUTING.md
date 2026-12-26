@@ -63,7 +63,7 @@ On Linux or macOS, run the full suite from the repository root.
 python -m unittest discover -s tests
 ```
 
-Add `-v` to see each test, or `-k cancel` to run only the tests with `cancel` in their name. The tests start real workers on 127.0.0.1 and keep runthere's files in temporary folders. The whole run takes several minutes.
+Add `-v` to see each test, or `-k cancel` to run only the tests with `cancel` in their name. The tests start real workers on 127.0.0.1 and keep runthere's files in temporary folders. The whole run takes several minutes; `python tools/run_tests.py` runs the same test files side by side, as CI does, and finishes much sooner.
 
 ## Try it on one computer
 
