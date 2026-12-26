@@ -64,6 +64,7 @@ Messages from runthere start with `runthere:`. Find yours below. `runthere check
 
 | Message | What to do |
 |---|---|
+| `cannot read project file or folder ...` | Fix the file or folder's read permissions, or add its path to `.runthereignore` if it should not be sent. |
 | `'python' was not found on the worker (try python3)` | Write `python3`. |
 | `'...' was not found on the worker` | The program is not on the worker, or not on the `PATH` that `runthere serve` was started with. Install it there, or activate its environment and restart `serve` (for the background service, run `runthere service install` again from that shell). |
 | `'...' is there, but could not start` | The interpreter named in the file's first line, or the loader the program needs, is not on the worker. If the message names a Windows line ending, save the file with LF line endings. |

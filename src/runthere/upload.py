@@ -55,6 +55,19 @@ class Project:
             manifest.validate(files, self.dirs)
         except OutOfTime:  # what was read so far is remembered for the next attempt
             raise OutOfTime(progress=self.cache.save() and self.cache.hashed > 0) from None
+        except PermissionError as exc:
+            location = ""
+            if exc.filename:
+                try:
+                    relative = Path(exc.filename).resolve().relative_to(self.root).as_posix()
+                    if relative != ".":
+                        location = f" {relative!r}"
+                except (OSError, ValueError):
+                    pass
+            raise RunthereError(
+                f"cannot read project file or folder{location}; fix its permissions or add "
+                f"the path to {manifest.IGNORE_FILE}", "usage"
+            ) from None
         except RunthereError as exc:  # something about these files cannot be sent
             exc.kind = "usage"
             raise

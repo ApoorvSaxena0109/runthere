@@ -355,6 +355,17 @@ class InterruptionTests(SyncCase):
 
 
 class UnreadableFileTests(SyncCase):
+    def test_an_unreadable_project_path_is_a_usage_error_with_a_fix(self):
+        unreadable = self.project / "private" / "secret.txt"
+        denied = PermissionError(errno.EACCES, "Permission denied", str(unreadable))
+        with mock.patch.object(upload.manifest, "scan", side_effect=denied):
+            with self.assertRaises(RunthereError) as caught:
+                upload.Project(self.project)
+        self.assertEqual(caught.exception.kind, "usage")
+        self.assertIn("private/secret.txt", str(caught.exception))
+        self.assertIn("fix its permissions", str(caught.exception))
+        self.assertIn(".runthereignore", str(caught.exception))
+
     def project_of(self, *names: str) -> upload.Project:
         for name in names:
             self.write(name, name.encode())
