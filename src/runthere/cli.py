@@ -2105,7 +2105,12 @@ def main(argv: list[str] | None = None) -> int:
     # A character that the output cannot encode, as in a job's command, must not crash us.
     # Other error handlers stay: the C locale's passes on bytes of names as they are.
     for stream in (sys.stdout, sys.stderr):
-        if hasattr(stream, "reconfigure") and (portable.WINDOWS or stream.errors == "strict"):
+        if not hasattr(stream, "reconfigure"):
+            continue
+        # On Windows, pipes and files can default to a code page that loses file names.
+        if portable.WINDOWS and hasattr(stream, "isatty") and not stream.isatty():
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        elif portable.WINDOWS or stream.errors == "strict":
             stream.reconfigure(errors="replace")
     supplied = sys.argv[1:] if argv is None else list(argv)
     argv = expand_short_form(supplied)
