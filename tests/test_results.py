@@ -687,6 +687,31 @@ class ResumeTests(JobCase):
         self.assertEqual((self.project / "big").read_bytes(), data)
         self.assertEqual(self.parts(), [])
 
+    def test_a_successful_download_removes_old_partials_of_the_same_file(self):
+        worker, job, data = self.big_job()
+        stale = self.project / download.partial_name("big", sha(b"old contents"))
+        unrelated = self.project / download.partial_name("other", sha(b"old contents"))
+        stale.write_bytes(b"old partial")
+        unrelated.write_bytes(b"unrelated partial")
+
+        report = self.get(worker, job, ["big"])
+
+        self.assertEqual(report.written, ["big"])
+        self.assertEqual((self.project / "big").read_bytes(), data)
+        self.assertFalse(stale.exists())
+        self.assertEqual(unrelated.read_bytes(), b"unrelated partial")
+
+    def test_a_successful_download_does_not_remove_a_locked_old_partial(self):
+        worker, job, data = self.big_job()
+        stale = self.project / download.partial_name("big", sha(b"old contents"))
+        stale.write_bytes(b"old partial")
+        with open(stale, "r+b") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            report = self.get(worker, job, ["big"])
+            self.assertTrue(stale.exists())
+        self.assertEqual(report.written, ["big"])
+        self.assertEqual((self.project / "big").read_bytes(), data)
+
     def test_a_small_file_leaves_no_partial_file(self):
         worker, job = self.job("head -c 500000 /dev/urandom > mid")
         patch, _ = self.cutting(worker, *[200_000] * 8)
