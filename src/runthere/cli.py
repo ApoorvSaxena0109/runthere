@@ -2070,12 +2070,20 @@ def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure") and (portable.WINDOWS or stream.errors == "strict"):
             stream.reconfigure(errors="replace")
-    argv = expand_short_form(sys.argv[1:] if argv is None else list(argv))
+    supplied = sys.argv[1:] if argv is None else list(argv)
+    argv = expand_short_form(supplied)
     if not argv:
         build_parser().print_help(sys.stderr)
         return EXIT_USAGE
     try:
         args = parse(argv)
+        # Expansion inserted a subcommand; a second, misplaced ``run`` before
+        # the delimiter must not become the name of a program on the worker.
+        if argv != supplied and args.command[:1] == ["run"]:
+            build_parser().commands["run"].error(
+                "put 'run' before its options or omit it; "
+                "to run a program named 'run', use '-- run'"
+            )
     except UsageExit as exc:
         return usage_error(argv, str(exc))
     args.began = began

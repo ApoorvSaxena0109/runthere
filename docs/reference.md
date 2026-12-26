@@ -235,7 +235,7 @@ Otherwise Ctrl+C cancels the job. If it comes while the worker is still taking t
 | `--max-wait SECONDS` | Return after this long with exit 75; the job continues. See [Time limits](#time-limits) |
 | `--json` | See [Output for programs](#output-for-programs) |
 
-`runthere -- command` is short for `runthere run -- command`, and options of `run` may come before the `--`: `runthere --max-wait 90 -- make`.
+`runthere -- command` is short for `runthere run -- command`, and options of `run` may come before the `--`: `runthere --max-wait 90 -- make`. If you include the explicit `run` subcommand, put it before its options. A program itself named `run` goes after the `--`.
 
 The job ID and the command that resumes it are printed on stderr as soon as the job exists. With two or more saved workers, the line with the job ID names the worker.
 
