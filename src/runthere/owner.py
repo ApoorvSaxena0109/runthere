@@ -343,6 +343,7 @@ class Control:
         self.stop_path = self.flags / "stop"
         self.cleaned_path = self.flags / "cleaned"
         self.cancel_path = self.flags / "cancel"
+        self.active_jobs_path = self.flags / "active-jobs"
         self.running_path = self.directory / "running.json"
         self.lock_path = self.directory / "serve.lock"
         self.log_path = self.directory / "events.log"
@@ -429,6 +430,40 @@ class Control:
                 continue  # left there, so not acted on twice for ever
             taken.append(job_id)
         return taken
+
+    def active_jobs(self) -> set[str] | None:
+        """Job IDs the current server still owns, including uploads in progress."""
+        try:
+            return {name for name in os.listdir(self.active_jobs_path) if JOB_ID.fullmatch(name)}
+        except FileNotFoundError:
+            return set()
+        except OSError:
+            return None
+
+    def clear_active_jobs(self) -> None:
+        """Discard markers left by the server that held the lock before this one."""
+        try:
+            names = os.listdir(self.active_jobs_path)
+        except FileNotFoundError:
+            return
+        except OSError:
+            return
+        for name in names:
+            if JOB_ID.fullmatch(name):
+                with contextlib.suppress(OSError):
+                    (self.active_jobs_path / name).unlink()
+
+    def mark_job_active(self, job_id: str, active: bool) -> None:
+        """Keep a per-job marker so cleanup can distinguish a live job from a bad record."""
+        if not isinstance(job_id, str) or not JOB_ID.fullmatch(job_id):
+            return
+        path = self.active_jobs_path / job_id
+        if active:
+            store.private_dir(self.active_jobs_path)
+            store.write_json(path, {"active": True})
+        else:
+            with contextlib.suppress(FileNotFoundError):
+                path.unlink()
 
     def request_stop(self) -> None:
         self._write(self.stop_path, {"requested": time.time()})
@@ -564,7 +599,8 @@ class Control:
         left = data.get("attempts_left")
         return {"expires": data["expires"], "attempts_left": left if type(left) is int else None}
 
-    def job_records(self, notes: list | None = None) -> dict[str, dict]:
+    def job_records(self, notes: list | None = None,
+                    damaged: set[str] | None = None) -> dict[str, dict]:
         notes = [] if notes is None else notes
         found = {}
         try:
@@ -582,6 +618,8 @@ class Control:
                 continue  # being created or removed right now
             if not (isinstance(data, dict) and isinstance(data.get("state"), str)):
                 notes.append(f"skipped the record of job {name}: it {problem or 'is damaged'}")
+                if damaged is not None:
+                    damaged.add(name)
                 continue
             found[name] = data
         return found
@@ -848,6 +886,11 @@ def apply_flags(control: Control, server) -> None:
 def note_job_state(control: Control, job: dict, changes: dict) -> None:
     """Log the steps in a job's life as its record changes."""
     state = changes.get("state")
+    try:
+        control.mark_job_active(job.get("id"), changes.get("state", job.get("state"))
+                                not in FINISHED)
+    except OSError:
+        pass  # this hint must never stop accepting or finishing a job
     if state == "queued":
         control.log("queued", job=job.get("id"), token=job.get("token_id"),
                     project=job.get("project"), command=job.get("command"))

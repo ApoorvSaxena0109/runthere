@@ -198,6 +198,7 @@ class JobManager:
         self.tools_lock = threading.Lock()
         self.image_tools: tuple[str, dict] | None = None  # of the image with that ID
         self.control = owner.Control(self.root.parent)  # the owner's pause and log
+        self.control.clear_active_jobs()
         self.jobs = self._load()
         self.threads = [threading.Thread(target=self._work, daemon=True) for _ in range(slots)]
         for thread in self.threads:
