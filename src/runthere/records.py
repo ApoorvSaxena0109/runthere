@@ -15,8 +15,9 @@ from urllib.parse import quote
 from .store import home, private_dir, read_json, write_json
 
 
-# Uploaded lists are as long as the project; old ones are dropped.
-SENT_SECONDS = 30 * 86400
+# An idle workspace can live longer than the worker's default job retention.
+RECORD_SECONDS = 90 * 86400
+SENT_SECONDS = RECORD_SECONDS
 
 
 def _folder() -> Path:
@@ -32,9 +33,10 @@ def _sent_files(job_id: str) -> list[Path]:
 
 
 def _expire() -> None:
-    for path in _folder().glob("*.sent.json"):
+    cutoff = time.time() - RECORD_SECONDS
+    for path in _folder().glob("*.json"):
         with contextlib.suppress(OSError):
-            if path.stat().st_mtime < time.time() - SENT_SECONDS:
+            if path.stat().st_mtime < cutoff:
                 path.unlink()
 
 
@@ -58,7 +60,11 @@ def save(host: str, job_id: str, root: Path, submitted: float | None,
 
 def find(job_id: str) -> dict | None:
     """`{"host", "root", "submitted"}` of a job ID, which must be checked already."""
-    for path in _files(job_id):
+    return _first_record(_files(job_id))
+
+
+def _first_record(paths: list[Path]) -> dict | None:
+    for path in paths:
         try:
             record = read_json(path, None)
         except (OSError, ValueError, RecursionError):
@@ -66,8 +72,21 @@ def find(job_id: str) -> dict | None:
         if (isinstance(record, dict) and isinstance(record.get("host"), str)
                 and isinstance(record.get("root"), str)
                 and isinstance(record.get("submitted"), (int, float, type(None)))):
+            with contextlib.suppress(OSError):
+                path.touch()
             return record
     return None
+
+
+def projects(job_ids: set[str]) -> dict[str, str]:
+    """Look up a page of jobs in one pass over the records folder."""
+    paths: dict[str, list[Path]] = {}
+    for path in _folder().glob("*-*.json"):
+        job_id = path.stem.rsplit("-", 1)[-1]
+        if job_id in job_ids:
+            paths.setdefault(job_id, []).append(path)
+    return {job_id: record["root"] for job_id, files in paths.items()
+            if (record := _first_record(files))}
 
 
 def uploaded(job_id: str) -> dict | None:
@@ -78,6 +97,8 @@ def uploaded(job_id: str) -> dict | None:
         except (OSError, ValueError, RecursionError):
             continue
         if isinstance(sent, dict):
+            with contextlib.suppress(OSError):
+                path.touch()
             return sent
     return None
 

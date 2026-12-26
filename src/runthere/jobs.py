@@ -315,6 +315,19 @@ class JobManager:
             owner.note_job_state(self.control, job, changes)
             self._save(job)
 
+    def _finish(self, job: dict, **changes) -> None:
+        """Keep the result in memory even if its final record cannot be written."""
+        with self.lock:
+            try:
+                self._save(job | changes)
+            except OSError as exc:
+                message = f"could not save the finished job record: {exc.strerror or exc}"
+                self._note(job, message)
+                with contextlib.suppress(OSError):
+                    print(f"runthere: job {job['id']}: {message}", file=sys.stderr)
+            job.update(changes)
+            owner.note_job_state(self.control, job, changes)
+
     def active_count(self) -> int:
         with self.lock:
             return sum(1 for job in self.jobs.values() if job["state"] not in FINISHED)
@@ -676,7 +689,7 @@ class JobManager:
         # Listed before the job counts as finished, so a client never sees half a list.
         changes = self._changes_made(job)
         self._flush_results(job)  # before the record says the job ended
-        self._update(job, state=state, exit_code=code, finished=time.time(), changes=changes)
+        self._finish(job, state=state, exit_code=code, finished=time.time(), changes=changes)
         self._flush([self.directory(job["id"])])  # or a power cut now would call the job lost
 
     def _say(self, job: dict, text: str) -> None:

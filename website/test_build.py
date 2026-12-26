@@ -66,12 +66,28 @@ class BuildTests(unittest.TestCase):
     def test_a_strict_build_of_the_repository_succeeds(self):
         self.assertEqual(self.status, 0, self.said)
 
+    def test_section_links_are_visible_without_hover(self):
+        links = self.pages["getting-started.html"].links
+        self.assertTrue(any(cls == "anchor" and href.startswith("#")
+                            for _, cls, _, href in links))
+        css = (self.out / "assets" / "style.css").read_text(encoding="utf-8")
+        self.assertRegex(css, r"@media\s*\(hover:\s*none\)\s*\{[^}]*\.anchor\s*\{[^}]*opacity:\s*1\b")
+
     def test_every_document_has_a_page(self):
         self.assertEqual(set(self.pages), {
             "index.html", "docs.html", "404.html", "quick-start.html", "getting-started.html",
             "troubleshooting.html", "agents.html", "reference.html", "security.html",
             "security-policy.html", "contributing.html", "code-of-conduct.html",
             "changelog.html"})
+
+    def test_copy_buttons_for_powershell_and_the_agent_prompt(self):
+        windows = (self.out / "getting-started.html").read_text(encoding="utf-8")
+        agents = (self.out / "agents.html").read_text(encoding="utf-8")
+        for command in ("py -m pip install --user pipx", "mkdir runthere-test"):
+            self.assertIn('data-copy><pre tabindex="0"><code>' + command, windows)
+        self.assertIn('data-copy="prompt"><pre tabindex="0"><code>Run `runthere check`', agents)
+        for lang in ("text", ""):
+            self.assertNotIn("data-copy", build.code_block(lang, "sample output"))
 
     def test_internal_links_work_under_the_project_path(self):
         checked = 0

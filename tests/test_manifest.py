@@ -1,6 +1,7 @@
 import errno
 import hashlib
 import os
+import sys
 import tempfile
 import time
 import unittest
@@ -105,6 +106,16 @@ class ScanTests(unittest.TestCase):
         self.write(".runthereignore", b"\xef\xbb\xbfdata.csv\n# caf\xe9\n*.log\n")
         self.assertEqual(self.paths(), [".runthereignore", "main.py"])
 
+    @unittest.skipIf(sys.platform == "darwin", "build/ and Build/ are one folder on this disk")
+    def test_user_ignore_patterns_follow_platform_case_sensitivity(self):
+        self.write("build/out.bin")
+        self.write("Build/out.bin")
+        self.write(".runthereignore", b"build/\n")
+        expected = [".runthereignore"] if os.name == "nt" else [
+            ".runthereignore", "Build/out.bin"
+        ]
+        self.assertEqual(self.paths(), expected)
+
     def test_unchanged_files_are_not_read_again(self):
         self.write("a", b"one")
         cache = manifest.StatCache(self.project)
@@ -146,6 +157,21 @@ class ScanTests(unittest.TestCase):
         unwritable = manifest.StatCache(self.project)
         manifest.scan(self.project, unwritable)
         unwritable.save()
+
+    def test_old_cache_files_are_pruned_but_recent_cache_is_kept(self):
+        cache = manifest.StatCache(self.project)
+        cache.path.parent.mkdir(parents=True)
+        old = cache.path.parent / ("a" * 32 + ".json")
+        recent = cache.path.parent / ("b" * 32 + ".json")
+        old.write_text("{}")
+        recent.write_text("{}")
+        stale_time = time.time() - manifest.CACHE_SECONDS - 1
+        os.utime(old, (stale_time, stale_time))
+
+        self.assertTrue(cache.save())
+
+        self.assertFalse(old.exists())
+        self.assertTrue(recent.exists())
 
 
 class ValidateTests(unittest.TestCase):

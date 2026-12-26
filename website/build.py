@@ -31,7 +31,7 @@ SITE_URL = "https://apoorvsaxena0109.github.io/runthere/"
 BRANCH = "main"
 RAW = "https://raw.githubusercontent.com/ApoorvSaxena0109/runthere/%s/" % BRANCH
 MARKER = ".nojekyll"  # tells Pages to serve files as they are; also marks a folder we may replace
-SHELL = ("bash", "sh", "shell")
+SHELL = ("bash", "sh", "shell", "powershell")
 IMAGES = (".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp")
 
 # Pages made from whole files: page -> (source, title, description).
@@ -144,11 +144,15 @@ def slug(text):
 
 
 def code_block(lang, code):
+    copy = ""
     body = html.escape(code, quote=False)
-    if lang in SHELL:
+    if lang == "prompt":
+        copy = ' data-copy="prompt"'
+    elif lang in SHELL:
+        copy = " data-copy"
         body = re.sub(r"(?m)(^|[ \t]{2,})(#.*)$", r'\1<span class="c">\2</span>', body)
     return '<div class="%s"%s><pre tabindex="0"><code>%s</code></pre></div>' % (
-        "code" if lang else "code output", " data-copy" if lang in SHELL else "", body)
+        "code" if lang else "code output", copy, body)
 
 
 def label_cells(table):

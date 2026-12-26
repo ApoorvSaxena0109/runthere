@@ -13,7 +13,7 @@ body:
     attributes:
       label: runthere version
       description: The output of `runthere --version`. Give both if the two machines differ.
-      placeholder: runthere 0.1.1 on both
+      placeholder: runthere 0.1.2 on both
     validations:
       required: true
   - type: input

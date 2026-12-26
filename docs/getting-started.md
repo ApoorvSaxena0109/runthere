@@ -133,6 +133,7 @@ Your command runs on the worker, so write it for Linux or macOS:
 - Use `/` in paths inside the command: `python3 src/train.py`. In `-o` and `pull`, either slash works.
 - Save shell scripts with LF line endings. With git, add `*.sh text eol=lf` to `.gitattributes`.
 - Windows records no execute permission, so files that start with `#!` are uploaded as executable and other files are not.
+- Your own `.runthereignore` patterns ignore letter case on Windows: `build/` also leaves out `Build/`.
 - runthere 0.1.0 does not read a `.runthereignore` as Windows PowerShell 5.1 writes it with `>` or `>>`, and uploads what it lists. With that version, write the file with `Set-Content -Encoding ascii .runthereignore 'data/','secret.txt'` or in an editor saved as UTF-8.
 
 A result whose name Windows cannot hold (such as `run:1.log` or `nul`), or that differs from another only in capitals, is not written, and runthere says which. The other files are downloaded.
@@ -227,19 +228,29 @@ Treat what comes back as code from another machine.
 
 ## Long jobs
 
+For example, start an analysis and fetch its output folder when it is done:
+
 ```bash
-runthere run --detach -- python3 train.py
+runthere run --detach -o results/ -- python3 analyse.py
 ```
 
-It prints a job ID. Come back with:
+It prints a job ID. Come back with that ID and the same output folder:
 
 ```bash
 runthere logs <job-id> --follow
 ```
 
 ```bash
-runthere wait <job-id> -o checkpoints/
+runthere wait <job-id> -o results/
 ```
+
+The [long analysis example](../examples/long-analysis/) includes a small CSV, a Python script that
+writes `results/summary.json`, and a loopback test of both commands. If you keep running the same
+project, use `--workspace` from its first run to keep the project folder on the worker. After the
+first run, copy large input data to the worker's `$RUNTHERE_CACHE` from the job. After that, add
+`data/` to `.runthereignore`; later runs skip the upload and can read the cached copy. A workspace
+keeps the project folder, while `$RUNTHERE_CACHE` keeps data between jobs. See
+[Dependencies and large data](#dependencies-and-large-data) for the worker cache.
 
 Other things to know:
 

@@ -56,7 +56,10 @@ START_HERE = """Start here:
   runthere pair --ip <address>    on the machine you work on, with what serve prints
   runthere run -- <command>       then, from a project folder
 Without a pairing code: `runthere new-token` there, `runthere login` here.
-With an SSH login to the worker: `runthere setup user@host` here (experimental)."""
+With an SSH login to the worker: `runthere setup user@host` here (experimental).
+
+Guide: https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md
+Troubleshooting: https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/troubleshooting.md"""
 
 
 def first_job() -> str:
@@ -531,6 +534,9 @@ def cmd_new_token(args) -> int:
 
 def cmd_tokens(args) -> int:
     tokens = WorkerAuth(server_dir()).list_tokens()
+    if args.json:
+        args.out.data = {"tokens": access.token_rows(tokens, time.time())}
+        return 0
     if not tokens:
         say("No tokens have been issued.")
         return 0
@@ -663,13 +669,16 @@ def cmd_agent_install(args) -> int:
              "shared": "the same folder"}
     for entry in done:
         say(f"runthere: agent skill {words[entry['how']]}: {entry['path']}")
+    say("runthere: start a new agent session, then ask: "
+        "\"Run this project's tests on another machine with runthere.\"")
     return 0
 
 
 def cmd_agent_show(args) -> int:
-    args.out.data["skill"] = agent.SKILL.read_text(encoding="utf-8")
+    text = agent.SHORT if args.short else agent.SKILL.read_text(encoding="utf-8")
+    args.out.data["skill"] = text
     if not args.json:
-        print(args.out.data["skill"], end="")
+        print(text, end="")
     return 0
 
 
@@ -1021,7 +1030,7 @@ def note(out: report.Outcome, found: download.Report | None) -> None:
                    for path, why in [*found.skipped, *found.refused]]
     out.unchanged = found.unchanged
     out.data["into"] = str(found.into)
-    for key in ("deleted", "recased", "listed", "unmatched", "unreadable", "links"):
+    for key in ("deleted", "recased", "listed", "unmatched", "unreadable", "links", "no_files"):
         if getattr(found, key):
             out.data[key] = getattr(found, key)
 
@@ -1064,6 +1073,8 @@ def tell(report_: download.Report, job_id: str, host: str | None, outputs: list[
     """What was downloaded, and what was not and why."""
     if report_.written:
         say(f"runthere: downloaded {len(report_.written)} file(s) into {report_.into}")
+    if report_.no_files:
+        say_list("no files to download in:", report_.no_files)
     if report_.unchanged:
         say(f"runthere: {report_.unchanged} file(s) left as they are: identical already, "
             "or not changed by the job")
@@ -1305,6 +1316,7 @@ def cmd_run(args) -> int:
     try:
         # Which folder went, for a caller that reads only the reply: the wrong one is easy to miss.
         out.data["project"] = {"dir": str(directory), "files": sent.files}
+        out.data["attached"] = sent.existing
         set_job(args, job, worker=known)
         out.into = str(directory)
         record = records.find(job_id)
@@ -1509,6 +1521,15 @@ def print_jobs(jobs: list, width: int = 0) -> None:
               f"{code if code is not None else '':<7}{elapsed:<9}{command_text(job)[:60]}")
 
 
+def listed_jobs(jobs: list[dict]) -> list[dict]:
+    facts = [report.job_facts(job) for job in jobs]
+    visible = facts[-report.NEWEST_JOBS:]
+    projects = records.projects({job["id"] for job in visible if job["id"]})
+    for job in visible:
+        job["project"] = projects.get(job["id"])
+    return facts
+
+
 def cmd_jobs(args) -> int:
     if args.job_id:
         return show_job(args)
@@ -1516,8 +1537,8 @@ def cmd_jobs(args) -> int:
     if several_workers(args, config):
         return all_jobs(args, config)
     jobs = connect(args).jobs()
-    args.out.data["jobs"] = [report.job_facts(job) for job in jobs]
     if args.json:
+        args.out.data["jobs"] = listed_jobs(jobs)
         return 0
     if not jobs:
         say("No jobs.")
@@ -1542,7 +1563,8 @@ def all_jobs(args, config: dict) -> int:
             say(f"runthere: skipped {name}: {error}")
     jobs = [{"worker": name, **job} for name, (found, _) in zip(names, answers) for job in found]
     jobs.sort(key=lambda job: job["created"] or 0)
-    args.out.data["jobs"] = [report.job_facts(job) for job in jobs]
+    if args.json:
+        args.out.data["jobs"] = listed_jobs(jobs)
     args.out.data["skipped_workers"] = [{"name": name, "error": str(error)}
                                         for name, (_, error) in zip(names, answers) if error]
     if all(error for _, error in answers):
@@ -1789,9 +1811,12 @@ def build_parser() -> Parser:
         sub.add_argument("--no-renew", action="store_true",
                          help="fixed end date: using the token does not extend it")
 
-    def remote(name: str, handler, help_text: str,
-               aliases: tuple = ()) -> argparse.ArgumentParser:
+    def remote(name: str, handler, help_text: str, aliases: tuple = (),
+               *, examples: tuple = ()) -> argparse.ArgumentParser:
         sub = command(name, handler, help_text, aliases)
+        if examples:
+            sub.formatter_class = argparse.RawDescriptionHelpFormatter
+            sub.epilog = "Examples:\n  " + "\n  ".join(examples)
         sub.add_argument("--host", help="saved worker to use instead of the default")
         return sub
 
@@ -1826,7 +1851,7 @@ def build_parser() -> Parser:
     sub.add_argument("--port", type=port_number, help="default: the port `runthere serve` uses")
     sub.add_argument("--token-days", type=token_days, default=access.DEFAULT_TOKEN_DAYS,
                      help="fixed lifetime; 0 means no expiry (default 30)")
-    command("tokens", cmd_tokens, "[worker] list issued tokens")
+    json_option(command("tokens", cmd_tokens, "[worker] list issued tokens"))
     sub = command("revoke", cmd_revoke, "[worker] revoke a token")
     sub.add_argument("token_id", nargs="?", help="as `runthere tokens` shows it")
     sub.add_argument("--all", action="store_true",
@@ -1893,6 +1918,8 @@ def build_parser() -> Parser:
         sub = actions.add_parser(name, help=help_text, description=help_text)
         sub.set_defaults(handler=handler)
         json_option(sub)
+    actions.choices["show"].add_argument(
+        "--short", action="store_true", help="print a few lines for an instruction file")
     where = actions.choices["install"].add_mutually_exclusive_group()
     where.add_argument("--project", action="store_true",
                        help="for agents working in the current directory, not for all of yours")
@@ -1901,7 +1928,10 @@ def build_parser() -> Parser:
     sub = remote("check", cmd_check, "compare this machine with the worker (alias: status)",
                  aliases=("status",))
     json_option(sub)
-    sub = remote("run", cmd_run, "run a command on the worker")
+    sub = remote("run", cmd_run, "run a command on the worker", examples=(
+        "runthere run -o dist/ -- make release",
+        "runthere run --detach -- python3 train.py",
+    ))
     sub.add_argument("--dir", default=".", help="project to upload (default: current directory)")
     sub.add_argument("-o", "--output", action="append", default=[], metavar="PATH",
                      help="file or folder to download afterwards; repeatable")
@@ -1929,7 +1959,10 @@ def build_parser() -> Parser:
     sub = remote("jobs", cmd_jobs, "list your jobs, or show one and what it changed")
     sub.add_argument("job_id", nargs="?", help="one job (default: list them)")
     json_option(sub)
-    sub = remote("wait", cmd_wait, "wait for a detached job and fetch its results")
+    sub = remote("wait", cmd_wait, "wait for a detached job and fetch its results", examples=(
+        "runthere wait JOB_ID",
+        "runthere wait JOB_ID -o checkpoints/",
+    ))
     sub.add_argument("job_id", help=JOB_ID)
     sub.add_argument("--max-wait", type=seconds, metavar="SECONDS",
                      help="return after this long in all with exit 75")
@@ -1948,9 +1981,13 @@ def build_parser() -> Parser:
                      help="keep printing until the job ends")
     sub.add_argument("--tail", type=line_count, metavar="N", help="only the last N lines")
     json_option(sub)
-    sub = remote("pull", cmd_pull, "download results from a finished job")
+    sub = remote("pull", cmd_pull, "download results from a finished job", examples=(
+        "runthere pull JOB_ID dist/",
+        "runthere pull JOB_ID --changed",
+    ))
     sub.add_argument("job_id", help=JOB_ID)
-    sub.add_argument("paths", nargs="*", metavar="path", help="file or folder to download")
+    sub.add_argument("paths", nargs="*", default=[], metavar="path",  # or 3.11 requires it
+                     help="file or folder to download (omit with --changed)")
     sub.add_argument("--changed", action="store_true",
                      help="download everything the job added or modified, if it succeeded")
     sub.add_argument("--into", metavar="DIR",
@@ -2070,12 +2107,20 @@ def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure") and (portable.WINDOWS or stream.errors == "strict"):
             stream.reconfigure(errors="replace")
-    argv = expand_short_form(sys.argv[1:] if argv is None else list(argv))
+    supplied = sys.argv[1:] if argv is None else list(argv)
+    argv = expand_short_form(supplied)
     if not argv:
         build_parser().print_help(sys.stderr)
         return EXIT_USAGE
     try:
         args = parse(argv)
+        # Expansion inserted a subcommand; a second, misplaced ``run`` before
+        # the delimiter must not become the name of a program on the worker.
+        if argv != supplied and args.command[:1] == ["run"]:
+            build_parser().commands["run"].error(
+                "put 'run' before its options or omit it; "
+                "to run a program named 'run', use '-- run'"
+            )
     except UsageExit as exc:
         return usage_error(argv, str(exc))
     args.began = began

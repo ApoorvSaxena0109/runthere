@@ -123,6 +123,22 @@ class LostJobTests(JsonCase):
 
 
 @unittest.skipIf(os.name == "nt", "the worker needs Linux or macOS")
+class JobProjectTests(JsonCase):
+    def test_jobs_show_local_project_or_null(self):
+        self.ok("run", "--", "true")
+        jobs = self.json("jobs", "--json")["data"]["jobs"]
+        self.assertEqual(jobs[0]["project"], str(self.project.resolve()))
+
+        self.login("gpu", second_server(self))
+        self.ok("run", "--host", "gpu", "--", "true")
+        for record in (self.root / "home" / "jobs").glob(f"*-{jobs[0]['id']}.json"):
+            record.unlink()
+        jobs = self.json("jobs", "--json")["data"]["jobs"]
+        self.assertEqual({j["worker"]: j["project"] for j in jobs},
+                         {"box": None, "gpu": str(self.project.resolve())})
+
+
+@unittest.skipIf(os.name == "nt", "the worker needs Linux or macOS")
 class AddressOverrideHintTests(JsonCase):
     def test_suggested_commands_keep_the_address_override(self):
         self.login("gpu", second_server(self))

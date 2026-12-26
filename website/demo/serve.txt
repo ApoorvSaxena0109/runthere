@@ -1,6 +1,6 @@
 % title: On the machine that will do the work
 $ runthere serve
-runthere 0.1.1 is sharing this machine (desktop)
+runthere 0.1.2 is sharing this machine (desktop)
   address      192.168.1.42   port 7722
   isolation    none: jobs run as you
   fingerprint  a8771bb5ca0eb053...

@@ -47,13 +47,13 @@ The second suits containers and CI-like set-ups where the token should not be sa
 runthere agent install
 ```
 
-This writes the skill to `~/.agents/skills/runthere`, the folder for Codex, Cursor and Gemini CLI, and links it as `~/.claude/skills/runthere` for Claude Code. `--project` does the same inside the current project, and `--dir` writes one copy to another skills folder. For an agent that reads none of these, add the output of `runthere agent show` to its instruction file.
+This writes the skill to `~/.agents/skills/runthere`, the folder for Codex, Cursor and Gemini CLI, and links it as `~/.claude/skills/runthere` for Claude Code. `--project` does the same inside the current project, and `--dir` writes one copy to another skills folder. For an agent that reads none of these, add the output of `runthere agent show --short` to its instruction file.
 
 If a skills directory is a link to a missing target, the install names the broken link. Repair it or remove it before trying again.
 
-**5. Check.** Paste this to the agent:
+**5. Check.** Start a new agent session so it can read the installed skill. The install command reminds you what to ask next. Paste this to the agent:
 
-```text
+```prompt
 Run `runthere check`. Then run this project's tests on another machine with runthere and tell me the result.
 If this computer is not paired yet, stop and tell me. I will pair it myself.
 ```

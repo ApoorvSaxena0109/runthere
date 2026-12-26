@@ -47,7 +47,7 @@
     button.type = "button";
     button.className = "copy";
     button.textContent = "Copy";
-    button.setAttribute("aria-label", "Copy the commands");
+    button.setAttribute("aria-label", block.dataset.copy === "prompt" ? "Copy the prompt" : "Copy the commands");
     button.addEventListener("click", function () {
       var text = block.getAttribute("data-copy-text") || block.querySelector("pre").textContent;
       copy(text.replace(/\n+$/, "")).then(function () {

@@ -1,5 +1,6 @@
 """What is said about a job that could not start, was lost, or was stopped with the worker."""
 
+import errno
 import io
 import json
 import tempfile
@@ -63,6 +64,28 @@ class NotStartedTests(Case):
 
     def test_a_program_that_is_missing_is_still_not_found(self):
         self.assertIn("'./absent' was not found on the worker", self.said(["./absent"]))
+
+
+@unittest.skipUnless(workspace.supported(), "the worker needs Linux or macOS")
+class FinishedRecordTests(Case):
+    def test_a_finished_job_keeps_its_exit_status_if_the_record_cannot_be_saved(self):
+        manager = self.server.jobs
+        save = manager._save
+
+        def fail_final_record(job):
+            if job["state"] in ("succeeded", "failed"):
+                raise OSError(errno.ENOSPC, "No space left on device")
+            save(job)
+
+        for code, state in ((0, "succeeded"), (23, "failed")):
+            with self.subTest(code=code), mock.patch.object(manager, "_save", side_effect=fail_final_record):
+                job = self.client.submit(self.project, ["sh", "-c", f"echo work-done; exit {code}"]).job
+                job = self.wait(self.client, job["id"])
+                self.assertEqual((job["state"], job["exit_code"]), (state, code))
+                output = self.output(job["id"])
+                self.assertIn("work-done", output)
+                self.assertIn("could not save the finished job record", output)
+                self.assertNotIn("could not run the job", output)
 
 
 @unittest.skipUnless(workspace.supported(), "the worker needs Linux or macOS")

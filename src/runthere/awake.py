@@ -20,6 +20,8 @@ import threading
 import time
 from pathlib import Path
 
+from . import system
+
 POWER_SUPPLY = Path("/sys/class/power_supply")
 MAINS_SECONDS = 30  # how often the power source is read again
 SETTLE_SECONDS = 0.5  # caffeinate still running after this is holding
@@ -33,32 +35,7 @@ MAC_LOCKS = ((None, "idle and system sleep"),)
 
 def linux_on_mains(root: Path = POWER_SUPPLY) -> bool:
     """False only when the computer is clearly running from its battery."""
-    def read(entry: Path, name: str) -> str:
-        try:
-            return (entry / name).read_text().strip()
-        except OSError:
-            return ""
-
-    try:
-        entries = list(root.iterdir())
-    except OSError:  # a container or a virtual machine
-        return True
-    mains, batteries, usb_online = [], [], False
-    for entry in entries:
-        kind = read(entry, "type")
-        if read(entry, "scope") == "Device":  # a mouse or keyboard battery
-            continue
-        if kind == "Mains":
-            mains.append(read(entry, "online") == "1")
-        elif kind in ("Battery", "UPS"):
-            batteries.append(read(entry, "status"))
-        elif kind.startswith("USB"):
-            usb_online = usb_online or read(entry, "online") == "1"
-    if not batteries or any(mains):
-        return True
-    if "Discharging" in batteries:
-        return False
-    return usb_online or not mains
+    return system.power(root).get("source") != "battery"
 
 
 def mac_on_mains(which=shutil.which) -> bool:
@@ -67,7 +44,7 @@ def mac_on_mains(which=shutil.which) -> bool:
         return True
     output = subprocess.run([pmset, "-g", "batt"], capture_output=True, text=True,
                             stdin=subprocess.DEVNULL, timeout=5).stdout
-    return "'Battery Power'" not in output and "'UPS Power'" not in output
+    return system.parse_pmset(output).get("source") != "battery"
 
 
 def _in_thread(task) -> None:
