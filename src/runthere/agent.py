@@ -16,6 +16,15 @@ from . import RunthereError, portable
 
 SKILL = Path(__file__).with_name("SKILL.md")
 NAME = "runthere"
+SHORT = """\
+Use runthere when a command is too heavy for this machine and another machine you own is available.
+
+Run `runthere check --json`, then `runthere run --json --max-wait 90 -- <command>`. While `next` is not null, run it. Read `state`, `job.exit_code`, `output_tail` and `error`. Exit code 75 means the job is still running.
+
+Never pair, log in, or manage tokens. Run only what the task needs.
+
+Full instructions: `runthere agent show`
+"""
 
 
 def _mkdir(folder: Path) -> None:

@@ -221,5 +221,22 @@ class SkillTests(unittest.TestCase):
             self.assertNotIn(command.split()[1], ("pair", "login", "token", "new-token", "use"))
 
 
+class ShowTests(AgentCase):
+    def test_short_is_a_few_lines_without_front_matter(self):
+        result = self.cli("show", "--short")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, agent.SHORT)
+        self.assertNotIn("---", result.stdout)
+        self.assertLess(len(result.stdout.splitlines()), 20)
+        for phrase in ("runthere check --json", "run --json", "next",
+                       "Never pair", "manage tokens", "runthere agent show"):
+            self.assertIn(phrase, result.stdout)
+
+    def test_short_works_with_json(self):
+        result = self.cli("show", "--short", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["data"]["skill"], agent.SHORT)
+
+
 if __name__ == "__main__":
     unittest.main()

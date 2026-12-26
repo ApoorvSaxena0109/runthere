@@ -670,9 +670,10 @@ def cmd_agent_install(args) -> int:
 
 
 def cmd_agent_show(args) -> int:
-    args.out.data["skill"] = agent.SKILL.read_text(encoding="utf-8")
+    text = agent.SHORT if args.short else agent.SKILL.read_text(encoding="utf-8")
+    args.out.data["skill"] = text
     if not args.json:
-        print(args.out.data["skill"], end="")
+        print(text, end="")
     return 0
 
 
@@ -1896,6 +1897,8 @@ def build_parser() -> Parser:
         sub = actions.add_parser(name, help=help_text, description=help_text)
         sub.set_defaults(handler=handler)
         json_option(sub)
+    actions.choices["show"].add_argument(
+        "--short", action="store_true", help="print a few lines for an instruction file")
     where = actions.choices["install"].add_mutually_exclusive_group()
     where.add_argument("--project", action="store_true",
                        help="for agents working in the current directory, not for all of yours")
