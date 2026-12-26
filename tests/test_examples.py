@@ -13,6 +13,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import runthere
 
@@ -23,6 +24,8 @@ PACKAGE_PARENT = str(Path(runthere.__file__).resolve().parents[1])
 
 @unittest.skipIf(sys.platform == "win32", "the examples start workers, which need Linux or macOS")
 class ExampleTests(unittest.TestCase):
+    seconds = 240  # an example that takes longer is stopped
+
     def run_example(self, name: str) -> str:
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -38,15 +41,44 @@ class ExampleTests(unittest.TestCase):
             preexec_fn=lambda: signal.signal(signal.SIGHUP, signal.SIG_DFL),
         )
         try:
-            output = process.communicate(timeout=240)[0]
+            output = process.communicate(timeout=self.seconds)[0]
+        except subprocess.TimeoutExpired:
+            # The client's and the workers' logs, read before the script's clean-up removes them.
+            logs = "".join(f"\n--- {log.name} ---\n{log.read_text(errors='replace')}"
+                           for log in sorted((root / "tmp").glob("*/*.log")))
+            self.fail(f"{name} was still running after {self.seconds} s\n{self.stop(process)}{logs}")
         finally:
-            if process.poll() is None:  # the script and the workers it started
-                os.killpg(process.pid, signal.SIGTERM)
-                process.communicate(timeout=30)
+            if process.poll() is None:
+                self.stop(process)
         self.assertEqual(process.returncode, 0, output)
         if sys.platform.startswith("linux"):  # macOS's mktemp does not look at TMPDIR
             self.assertEqual(list((root / "tmp").iterdir()), [], output)
         return output
+
+    @staticmethod
+    def stop(process) -> str:
+        """End the script and the workers it started. Returns what it had printed."""
+        os.killpg(process.pid, signal.SIGTERM)
+        try:
+            return process.communicate(timeout=30)[0]
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGKILL)
+            return process.communicate(timeout=30)[0]
+
+    def test_a_hung_example_shows_what_it_printed(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        script = Path(temporary.name, "hung", "run.sh")
+        script.parent.mkdir()
+        script.write_text('T=$(mktemp -d "$TMPDIR/hung.XXXXXX")\necho from the client >"$T/client.log"\n'
+                          'echo from the worker >"$T/box.log"\ntrap \'rm -rf "$T"; exit 1\' TERM\n'
+                          'echo from the script\nsleep 30\n')
+        with mock.patch.dict(globals(), EXAMPLES=Path(temporary.name)), \
+                mock.patch.object(self, "seconds", 2), \
+                self.assertRaises(self.failureException) as caught:
+            self.run_example("hung")
+        for part in ("from the script", "from the client", "from the worker"):
+            self.assertIn(part, str(caught.exception))
 
     def assert_in_order(self, output: str, *parts: str):
         place = 0
