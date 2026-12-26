@@ -1,0 +1,134 @@
+"""The saved workers and this computer's pairing identity."""
+
+from __future__ import annotations
+
+import contextlib
+import re
+import secrets
+import sys
+
+from . import RunthereError, reach, security
+from .store import home, locked, private_dir, read_json, write_json
+
+
+def load_hosts() -> dict:
+    path = home() / "hosts.json"
+    try:
+        config = read_json(path, {"default": None, "hosts": {}})
+        config["default"]  # and every entry has what the commands read
+        if all(isinstance(entry["token"], str) and reach.valid(entry.get("addresses", []))
+               for entry in config["hosts"].values()):
+            return config
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        pass
+    raise RunthereError(f"{path} is damaged. Move it away and pair again")
+
+
+@contextlib.contextmanager
+def changing_hosts():
+    """The saved workers, to be changed and written back with nobody else at it."""
+    private_dir(home())
+    with locked(home() / "hosts.lock"):
+        config = load_hosts()
+        yield config
+        write_json(home() / "hosts.json", config)
+
+
+def save_host(name: str, token: str, replace: bool = False, hostname: str | None = None,
+              token_id: str | None = None) -> str:
+    """Save a token and return the name used; never silently displace another machine."""
+    fingerprint = security.decode_token(token)["fingerprint"]
+    with changing_hosts() as config:
+        base, number = name, 1
+        while not replace and name in config["hosts"]:
+            if security.decode_token(config["hosts"][name]["token"])["fingerprint"] == fingerprint:
+                break
+            number += 1
+            name = f"{base}-{number}"
+        entry = {"token": token,
+                 "addresses": [list(found) for found in reach.defaults(token, hostname)]}
+        if hostname:
+            entry["hostname"] = hostname
+        if token_id:
+            entry["token_id"] = token_id
+        old = config["hosts"].get(name)
+        config["hosts"][name] = entry
+        config["default"] = config["default"] or name
+    if old:
+        say_if_another_machine(name, old, fingerprint)
+    return name
+
+
+def say_if_another_machine(name: str, old: dict, fingerprint: str) -> None:
+    """Say what may have been given up when a name gets another certificate: that of
+    another machine, or of the same one after `worker reset`, which look alike here."""
+    try:
+        if security.decode_token(old["token"])["fingerprint"] == fingerprint:
+            return
+        address = reach.text(reach.saved(old)[0])
+    except RunthereError:  # a damaged entry: nothing in it to tell
+        return
+    known = old.get("token_id")  # not kept for a pasted token or by 0.1.0
+    revoke = (f"run `runthere revoke {known}`" if known
+              else "run `runthere tokens`, then `runthere revoke <ID>`")
+    _say(f"runthere: '{name}' was saved with another certificate, at {address}, and now holds the "
+         f"new token. If that was a different machine, the old token stays valid until revoked "
+         f"there: {revoke}. After `runthere worker reset` there is nothing to revoke.")
+
+
+def put_first(name: str, address: tuple) -> None:
+    """Try `address` first for this saved worker from now on."""
+    with changing_hosts() as config:
+        entry = config["hosts"].get(name)
+        if entry:
+            others = [found for found in reach.saved(entry) if found != address]
+            entry["addresses"] = [list(found) for found in [address, *others]]
+
+
+def client_secret() -> str:
+    """A secret of this computer, made at its first pairing. A worker is told something
+    derived from it, so that pairing again gets the same cache there, whatever the
+    label says."""
+    path = home() / "identity.json"
+    private_dir(home())
+    with locked(home() / "hosts.lock"):
+        try:
+            found = read_json(path, None)
+            if found is None:
+                found = {"secret": secrets.token_hex(32)}
+                write_json(path, found)
+            if re.fullmatch(r"[0-9a-f]{64}", found["secret"]):
+                return found["secret"]
+        except (ValueError, KeyError, TypeError, RecursionError):
+            pass
+    raise RunthereError(f"{path} is damaged. Delete it and pair again; workers will then "
+                        "see this computer as a new one")
+
+
+def plain_name(hostname) -> str | None:
+    """A worker's own hostname as a name to save it under. The name goes into commands
+    that people and agents paste, so only plain characters of it are kept."""
+    if not isinstance(hostname, str) or not hostname:
+        return None
+    return re.sub(r"[^A-Za-z0-9._-]", "", hostname).lstrip("-")[:100] or "worker"
+
+
+def require_host(config: dict, name: str | None) -> str:
+    """The saved worker a command means: `name`, else the default."""
+    name = name or config["default"]
+    if not name:
+        error = RunthereError(
+            "this machine is not paired with another one yet. Run `runthere serve` on the "
+            "machine that will do the work, then run here the `runthere pair` command it prints "
+            "(or set RUNTHERE_TOKEN). Pairing is done by a person: a coding agent should ask "
+            "its user", "auth")
+        error.unpaired = True  # `check` would only say the same: nothing to suggest
+        raise error
+    if name not in config["hosts"]:
+        raise RunthereError(f"no saved worker called {name!r} (see `runthere hosts`)", "usage")
+    return name
+
+
+def _say(message: str) -> None:
+    """Keep registry warnings on the same stream as the rest of runthere output."""
+    print(message, file=sys.stderr, flush=True)
