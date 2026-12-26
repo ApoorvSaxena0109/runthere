@@ -116,7 +116,7 @@ def _results(outputs: list, changed: bool, into: str | None) -> list:
 
 def wait_command(job_id: str, host: str | None, outputs: list, into: str | None,
                  changed: bool = False, *, json: bool = False,
-                 max_wait: float | None = None) -> str:
+                 max_wait: float | None = None, tail: int | None = None) -> str:
     """The command that picks a job up again without losing where its results go."""
     words = ["runthere", "wait", job_id]
     if json:
@@ -125,6 +125,8 @@ def wait_command(job_id: str, host: str | None, outputs: list, into: str | None,
         words += ["--host", host]
     if max_wait is not None:
         words += ["--max-wait", f"{max_wait:g}"]
+    if tail is not None:
+        words += ["--tail", str(tail)]
     return portable.join_command(words + _results(outputs, changed, into))
 
 
@@ -202,7 +204,7 @@ def next_command(args, out: Outcome, exit_code: int) -> str | None:
             return _run_command(args, host) if name == "run" else None
         wait = MAX_WAIT if args.max_wait is None else args.max_wait
         return wait_command(job_id, host, args.output, out.into, args.changed,
-                            json=args.json, max_wait=wait)
+                            json=args.json, max_wait=wait, tail=args.tail)
     if kind == "transfer":
         if out.unanswered:  # running it again could run the job twice
             return simple("jobs")

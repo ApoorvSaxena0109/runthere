@@ -85,6 +85,32 @@ class NextTests(JsonCase):
         self.assertEqual(last["downloaded"], ["out"])
         self.assertEqual((self.project / "out").read_text(), "done\n")
 
+    def test_a_wait_keeps_the_tail_that_was_asked_for(self):
+        for tail, shown in (("2", "3\n4\n"), ("0", "")):
+            with self.subTest(tail=tail):
+                first = self.json("run", "--json", "--new", "--max-wait", "2", "--tail", tail,
+                                  "--", "sh", "-c", "seq 1 4; sleep 5")
+                job = first["job"]["id"]
+                self.assertEqual(first["exit_code"], 75)
+                self.assertEqual(shlex.split(first["next"]), [
+                    "runthere", "wait", job, "--json", "--max-wait", "2", "--tail", tail])
+                again = self.json(*shlex.split(first["next"])[1:])  # still running, or done
+                if again["next"]:
+                    self.assertIn(f"--tail {tail}", again["next"])
+                self.assertEqual(self.follow(again)[-1]["output_tail"], shown)
+
+    def test_the_resume_commands_for_a_person_keep_the_tail(self):
+        first = self.cli("run", "--max-wait", "2", "--tail", "7", "--", "sleep", "8")
+        self.assertEqual(first.returncode, 75, first.stderr)
+        said = [line for line in first.stderr.splitlines() if "runthere wait " in line]
+        self.assertEqual(len(said), 2, first.stderr)  # if interrupted, and check again
+        for line in said:
+            self.assertIn("--tail 7", line)
+        job = said[-1].split("runthere wait ")[1].split()[0]
+        again = self.cli("wait", job, "--max-wait", "1", "--tail", "0")
+        self.assertEqual(again.returncode, 75, again.stderr)
+        self.assertIn("--max-wait 1 --tail 0", again.stderr)
+
     def test_a_failing_job(self):
         first = self.json("run", "--json", "--", "sh", "-c", "seq 1 500; exit 3")
         job = first["job"]["id"]

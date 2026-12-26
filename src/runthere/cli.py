@@ -760,7 +760,7 @@ def resume_command(args, job_id: str, host: str | None, outputs: list, into: str
     """The `wait` to give in an error message; with --json, in the form an agent runs."""
     max_wait = report.MAX_WAIT if args.json and args.max_wait is None else args.max_wait
     return report.wait_command(job_id, host, outputs, into, args.changed, json=args.json,
-                               max_wait=max_wait)
+                               max_wait=max_wait, tail=args.tail)
 
 
 def say_not_answering(out, again: str) -> None:
@@ -1031,7 +1031,7 @@ def fetch_results(args, worker: Worker, job_id: str, into: Path, outputs: list[s
             say(f"runthere: --max-wait ran out while downloading; {len(out.downloaded)} file(s) "
                 "written so far. Get the rest with: "
                 + report.wait_command(job_id, out.host, outputs, out.into, args.changed,
-                                      max_wait=args.max_wait))
+                                      max_wait=args.max_wait, tail=args.tail))
             out.unfinished = True
             return EXIT_STILL_RUNNING
         message = "nothing could be downloaded within --max-wait; raise it"
@@ -1245,7 +1245,7 @@ def cmd_run(args) -> int:
         found = saved and record["root"] == str(directory)
         into = None if found and directory == Path.cwd().resolve() else str(directory)
         again = report.wait_command(job_id, out.host, outputs, into, args.changed,
-                                    max_wait=args.max_wait)
+                                    max_wait=args.max_wait, tail=args.tail)
         if args.detach:
             if not args.json:
                 print(job_id)
@@ -1351,7 +1351,8 @@ def cmd_wait(args) -> int:
             print_tail(worker, args.job_id, TAIL if args.tail is None else args.tail)
     if state not in FINISHED:
         return still_running(out, args.job_id, state, report.wait_command(
-            args.job_id, out.host, outputs, where, args.changed, max_wait=args.max_wait), silent)
+            args.job_id, out.host, outputs, where, args.changed, max_wait=args.max_wait,
+            tail=args.tail), silent)
     say(f"runthere: job {args.job_id} {outcome(state, job['exit_code'])}")
     code = exit_status(state, job["exit_code"])
     if not wanted:
