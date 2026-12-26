@@ -280,5 +280,23 @@ class HostListTests(unittest.TestCase):
         self.assertEqual(out.getvalue(), f"* {name} 10.0.0.1:7722\n")
 
 
+class MistypedCommandTests(unittest.TestCase):
+    def refused(self, word):
+        with mock.patch("sys.stderr"), self.assertRaises(cli.UsageExit) as caught:
+            cli.parse([word])
+        return str(caught.exception)
+
+    def test_a_near_miss_names_the_command_that_was_meant(self):
+        for word, meant in (("log", "logs"), ("job", "jobs"), ("statsu", "status")):
+            with self.subTest(word=word):
+                self.assertIn(f"Did you mean 'runthere {meant}'?", self.refused(word))
+
+    def test_an_unrelated_word_gets_no_suggestion(self):
+        err = self.refused("banana")
+        self.assertIn("'banana' is not a runthere command.", err)
+        self.assertNotIn("Did you mean", err)
+        self.assertIn("runthere run -- PROGRAM ARGS", err)
+
+
 if __name__ == "__main__":
     unittest.main()
