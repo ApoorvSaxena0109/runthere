@@ -51,7 +51,7 @@ This writes the skill to `~/.agents/skills/runthere`, the folder for Codex, Curs
 
 If a skills directory is a link to a missing target, the install names the broken link. Repair it or remove it before trying again.
 
-**5. Check.** Paste this to the agent:
+**5. Check.** Start a new agent session so it can read the installed skill. The install command reminds you what to ask next. Paste this to the agent:
 
 ```prompt
 Run `runthere check`. Then run this project's tests on another machine with runthere and tell me the result.

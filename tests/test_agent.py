@@ -63,6 +63,19 @@ class AgentCase(unittest.TestCase):
 
 
 class InstallTests(AgentCase):
+    def test_install_explains_what_to_do_next(self):
+        for args in ((), ("--json",)):
+            with self.subTest(args=args):
+                result = self.install("--dir", str(self.root / "skills"), *args)
+                self.assertIn("start a new agent session", result.stderr)
+                self.assertIn("Run this project's tests on another machine with runthere",
+                              result.stderr)
+                if args:
+                    report = json.loads(result.stdout)
+                    self.assertEqual(report["data"]["installed_total"], 1)
+                else:
+                    self.assertEqual(result.stdout, "")
+
     def test_for_every_agent_of_the_user(self):
         self.require_symlinks()
         self.install()

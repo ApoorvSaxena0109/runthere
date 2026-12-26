@@ -13,6 +13,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 ### Changed
 
 - `agent show --short` prints a short version of the skill for instruction files such as `AGENTS.md`, and works with `--json`. Thanks to [Lebyy](https://github.com/Lebyy) ([#195](https://github.com/ApoorvSaxena0109/runthere/pull/195)).
+- `agent install` now suggests starting a new agent session and trying the installed skill ([#145](https://github.com/ApoorvSaxena0109/runthere/issues/145)).
 - `forget` now reports a change of default worker. Thanks to [karabarez](https://github.com/karabarez) ([#39](https://github.com/ApoorvSaxena0109/runthere/pull/39)).
 - `runthere rm` accepts several finished job IDs and attempts each removal. Thanks to [karabarez](https://github.com/karabarez) ([#43](https://github.com/ApoorvSaxena0109/runthere/pull/43)).
 - The agent skill now explains how much output a running job returns ([#49](https://github.com/ApoorvSaxena0109/runthere/issues/49)). Thanks to [leofratu](https://github.com/leofratu) ([#139](https://github.com/ApoorvSaxena0109/runthere/pull/139)).
