@@ -355,5 +355,29 @@ class PullArgumentTests(unittest.TestCase):
         self.assertNotIn("path", message)
 
 
+class HelpCommandTests(unittest.TestCase):
+    def _run_cli(self, *args: str) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [sys.executable, "-m", "runthere", *args],
+            capture_output=True, text=True, timeout=30,
+        )
+
+    def test_help_matches_dash_dash_help(self):
+        self.assertEqual(self._run_cli("help").stdout, self._run_cli("--help").stdout)
+        self.assertEqual(self._run_cli("help").returncode, 0)
+        self.assertEqual(self._run_cli("help", "run").stdout, self._run_cli("run", "--help").stdout)
+        self.assertEqual(self._run_cli("help", "run").returncode, 0)
+
+    def test_help_rejects_unknown_command(self):
+        result = self._run_cli("help", "nonsense")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("not a runthere command", result.stderr)
+
+    def test_run_dash_dash_help_still_runs_program_named_help(self):
+        args = cli.parse(["run", "--", "help"])
+        self.assertEqual(args.command_name, "run")
+        self.assertEqual(args.command, ["--", "help"])
+
+
 if __name__ == "__main__":
     unittest.main()
