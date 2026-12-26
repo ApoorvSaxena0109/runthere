@@ -567,10 +567,56 @@ class LinuxTests(ServiceCase):
         self.assertFalse(self.config.exists())
         self.assertFalse(self.state()["active"]["runthere.service"])
 
+    def test_reinstalling_without_options_keeps_the_recorded_settings(self):
+        limits = bounds.Limits(nice=3, max_timeout=600, allow_battery=False)
+        self.install(slots=3, docker="img", docker_gpus=True, docker_network="none",
+                     stay_awake=True, boot=True, tunnel="me@server", limits=limits)
+        record = json.loads((self.server / "service.json").read_text())
+        units = self.lines(), self.lines("runthere-tunnel.service")
+        self.said.clear()
+        self.assertEqual(service.install(service.Options(), self.host), 0, self.text())
+        self.assertEqual(json.loads((self.server / "service.json").read_text()), record)
+        self.assertEqual((self.lines(), self.lines("runthere-tunnel.service")), units)
+        self.assertIn("Slots        3 job(s) at once", self.text())
+
+    def test_an_option_given_on_reinstall_changes_only_that_setting(self):
+        self.install(slots=3, docker="img", stay_awake=True,
+                     limits=bounds.Limits(nice=3, allow_battery=False))
+        self.said.clear()
+        self.install(slots=2, limits={"max_timeout": 60})
+        record = json.loads((self.server / "service.json").read_text())
+        self.assertEqual((record["slots"], record["docker"], record["stay_awake"]),
+                         (2, "img", True))
+        self.assertEqual((record["limits"]["nice"], record["limits"]["max_timeout"]), (3, 60))
+        self.assertIn("slots change from 3 to 2", self.text())
+
+    def test_recorded_settings_can_be_turned_off(self):
+        self.install(slots=3, docker="img", docker_gpus=True, docker_network="none",
+                     stay_awake=True, boot=True, tunnel="me@server")
+        self.said.clear()
+        self.install(docker=False, stay_awake=False, boot=False, tunnel=False)
+        record = json.loads((self.server / "service.json").read_text())
+        self.assertEqual([record[k] for k in ("slots", "docker", "docker_gpus", "docker_network",
+                                              "stay_awake", "boot", "tunnel")],
+                         [3, None, False, None, False, False, None])
+        for said in ("jobs no longer run in img", "no longer kept awake when idle",
+                     "lingering, which runthere turned on, is turned off"):
+            self.assertIn(said, self.text())
+
+    def test_reset_goes_back_to_the_defaults(self):
+        self.install(slots=3, stay_awake=True, limits=bounds.Limits(nice=3, allow_battery=False))
+        self.said.clear()
+        self.install(reset=True)
+        record = json.loads((self.server / "service.json").read_text())
+        self.assertEqual((record["slots"], record["stay_awake"], record["limits"]["nice"]),
+                         (1, False, 10))
+        self.assertIn("slots change from 3 to 1", self.text())
+        self.assertIn("no longer kept awake when idle", self.text())
+
     def test_reinstalling_says_what_changes(self):
         self.install(docker="img", tunnel="me@server")
         self.said.clear()
-        self.install()
+        self.install(reset=True)
         text = self.text()
         self.assertIn("Replaces", text)
         self.assertIn("the tunnel to me@server is removed", text)
@@ -614,7 +660,7 @@ class LinuxTests(ServiceCase):
     def test_reinstalling_without_boot_undoes_our_lingering(self):
         self.install(boot=True)
         self.said.clear()
-        self.install()
+        self.install(boot=False)
         self.assertIn("Starts       when you log in", self.text())
         self.assertIn("lingering, which runthere turned on, is turned off", self.text())
         self.assertFalse(self.state()["linger"])

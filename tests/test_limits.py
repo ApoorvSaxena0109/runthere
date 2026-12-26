@@ -328,7 +328,7 @@ class OptionTests(unittest.TestCase):
     def test_the_service_keeps_the_limits(self):
         wanted = Limits(max_timeout=60, allow_battery=False)
         args = cli.parse(["service", "install", "--max-timeout", "60"])
-        self.assertEqual(limits.from_args(args), wanted)
+        self.assertEqual(limits.given(args), {"max_timeout": 60})
         plan = service.Plan(Path("/h"), "0.0.0.0", 7722, 1, None, False, False, False, None,
                             None, "/usr/bin/python3", {}, 0, wanted)
         self.assertEqual(plan.serve_argv()[-2:], ["--max-timeout", "60"])

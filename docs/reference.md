@@ -120,11 +120,13 @@ Keep the worker running without a terminal: a systemd user service on Linux (`~/
 | `--tunnel USER@HOST` | none | Keep `ssh -R` to that server open; the worker then listens on `127.0.0.1`. Needs a key login that works without typing anything |
 | `--stay-awake` | off | Do not sleep while on mains power |
 | `--bind ADDRESS`, `--port N` | what `serve` last used | |
+| `--no-boot`, `--no-tunnel`, `--no-stay-awake`, `--no-docker` | | Turn that setting of the installed service off |
+| `--reset` | off | Use the defaults for every setting not given; the address and port stay as last used |
 | `--slots N`, `--docker IMAGE`, `--docker-gpus`, `--docker-network none` | as for `serve` | |
-| [Limits on jobs](#limits-on-jobs) | as for `serve` | Written into the service file; `install` without them goes back to the defaults |
+| [Limits on jobs](#limits-on-jobs) | as for `serve` | Written into the service file |
 | `--yes` | off | Do not ask |
 
-`serve` options not listed here keep their defaults. The variables a job would inherit (such as `PATH`) are copied from your shell into the service file, leaving out names that look like secrets. On Linux, logs are in `journalctl --user -u runthere.service`; on macOS, in `server/service.log` under `RUNTHERE_HOME`, which is not rotated.
+When the service is already installed, a setting that is not given stays as it is there; the defaults above are for a first install and for `--reset`. `serve` options not listed here keep their defaults. The variables a job would inherit (such as `PATH`) are copied from your shell into the service file, leaving out names that look like secrets. On Linux, logs are in `journalctl --user -u runthere.service`; on macOS, in `server/service.log` under `RUNTHERE_HOME`, which is not rotated.
 
 ### `runthere service status`, `runthere service remove`
 

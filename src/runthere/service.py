@@ -20,7 +20,7 @@ import sys
 import tempfile
 import time
 import unicodedata
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from . import DEFAULT_PORT, RunthereError, jobs, system
@@ -121,17 +121,51 @@ class Host:
 
 @dataclass
 class Options:
-    boot: bool = False
-    tunnel: str | None = None
-    stay_awake: bool = False
+    """What `install` was asked for. None: as the installed service has it, else the default.
+
+    False turns a recorded Docker image or tunnel off.
+    """
+
+    boot: bool | None = None
+    tunnel: str | bool | None = None
+    stay_awake: bool | None = None
     bind: str | None = None
     port: int | None = None
-    slots: int = 1
-    docker: str | None = None
-    docker_gpus: bool = False
+    slots: int | None = None
+    docker: str | bool | None = None
+    docker_gpus: bool | None = None
     yes: bool = False
-    limits: bounds.Limits = bounds.Limits(allow_battery=False)
+    limits: bounds.Limits | dict | None = None  # a dict changes only the limits it names
     docker_network: str | None = None
+    reset: bool = False  # take nothing over from the installed service
+
+
+# What a reinstall takes over from service.json; bind and port are handled apart.
+KEPT = ("boot", "tunnel", "stay_awake", "slots", "docker", "docker_gpus", "docker_network")
+
+
+def _with_recorded(options: Options, record: dict) -> Options:
+    """The options given, and the installed service's settings for the rest."""
+    old = {} if options.reset else record
+    chosen = {name: getattr(options, name) for name in KEPT}
+    for name, value in chosen.items():
+        if value is None:
+            chosen[name] = old.get(name)
+    if options.docker is False:  # what only goes with an image goes with it
+        for name in ("docker_gpus", "docker_network"):
+            if getattr(options, name) is None:
+                chosen[name] = None
+    limits = options.limits
+    if not isinstance(limits, bounds.Limits):
+        usual = bounds.Limits(allow_battery=False).public()
+        kept = old.get("limits") or {}
+        limits = bounds.Limits(**{**usual, **{k: v for k, v in kept.items() if k in usual},
+                                  **(limits or {})})
+    return replace(options, limits=limits, **{
+        **chosen, "boot": bool(chosen["boot"]), "stay_awake": bool(chosen["stay_awake"]),
+        "docker_gpus": bool(chosen["docker_gpus"]), "tunnel": None if chosen["tunnel"] is False else chosen["tunnel"],
+        "docker": None if chosen["docker"] is False else chosen["docker"],
+        "slots": 1 if chosen["slots"] is None else chosen["slots"]})
 
 
 @dataclass
@@ -608,8 +642,11 @@ def _refuse_identity(host: Host) -> None:
 
 # --- install ----------------------------------------------------------------
 
-def make_plan(host: Host, options: Options) -> Plan:
+def make_plan(host: Host, options: Options, record: dict | None = None) -> Plan:
     """Check the options and the machine. Writes nothing."""
+    record = record or {}
+    new_tunnel = options.tunnel
+    options = _with_recorded(options, record)
     home = host.runthere_home
     _check_text(str(home), "RUNTHERE_HOME")
     listen = _load(home / "server" / "listen.json")
@@ -625,8 +662,9 @@ def make_plan(host: Host, options: Options) -> Plan:
         if not ssh:
             raise RunthereError("--tunnel needs the ssh command, which is not installed")
 
-    bind = options.bind or ("127.0.0.1" if tunnel else listen.get("bind") or "0.0.0.0")
-    port = options.port if options.port is not None else listen.get("port") or DEFAULT_PORT
+    last = {key: record.get(key) or listen.get(key) for key in ("bind", "port")}
+    bind = options.bind or ("127.0.0.1" if new_tunnel else last["bind"] or "0.0.0.0")
+    port = options.port if options.port is not None else last["port"] or DEFAULT_PORT
     if not isinstance(bind, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]*", bind):
         raise RunthereError("--bind takes an IPv4 address or a host name")
     if type(port) is not int or not 0 < port < 65536:
@@ -668,7 +706,8 @@ def make_plan(host: Host, options: Options) -> Plan:
                 or any(ch.isspace() for ch in options.docker)):
             raise RunthereError("--docker takes an image name")
         if not shutil.which("docker", path=env.get("PATH", os.defpath)):
-            raise RunthereError("--docker was given but the docker command is not installed")
+            raise RunthereError("jobs are to run in Docker, but the docker command is not "
+                                "installed (--no-docker runs them without)")
         if host.environ.get("DOCKER_HOST"):
             env["DOCKER_HOST"] = _check_text(host.environ["DOCKER_HOST"],
                                              "the variable DOCKER_HOST")
@@ -755,6 +794,7 @@ def describe(host: Host, backend, plan: Plan, *, linger: bool, record: dict,
     if isinstance(pairing, (int, float)) and pairing > time.time():
         row("Pairing", "a code is open now and stays valid until it expires or is used")
     offline = ", without network" if plan.docker_network == "none" else ""
+    row("Slots", f"{plan.slots} job(s) at once")
     row("Jobs run", f"in the Docker image {plan.docker}{offline}" if plan.docker else
         f"as {host.user}, with access to everything you can access")
     row("Limits", plan.limits.summary())
@@ -773,6 +813,25 @@ def describe(host: Host, backend, plan: Plan, *, linger: bool, record: dict,
         row("", f"{plan.secrets_left_out} whose name looks like a secret left out")
     if record:
         row("Replaces", "the installed service; it restarts")
+        for name in ("bind", "port", "slots"):
+            new = getattr(plan, name)
+            if record.get(name) and record[name] != new:
+                verb = "change" if name == "slots" else "changes"
+                row("", f"{name} {verb} from {record[name]} to {new}")
+        if record.get("tunnel") != plan.tunnel and plan.tunnel:
+            row("", f"a tunnel to {plan.tunnel} is added")
+        if record.get("docker") != plan.docker and plan.docker:
+            row("", f"jobs run in {plan.docker} from now on")
+        if record.get("docker_gpus") != plan.docker_gpus and "docker_gpus" in record:
+            row("", "containers get the GPUs" if plan.docker_gpus else
+                "containers no longer get the GPUs")
+        if plan.docker_network and record.get("docker_network") != plan.docker_network:
+            row("", "containers no longer get network access")
+        if record.get("stay_awake") != plan.stay_awake and "stay_awake" in record:
+            row("", "kept awake when idle from now on" if plan.stay_awake else
+                "no longer kept awake when idle")
+        if linux and record.get("boot") != plan.boot and "boot" in record:
+            row("", "--boot is added" if plan.boot else "--boot is dropped")
         if record.get("tunnel") and record["tunnel"] != plan.tunnel:
             row("", f"the tunnel to {record['tunnel']} is removed")
         if record.get("limits") and record["limits"] != plan.limits.public():
@@ -833,9 +892,9 @@ def install(options: Options, host: Host | None = None) -> int:
         raise RunthereError("installing a service needs a person to agree: run this in a "
                             "terminal, or add --yes if you have decided already")
     backend.check()
-    plan = make_plan(host, options)
     found = _existing(backend)
     old_home, record = _installed_record(host, backend, found)
+    plan = make_plan(host, options, record)
     active = [name for name in found if backend.active(name)]
 
     ours_holds_lock = "worker" in active and old_home == plan.home
@@ -1158,7 +1217,8 @@ def cmd_install(args) -> int:
     return install(Options(
         boot=args.boot, tunnel=args.tunnel, stay_awake=args.stay_awake, bind=args.bind,
         port=args.port, slots=args.slots, docker=args.docker, docker_gpus=args.docker_gpus,
-        yes=args.yes, limits=bounds.from_args(args), docker_network=args.docker_network))
+        yes=args.yes, limits=bounds.given(args) or None, docker_network=args.docker_network,
+        reset=args.reset))
 
 
 def cmd_status(args) -> int:
@@ -1184,21 +1244,36 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         sub.set_defaults(handler=handler)
         return sub
 
-    sub = action("install", "keep the worker running in the background (asks first)", cmd_install)
-    sub.add_argument("--boot", action="store_true",
-                     help="Linux: run from boot and after logout (turns on lingering)")
-    sub.add_argument("--tunnel", metavar="USER@HOST", help="keep an SSH reverse tunnel open too")
-    sub.add_argument("--stay-awake", action="store_true",
-                     help="do not sleep while on mains power, even when idle")
+    sub = action("install", "keep the worker running in the background (asks first); settings "
+                 "not given stay as installed", cmd_install)
+
+    def switch(name: str, help_text: str, off_help: str, **options) -> None:
+        group = sub.add_mutually_exclusive_group()
+        group.add_argument(f"--{name}", help=help_text, **{"default": None, **options})
+        group.add_argument(f"--no-{name}", dest=name.replace("-", "_"), action="store_const",
+                           const=False, help=off_help)
+
+    switch("boot", "Linux: run from boot and after logout (turns on lingering)",
+           "run only while you are logged in", action="store_true")
+    switch("tunnel", "keep an SSH reverse tunnel open too", "remove the tunnel",
+           metavar="USER@HOST")
+    switch("stay-awake", "do not sleep while on mains power, even when idle",
+           "stay awake only while jobs run", action="store_true")
     sub.add_argument("--bind", help="address to listen on (default: as last used)")
     sub.add_argument("--port", type=int, help="default: as last used")
-    sub.add_argument("--slots", type=int, default=1, help="jobs to run at once (default 1)")
-    sub.add_argument("--docker", metavar="IMAGE", help="run every job inside this container image")
-    sub.add_argument("--docker-gpus", action="store_true", help="give containers the GPUs")
+    sub.add_argument("--slots", type=int, help="jobs to run at once (default 1)")
+    switch("docker", "run every job inside this container image",
+           "run jobs directly, not in a container", metavar="IMAGE")
+    sub.add_argument("--docker-gpus", action="store_true", default=None,
+                     help="give containers the GPUs")
     sub.add_argument("--docker-network", choices=jobs.DOCKER_NETWORKS,
                      help="none: containers get no network")
+    sub.add_argument("--reset", action="store_true",
+                     help="use the defaults for every setting not given here (the address and "
+                          "port stay as last used)")
     sub.add_argument("--yes", action="store_true", help="do not ask for confirmation")
     bounds.add_options(sub)
+    sub.set_defaults(**dict.fromkeys(bounds.OPTIONS))  # None: not given
 
     sub = action("status", "show whether the service is installed and running", cmd_status)
     sub.add_argument("--json", action="store_true", help="print one JSON object on stdout")

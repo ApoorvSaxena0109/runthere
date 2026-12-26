@@ -88,7 +88,7 @@ brew upgrade runthere
 
 Restart `runthere serve` afterwards. Commands may still change between versions, so install the same code on both machines.
 
-A background service that runthere 0.1.0 set up from a Homebrew install points at a folder that `brew upgrade` removes. After upgrading, run `runthere service install` there again, with the same options.
+A background service that runthere 0.1.0 set up from a Homebrew install points at a folder that `brew upgrade` removes. After upgrading, run `runthere service install` there again.
 
 ## Windows
 
@@ -381,7 +381,7 @@ runthere service status    # is it running, and will it survive a logout or rest
 runthere service remove    # stop it and delete its files; tokens and job files stay
 ```
 
-What it cannot do: a closed lid, a flat battery, the desktop's own power settings or a person can still suspend the machine, and nothing can reach it then. Without `--stay-awake` an idle machine may also go to sleep. Without `--boot`, and always on macOS, it starts only once you log in. A machine that asks for a disk password at startup waits for someone to type it. After upgrading runthere, run `service install` again, with the same options.
+What it cannot do: a closed lid, a flat battery, the desktop's own power settings or a person can still suspend the machine, and nothing can reach it then. Without `--stay-awake` an idle machine may also go to sleep. Without `--boot`, and always on macOS, it starts only once you log in. A machine that asks for a disk password at startup waits for someone to type it. After upgrading runthere, run `service install` again. It keeps the settings of the installed service, except those you give anew: `--no-boot`, `--no-tunnel`, `--no-stay-awake` and `--no-docker` turn one off, and `--reset` goes back to the defaults.
 
 The service is new. Check `runthere service status` after the first restart and the first sleep of the worker.
 
