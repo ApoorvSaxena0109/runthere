@@ -16,7 +16,7 @@ from pathlib import Path
 from unittest import mock
 
 import runthere
-from runthere import cli, security
+from runthere import cli, report, security
 from runthere.cli import load_hosts, save_host
 
 PACKAGE_PARENT = str(Path(runthere.__file__).resolve().parents[1])
@@ -42,6 +42,15 @@ class PairingCodeDisplayTests(unittest.TestCase):
             with self.subTest(ttl=ttl), contextlib.redirect_stderr(io.StringIO()) as output:
                 cli.print_code("ABCD-EFGH", ttl, "stay valid")
             self.assertIn(f"Works once, for {duration}.", output.getvalue())
+
+
+class ReportInputTests(unittest.TestCase):
+    def test_non_mapping_changes_do_not_break_empty_result_detection(self):
+        for changes in (None, [], "unexpected"):
+            self.assertFalse(report.nothing_to_list("failed", {"changes": changes}, []))
+
+        changes = {"added": [], "modified": [], "unlisted": []}
+        self.assertTrue(report.nothing_to_list("failed", {"changes": changes}, []))
 
 
 class CliTests(unittest.TestCase):
