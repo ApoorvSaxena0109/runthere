@@ -192,7 +192,7 @@ Save an existing token. Without an argument it prompts without echo, or reads a 
 
 ### `runthere token`, `hosts`, `use NAME`, `forget NAME`
 
-Print the saved token; list saved workers (`*` marks the default, with the address tried first); change the default; delete a saved worker. Forgetting does not revoke the token on the worker. The token keeps the address it was made with, whatever is saved later.
+Print the saved token; list saved workers (`*` marks the default, with the address tried first); change the default; delete a saved worker. Forgetting the default worker reports which worker becomes the default or that none remains. Forgetting does not revoke the token on the worker. The token keeps the address it was made with, whatever is saved later.
 
 ### `runthere check`
 
