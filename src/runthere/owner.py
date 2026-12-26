@@ -514,6 +514,17 @@ class Control:
                 sorted(records.items(), key=lambda item: _number(item[1].get("created")) or 0)
                 if record["state"] not in FINISHED}
 
+    def finished_jobs(self) -> dict[str, dict]:
+        """The latest finished event for each job, including a result whose record was not saved."""
+        entries, _ = self.read_log(100_000)
+        found = {}
+        for entry in entries:
+            job_id = entry.get("job")
+            if (entry.get("event") == "finished" and isinstance(job_id, str)
+                    and entry.get("state") in FINISHED):
+                found[job_id] = entry
+        return found
+
     def tokens(self, notes: list) -> list[dict]:
         data = _object(self.directory / "tokens.json", notes, RECORD_BYTES) or {}
         now, found = time.time(), []

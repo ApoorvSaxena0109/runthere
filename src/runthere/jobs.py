@@ -205,6 +205,7 @@ class JobManager:
 
     def _load(self) -> dict:
         jobs = {}
+        finished = self.control.finished_jobs()
         for path in self.root.glob("*/job.json"):
             job_id = path.parent.name
             try:
@@ -216,16 +217,27 @@ class JobManager:
                 print(f"runthere: skipping a damaged job record: {path}", file=sys.stderr)
                 continue
             if job["state"] not in FINISHED:
-                self._stop_leftovers(job_id, job)
-                with contextlib.suppress(OSError):
-                    self._park(job)
-                began = "it never started" if job["started"] is None else "it had started"
-                self._note(job, "the worker stopped or restarted before this job finished; "
-                                + began)
-                job.update(state="lost", finished=time.time())
-                owner.note_job_state(self.control, job, {"state": "lost"})
-                with contextlib.suppress(OSError):
-                    self._save(job)
+                event = finished.get(job_id)
+                began = job.get("started") or job["created"]
+                recovered = (event and event.get("token") == job.get("token_id")
+                             and type(event.get("time")) in (int, float)
+                             and event["time"] >= began)
+                if recovered:
+                    job.update(state=event["state"], exit_code=event.get("exit_code"),
+                               finished=event["time"])
+                    with contextlib.suppress(OSError):
+                        self._save(job)
+                else:
+                    self._stop_leftovers(job_id, job)
+                    with contextlib.suppress(OSError):
+                        self._park(job)
+                    reason = "it never started" if job["started"] is None else "it had started"
+                    self._note(job, "the worker stopped or restarted before this job finished; "
+                                    + reason)
+                    job.update(state="lost", finished=time.time())
+                    owner.note_job_state(self.control, job, {"state": "lost"})
+                    with contextlib.suppress(OSError):
+                        self._save(job)
             jobs[job_id] = job
         return jobs
 
@@ -676,7 +688,12 @@ class JobManager:
         # Listed before the job counts as finished, so a client never sees half a list.
         changes = self._changes_made(job)
         self._flush_results(job)  # before the record says the job ended
-        self._update(job, state=state, exit_code=code, finished=time.time(), changes=changes)
+        try:
+            self._update(job, state=state, exit_code=code, finished=time.time(), changes=changes)
+        except OSError as exc:  # the process finished; a record write must not change its result
+            self._note(job, f"the job finished with exit code {code}, but could not save its "
+                            f"record: {exc}")
+            return
         self._flush([self.directory(job["id"])])  # or a power cut now would call the job lost
 
     def _say(self, job: dict, text: str) -> None:
