@@ -19,6 +19,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 ### Fixed
 
 - On Linux, a job that started at the same moment as another could keep the full priority.
+- Pairing-code lifetime output now includes any remaining seconds instead of rounding down to whole minutes ([#178](https://github.com/ApoorvSaxena0109/runthere/issues/178)).
 - A job stopped by `--max-job-disk-mb` or `--min-free-mb` that exited 0 on the way out was reported as a success, and `--changed` downloaded its unfinished files ([#28](https://github.com/ApoorvSaxena0109/runthere/issues/28)).
 - A relative `RUNTHERE_HOME` now gives jobs an absolute cache path. Thanks to [karabarez](https://github.com/karabarez) ([#40](https://github.com/ApoorvSaxena0109/runthere/pull/40)).
 - Unreadable project files now produce a usage error with permission and ignore advice. Thanks to [karabarez](https://github.com/karabarez) ([#42](https://github.com/ApoorvSaxena0109/runthere/pull/42)).
