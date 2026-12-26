@@ -25,7 +25,7 @@ SECRETS = (
 )
 # Version control, local environments, caches and secrets.
 DEFAULT_IGNORES = (
-    ".git", "node_modules", "__pycache__", "*.pyc", ".venv", "venv", ".DS_Store",
+    ".git", ".hg", ".svn", "node_modules", "__pycache__", "*.pyc", ".venv", "venv", ".DS_Store",
     *SECRETS,
     "*.runthere-part", ".pytest_cache", ".mypy_cache", ".ruff_cache",
 )
@@ -416,7 +416,8 @@ def scan(root: Path, cache: StatCache | None = None, until: float | None = None,
                 skipped.append(relative)
                 continue
             # A virtual environment of any name; it would not run on another machine.
-            if os.path.isfile(os.path.join(current, name, "pyvenv.cfg")):
+            if (os.path.isfile(os.path.join(current, name, "pyvenv.cfg"))
+                    or os.path.isdir(os.path.join(current, name, "conda-meta"))):
                 if left_out is not None:
                     left_out.append(relative + "/")
                 continue
