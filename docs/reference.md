@@ -276,7 +276,7 @@ Wait for a job to finish, print the last lines of its output and download result
 | `--tail N` | `40` (`100` with `--json`) | Lines of output to show; `0` for none |
 | `-o PATH` | | File or folder to download; repeatable |
 | `--changed` | | Download everything the job added or modified, if it succeeded |
-| `--into DIR` | the job's project | Where to put downloads; see [Which machine, which folder](#which-machine-which-folder) |
+| `--into DIR` | the job's project | Where to put downloads selected with `-o` or `--changed`. See [Which machine, which folder](#which-machine-which-folder) |
 
 ### `runthere jobs [JOB_ID]`
 
