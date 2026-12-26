@@ -586,6 +586,18 @@ class Control:
             found[name] = data
         return found
 
+    def finished_jobs(self) -> dict[str, dict]:
+        """The latest finished event for each job, including a result not saved to job.json."""
+        entries, _ = self.read_log(100_000)
+        found = {}
+        for entry in entries:
+            job_id = entry.get("job")
+            state = entry.get("state")
+            if (entry.get("event") == "finished" and isinstance(job_id, str)
+                    and isinstance(state, str) and state in FINISHED):
+                found[job_id] = entry
+        return found
+
     def unfinished(self, notes: list | None = None) -> dict[str, dict]:
         records = self.job_records(notes)
         return {job_id: record for job_id, record in

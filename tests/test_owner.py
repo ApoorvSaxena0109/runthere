@@ -605,6 +605,15 @@ class LogTests(unittest.TestCase):
         self.assertEqual([json.loads(line)["event"] for line in lines], ["pause", "resume"])
         self.assertEqual(self.control.log_path.stat().st_mode & 0o777, 0o600)
 
+    def test_finished_jobs_ignores_a_non_string_state(self):
+        job_id = "a" * 12
+        self.control.log("finished", job=job_id, token="token", state="failed", exit_code=7)
+        with open(self.control.log_path, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps({"event": "finished", "job": job_id,
+                                     "state": ["failed"], "exit_code": 0}) + "\n")
+
+        self.assertEqual(self.control.finished_jobs()[job_id]["exit_code"], 7)
+
     def test_rotation_keeps_one_old_file(self):
         with mock.patch.object(owner, "LOG_BYTES", 2000):
             for number in range(200):
