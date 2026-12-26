@@ -34,6 +34,9 @@ def _write(folder: Path) -> None:
 
 def _link(folder: Path, shared: Path) -> str:
     """Make `folder` show the skill in `shared`; how it was done."""
+    if portable.is_link(folder.parent) and not folder.parent.exists():
+        raise RunthereError(f"{folder.parent} points nowhere; repair the link or create its "
+                            "target folder and try again", "usage")
     folder.parent.mkdir(parents=True, exist_ok=True)
     if portable.is_link(folder):  # a junction is not a symlink, and is not followed either
         folder.unlink()  # ours by its name, wherever it pointed
