@@ -11,6 +11,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 ### Changed
 
 - `forget` now reports a change of default worker.
+- `runthere rm` accepts several finished job IDs and attempts each removal.
 
 - The Windows CI job also runs the client tests that need no worker on the same machine. Thanks to [manojLuffy](https://github.com/manojLuffy), the first outside contributor ([#17](https://github.com/ApoorvSaxena0109/runthere/pull/17)).
 
