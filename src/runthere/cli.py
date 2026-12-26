@@ -56,7 +56,10 @@ START_HERE = """Start here:
   runthere pair --ip <address>    on the machine you work on, with what serve prints
   runthere run -- <command>       then, from a project folder
 Without a pairing code: `runthere new-token` there, `runthere login` here.
-With an SSH login to the worker: `runthere setup user@host` here (experimental)."""
+With an SSH login to the worker: `runthere setup user@host` here (experimental).
+
+Guide: https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md
+Troubleshooting: https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/troubleshooting.md"""
 
 
 def first_job() -> str:
@@ -1797,9 +1800,12 @@ def build_parser() -> Parser:
         sub.add_argument("--no-renew", action="store_true",
                          help="fixed end date: using the token does not extend it")
 
-    def remote(name: str, handler, help_text: str,
-               aliases: tuple = ()) -> argparse.ArgumentParser:
+    def remote(name: str, handler, help_text: str, aliases: tuple = (),
+               *, examples: tuple = ()) -> argparse.ArgumentParser:
         sub = command(name, handler, help_text, aliases)
+        if examples:
+            sub.formatter_class = argparse.RawDescriptionHelpFormatter
+            sub.epilog = "Examples:\n  " + "\n  ".join(examples)
         sub.add_argument("--host", help="saved worker to use instead of the default")
         return sub
 
@@ -1911,7 +1917,10 @@ def build_parser() -> Parser:
     sub = remote("check", cmd_check, "compare this machine with the worker (alias: status)",
                  aliases=("status",))
     json_option(sub)
-    sub = remote("run", cmd_run, "run a command on the worker")
+    sub = remote("run", cmd_run, "run a command on the worker", examples=(
+        "runthere run -o dist/ -- make release",
+        "runthere run --detach -- python3 train.py",
+    ))
     sub.add_argument("--dir", default=".", help="project to upload (default: current directory)")
     sub.add_argument("-o", "--output", action="append", default=[], metavar="PATH",
                      help="file or folder to download afterwards; repeatable")
@@ -1939,7 +1948,10 @@ def build_parser() -> Parser:
     sub = remote("jobs", cmd_jobs, "list your jobs, or show one and what it changed")
     sub.add_argument("job_id", nargs="?", help="one job (default: list them)")
     json_option(sub)
-    sub = remote("wait", cmd_wait, "wait for a detached job and fetch its results")
+    sub = remote("wait", cmd_wait, "wait for a detached job and fetch its results", examples=(
+        "runthere wait JOB_ID",
+        "runthere wait JOB_ID -o checkpoints/",
+    ))
     sub.add_argument("job_id", help=JOB_ID)
     sub.add_argument("--max-wait", type=seconds, metavar="SECONDS",
                      help="return after this long in all with exit 75")
@@ -1958,7 +1970,10 @@ def build_parser() -> Parser:
                      help="keep printing until the job ends")
     sub.add_argument("--tail", type=line_count, metavar="N", help="only the last N lines")
     json_option(sub)
-    sub = remote("pull", cmd_pull, "download results from a finished job")
+    sub = remote("pull", cmd_pull, "download results from a finished job", examples=(
+        "runthere pull JOB_ID dist/",
+        "runthere pull JOB_ID --changed",
+    ))
     sub.add_argument("job_id", help=JOB_ID)
     sub.add_argument("paths", nargs="*", default=[], metavar="path",  # or 3.11 requires it
                      help="file or folder to download (omit with --changed)")
