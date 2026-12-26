@@ -51,10 +51,25 @@ def _entries(folder: int) -> list[tuple[str, os.stat_result]]:
     return sorted(found, key=lambda item: item[0])
 
 
-def _walk(work: Path, top: str, ignores, problem, skip, cancelled=_never):
+def _is_virtual_environment(work: Path, folder: str) -> bool:
+    """Whether `folder` holds a regular `pyvenv.cfg`, as uploads check for."""
+    try:
+        opened = manifest.open_folder(work, folder)
+        try:
+            mode = os.stat("pyvenv.cfg", dir_fd=opened, follow_symlinks=False).st_mode
+        finally:
+            os.close(opened)
+    except (OSError, RunthereError):
+        return False
+    return stat.S_ISREG(mode)
+
+
+def _walk(work: Path, top: str, ignores, problem, skip, cancelled=_never, venvs=None):
     """`(path, lstat)` of every regular file under `top`. `problem(path)` is told of
     anything that is there but cannot be read or named, and `skip(path)` of every
-    link and special file, which are never followed or read."""
+    link and special file, which are never followed or read. When `venvs` is a
+    list, a folder holding `pyvenv.cfg` is named in it and not entered, as in
+    uploads; asking for a folder by name leaves `venvs` out and gets it whole."""
     pending = [top]
     while pending:
         folder = pending.pop()
@@ -80,6 +95,9 @@ def _walk(work: Path, top: str, ignores, problem, skip, cancelled=_never):
                 problem(relative)
                 continue
             if is_folder:
+                if venvs is not None and _is_virtual_environment(work, relative):
+                    venvs.append(relative)
+                    continue
                 pending.append(relative)
             elif stat.S_ISREG(info.st_mode):
                 yield relative, info
@@ -129,9 +147,10 @@ def scan(directory: Path, cancelled=_never) -> dict:
     seen: set[str] = set()
     unread: list[str] = []  # there, but not to be listed
     links: set[str] = set()  # and special files
+    venvs: list[str] = []  # virtual environments the job made, left out as in uploads
     total = 0
     for path, info in _walk(work, "", manifest.DEFAULT_IGNORES, unread.append, links.add,
-                            cancelled):
+                            cancelled, venvs):
         if cancelled():
             raise Cancelled("cancelled")
         seen.add(path)
@@ -158,7 +177,7 @@ def scan(directory: Path, cancelled=_never) -> dict:
             raise RunthereError(f"{UNAVAILABLE}: it changed more than "
                                 f"{manifest.MAX_ENTRIES} files")
 
-    hidden = tuple(path + "/" for path in unread)
+    hidden = tuple(path + "/" for path in unread + venvs)
     deleted = sorted(path for path in record
                      if path not in seen and path not in unread and not path.startswith(hidden))
     listing = {"added": sorted(added), "modified": sorted(modified), "deleted": deleted,
