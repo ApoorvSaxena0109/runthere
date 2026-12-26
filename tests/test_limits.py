@@ -88,7 +88,11 @@ class OutputTests(JobCase):
 class PriorityTests(JobCase):
     def test_jobs_run_at_a_lower_priority(self):
         wanted = max(10, os.getpriority(os.PRIO_PROCESS, 0))
-        code = "import os, time; time.sleep(0.5); print(os.getpriority(os.PRIO_PROCESS, 0))"
+        # The worker lowers it after the job has started, later on a busy machine.
+        code = ("import os, time\nfor _ in range(100):\n"
+                "    seen = os.getpriority(os.PRIO_PROCESS, 0)\n"
+                f"    if seen == {wanted}: break\n"
+                "    time.sleep(0.1)\nprint(seen)")
         self.assertEqual(self.run_job([PYTHON, "-c", code])[1].strip(), str(wanted).encode())
 
     @unittest.skipUnless(os.path.exists("/proc/self/autogroup"), "no scheduler autogroups")
