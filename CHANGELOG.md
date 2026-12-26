@@ -8,12 +8,12 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 - `runthere tokens --json` lists issued tokens under `data.tokens` for scripts. Thanks to [Ayushsingh0002](https://github.com/Ayushsingh0002) ([#191](https://github.com/ApoorvSaxena0109/runthere/pull/191)).
 - `jobs` shows exit codes and run times in the table for one or several workers. Thanks to [karabarez](https://github.com/karabarez) ([#38](https://github.com/ApoorvSaxena0109/runthere/pull/38)).
-- The documentation site has Copy buttons for PowerShell commands and the coding agent prompt ([#140](https://github.com/ApoorvSaxena0109/runthere/issues/140)).
+- The documentation site has Copy buttons for PowerShell commands and the coding agent prompt ([#140](https://github.com/ApoorvSaxena0109/runthere/issues/140)). Thanks to [sahillshah](https://github.com/sahillshah) ([#212](https://github.com/ApoorvSaxena0109/runthere/pull/212)).
 
 ### Changed
 
 - `agent show --short` prints a short version of the skill for instruction files such as `AGENTS.md`, and works with `--json`. Thanks to [Lebyy](https://github.com/Lebyy) ([#195](https://github.com/ApoorvSaxena0109/runthere/pull/195)).
-- `agent install` now suggests starting a new agent session and trying the installed skill ([#145](https://github.com/ApoorvSaxena0109/runthere/issues/145)).
+- `agent install` now suggests starting a new agent session and trying the installed skill ([#145](https://github.com/ApoorvSaxena0109/runthere/issues/145)). Thanks to [Rohiitgoswamii](https://github.com/Rohiitgoswamii) ([#213](https://github.com/ApoorvSaxena0109/runthere/pull/213)).
 - `forget` now reports a change of default worker. Thanks to [karabarez](https://github.com/karabarez) ([#39](https://github.com/ApoorvSaxena0109/runthere/pull/39)).
 - `runthere rm` accepts several finished job IDs and attempts each removal. Thanks to [karabarez](https://github.com/karabarez) ([#43](https://github.com/ApoorvSaxena0109/runthere/pull/43)).
 - The agent skill now explains how much output a running job returns ([#49](https://github.com/ApoorvSaxena0109/runthere/issues/49)). Thanks to [leofratu](https://github.com/leofratu) ([#139](https://github.com/ApoorvSaxena0109/runthere/pull/139)).
@@ -21,6 +21,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ### Fixed
 
+- `pull` without a job ID no longer says that a path is required too, on Python older than 3.12. Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#196](https://github.com/ApoorvSaxena0109/runthere/pull/196)).
 - A discharging UPS now counts as battery power, both when the worker decides whether to take a job and when it decides whether to stay awake. Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#198](https://github.com/ApoorvSaxena0109/runthere/pull/198)).
 - Job records and hash caches on the client are removed after 90 days without use. Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#205](https://github.com/ApoorvSaxena0109/runthere/pull/205)).
 - A job keeps its actual exit code when the worker cannot save its final record, and the worker reports the write failure ([#156](https://github.com/ApoorvSaxena0109/runthere/issues/156)). Thanks to [jayantkjais](https://github.com/jayantkjais) ([#200](https://github.com/ApoorvSaxena0109/runthere/pull/200)).

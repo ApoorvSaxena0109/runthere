@@ -1960,7 +1960,7 @@ def build_parser() -> Parser:
     json_option(sub)
     sub = remote("pull", cmd_pull, "download results from a finished job")
     sub.add_argument("job_id", help=JOB_ID)
-    sub.add_argument("paths", nargs="*", metavar="path",
+    sub.add_argument("paths", nargs="*", default=[], metavar="path",  # or 3.11 requires it
                      help="file or folder to download (omit with --changed)")
     sub.add_argument("--changed", action="store_true",
                      help="download everything the job added or modified, if it succeeded")
