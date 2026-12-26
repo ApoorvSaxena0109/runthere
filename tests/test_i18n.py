@@ -1,7 +1,10 @@
 """Translations of README.md may fall behind the English, but must never tell
 people to type, or open, something that the English does not."""
 
+import contextlib
 import importlib.util
+import io
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -75,6 +78,23 @@ class CheckerTests(unittest.TestCase):
         readme = tool.read(self.root / "README.md")
         self.assertIn(old, readme)
         self.write("README.md", readme.replace(old, new))
+
+    def git(self, *args):
+        return subprocess.run(["git", *args], cwd=self.root, check=True,
+                              capture_output=True, text=True, encoding="utf-8")
+
+    def init_history(self):
+        self.git("init", "--quiet")
+        self.git("config", "user.name", "Translation test")
+        self.git("config", "user.email", "translation-test@example.invalid")
+        self.git("add", "README.md")
+        self.git("commit", "--quiet", "-m", "English v1")
+
+    def diff(self, language="es"):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            status = tool.main(["--root", str(self.root), "--diff", language])
+        return status, output.getvalue()
 
     def test_a_faithful_translation_passes(self):
         self.translate("es", SPANISH)
@@ -154,6 +174,38 @@ class CheckerTests(unittest.TestCase):
         self.assertEqual(tool.fix_bars(self.root), ["README.md", "i18n/README.es.md"])
         self.assertEqual(self.found(), ([], []))
         self.assertEqual(tool.fix_bars(self.root), [])
+
+    def test_diff_says_when_the_translation_is_current(self):
+        status, output = self.diff()
+        self.assertEqual(status, 0)
+        self.assertIn("translation is current", output)
+
+    def test_diff_shows_changes_since_the_recorded_readme(self):
+        self.init_history()
+        old_header = tool.header(tool.read(self.root / "README.md"))
+        self.change_english("Then type `runthere check`.",
+                            "Then type `runthere status`.\n\nNew note.")
+        self.git("add", "README.md")
+        self.git("commit", "--quiet", "-m", "English v2")
+        self.translate("es", SPANISH, header=old_header)
+
+        status, output = self.diff()
+
+        self.assertEqual(status, 0)
+        self.assertIn("runthere check", output)
+        self.assertIn("runthere status", output)
+        self.assertIn("New note.", output)
+
+    def test_diff_explains_when_the_source_is_not_in_local_history(self):
+        self.init_history()
+        self.translate("es", SPANISH,
+                       header="<!-- i18n-source: README.md sha256:0000000000000000 -->")
+
+        status, output = self.diff()
+
+        self.assertEqual(status, 1)
+        self.assertIn("not in local Git history", output)
+        self.assertIn("may be shallow", output)
 
 
 if __name__ == "__main__":

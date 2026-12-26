@@ -709,7 +709,9 @@ class ClientCommandTests(unittest.TestCase):
         self.pair()
         (self.project / "src").mkdir()
         (self.project / "src" / "go.sh").write_bytes(b"#!/bin/sh\r\necho hi\r\n")
-        result = self.cli("run", "-d", "--", "sh", "src\\go.sh")
+        result = self.ok("run", "-d", "--", "sh", "src\\go.sh")
+        job = result.stdout.strip()
+        self.cli("wait", job)
         self.assertIn("write src/go.sh", result.stderr)
         self.assertIn("Windows line endings", result.stderr)
 
@@ -727,7 +729,7 @@ class ClientCommandTests(unittest.TestCase):
             )
         self.addCleanup(client.kill)
         deadline = time.monotonic() + 30
-        while not re.search(rb"job \w{12} on", log.read_bytes()):
+        while not (match := re.search(rb"job (\w{12}) on", log.read_bytes())):
             self.assertLess(time.monotonic(), deadline, log.read_bytes())
             time.sleep(0.1)
         time.sleep(1)
@@ -738,6 +740,8 @@ class ClientCommandTests(unittest.TestCase):
         self.assertEqual(client.wait(30), 130, log.read_bytes())
         self.assertLess(time.monotonic() - started, 15)
         self.assertIn(b"cancelled job", log.read_bytes())
+        job = match.group(1).decode()
+        self.assertEqual(self.cli("wait", job).returncode, 130)
 
 
 # The process that started the tests may have told its children to ignore Ctrl+C.

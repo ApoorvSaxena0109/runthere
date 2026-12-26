@@ -531,6 +531,9 @@ def cmd_new_token(args) -> int:
 
 def cmd_tokens(args) -> int:
     tokens = WorkerAuth(server_dir()).list_tokens()
+    if args.json:
+        args.out.data = {"tokens": access.token_rows(tokens, time.time())}
+        return 0
     if not tokens:
         say("No tokens have been issued.")
         return 0
@@ -663,13 +666,16 @@ def cmd_agent_install(args) -> int:
              "shared": "the same folder"}
     for entry in done:
         say(f"runthere: agent skill {words[entry['how']]}: {entry['path']}")
+    say("runthere: start a new agent session, then ask: "
+        "\"Run this project's tests on another machine with runthere.\"")
     return 0
 
 
 def cmd_agent_show(args) -> int:
-    args.out.data["skill"] = agent.SKILL.read_text(encoding="utf-8")
+    text = agent.SHORT if args.short else agent.SKILL.read_text(encoding="utf-8")
+    args.out.data["skill"] = text
     if not args.json:
-        print(args.out.data["skill"], end="")
+        print(text, end="")
     return 0
 
 
@@ -1021,7 +1027,7 @@ def note(out: report.Outcome, found: download.Report | None) -> None:
                    for path, why in [*found.skipped, *found.refused]]
     out.unchanged = found.unchanged
     out.data["into"] = str(found.into)
-    for key in ("deleted", "recased", "listed", "unmatched", "unreadable", "links"):
+    for key in ("deleted", "recased", "listed", "unmatched", "unreadable", "links", "no_files"):
         if getattr(found, key):
             out.data[key] = getattr(found, key)
 
@@ -1064,6 +1070,8 @@ def tell(report_: download.Report, job_id: str, host: str | None, outputs: list[
     """What was downloaded, and what was not and why."""
     if report_.written:
         say(f"runthere: downloaded {len(report_.written)} file(s) into {report_.into}")
+    if report_.no_files:
+        say_list("no files to download in:", report_.no_files)
     if report_.unchanged:
         say(f"runthere: {report_.unchanged} file(s) left as they are: identical already, "
             "or not changed by the job")
@@ -1826,7 +1834,7 @@ def build_parser() -> Parser:
     sub.add_argument("--port", type=port_number, help="default: the port `runthere serve` uses")
     sub.add_argument("--token-days", type=token_days, default=access.DEFAULT_TOKEN_DAYS,
                      help="fixed lifetime; 0 means no expiry (default 30)")
-    command("tokens", cmd_tokens, "[worker] list issued tokens")
+    json_option(command("tokens", cmd_tokens, "[worker] list issued tokens"))
     sub = command("revoke", cmd_revoke, "[worker] revoke a token")
     sub.add_argument("token_id", nargs="?", help="as `runthere tokens` shows it")
     sub.add_argument("--all", action="store_true",
@@ -1893,6 +1901,8 @@ def build_parser() -> Parser:
         sub = actions.add_parser(name, help=help_text, description=help_text)
         sub.set_defaults(handler=handler)
         json_option(sub)
+    actions.choices["show"].add_argument(
+        "--short", action="store_true", help="print a few lines for an instruction file")
     where = actions.choices["install"].add_mutually_exclusive_group()
     where.add_argument("--project", action="store_true",
                        help="for agents working in the current directory, not for all of yours")
@@ -1950,7 +1960,8 @@ def build_parser() -> Parser:
     json_option(sub)
     sub = remote("pull", cmd_pull, "download results from a finished job")
     sub.add_argument("job_id", help=JOB_ID)
-    sub.add_argument("paths", nargs="*", metavar="path", help="file or folder to download")
+    sub.add_argument("paths", nargs="*", default=[], metavar="path",  # or 3.11 requires it
+                     help="file or folder to download (omit with --changed)")
     sub.add_argument("--changed", action="store_true",
                      help="download everything the job added or modified, if it succeeded")
     sub.add_argument("--into", metavar="DIR",
@@ -2070,12 +2081,20 @@ def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure") and (portable.WINDOWS or stream.errors == "strict"):
             stream.reconfigure(errors="replace")
-    argv = expand_short_form(sys.argv[1:] if argv is None else list(argv))
+    supplied = sys.argv[1:] if argv is None else list(argv)
+    argv = expand_short_form(supplied)
     if not argv:
         build_parser().print_help(sys.stderr)
         return EXIT_USAGE
     try:
         args = parse(argv)
+        # Expansion inserted a subcommand; a second, misplaced ``run`` before
+        # the delimiter must not become the name of a program on the worker.
+        if argv != supplied and args.command[:1] == ["run"]:
+            build_parser().commands["run"].error(
+                "put 'run' before its options or omit it; "
+                "to run a program named 'run', use '-- run'"
+            )
     except UsageExit as exc:
         return usage_error(argv, str(exc))
     args.began = began

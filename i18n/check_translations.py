@@ -14,9 +14,11 @@ code or a link that the English no longer has.
 """
 
 import argparse
+import difflib
 import hashlib
 import os
 import re
+import subprocess
 import sys
 from collections import Counter
 from pathlib import Path
@@ -48,6 +50,55 @@ def source_hash(readme):
     """Which English text this is. The language bar does not count, so a new language changes nothing."""
     text = BAR.sub("", readme, count=1).lstrip("\n")
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+def source_at(root, wanted):
+    """The first README in local Git history with this translation's source hash."""
+    try:
+        commits = subprocess.run(
+            ["git", "log", "--all", "--format=%H", "--", "README.md"], cwd=root,
+            check=True, capture_output=True, text=True, encoding="utf-8",
+        ).stdout.splitlines()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    for commit in commits:
+        try:
+            shown = subprocess.run(
+                ["git", "show", "%s:README.md" % commit], cwd=root,
+                check=True, capture_output=True, text=True, encoding="utf-8",
+            ).stdout.replace("\r\n", "\n")
+        except (OSError, subprocess.CalledProcessError):
+            continue
+        if source_hash(shown) == wanted:
+            return commit, shown
+    return None
+
+
+def source_diff(root, language):
+    """What the English README has changed since one translation was made."""
+    name = "i18n/README.%s.md" % language
+    path = root / name
+    if not path.is_file():
+        return 1, "%s: translation file is missing" % name
+    first = read(path).partition("\n")[0]
+    made_from = HEADER.fullmatch(first)
+    if not made_from or made_from[2]:
+        return 1, "%s: no source version is recorded in its first line" % name
+    current = read(root / "README.md")
+    if made_from[1] == source_hash(current):
+        return 0, "%s: translation is current" % name
+    found = source_at(root, made_from[1])
+    if not found:
+        return 1, ("%s: source sha256:%s is not in local Git history; "
+                   "the clone may be shallow. Fetch the README history and retry."
+                   % (name, made_from[1]))
+    commit, old = found
+    difference = difflib.unified_diff(
+        BAR.sub("", old, count=1).lstrip("\n").splitlines(keepends=True),
+        BAR.sub("", current, count=1).lstrip("\n").splitlines(keepends=True),
+        fromfile="README.md at %s" % commit[:12], tofile="README.md (current)",
+    )
+    return 0, "".join(difference)
 
 
 def header(readme):
@@ -235,6 +286,8 @@ def main(argv=None):
     action.add_argument("--header", action="store_true",
                         help="print the first line of a translation of the current README.md")
     action.add_argument("--fix-bars", action="store_true", help="rewrite the language bars")
+    action.add_argument("--diff", choices=[code for code, _ in LANGUAGES],
+                        metavar="LANG", help="show English changes since a translation was made")
     args = parser.parse_args(argv)
 
     if args.header:
@@ -244,6 +297,10 @@ def main(argv=None):
         for name in fix_bars(args.root):
             print("rewrote " + name)
         return 0
+    if args.diff:
+        status, result = source_diff(args.root, args.diff)
+        print(result, end="" if result.endswith("\n") else "\n")
+        return status
     errors, warnings = check(args.root)
     annotate = os.environ.get("GITHUB_ACTIONS") == "true"  # shown on the pull request
     for level, found in (("warning", warnings), ("error", errors)):

@@ -122,6 +122,25 @@ class CliTests(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout), (3, "hello\n"))
         self.assertEqual(self.jobs()[0]["exit_code"], 3)
 
+    def test_tokens_json(self):
+        def listed(secret=None):
+            output = self.ok("tokens", "--json", home=self.worker_home)
+            if secret:
+                self.assertNotIn(secret, output)
+            reply = json.loads(output)
+            self.assertTrue(reply["ok"])
+            return reply["data"]["tokens"]
+
+        self.assertEqual(listed(), [])
+        token = self.ok("new-token", "--name", "agent", home=self.worker_home)
+        rows = listed(security.decode_token(token)["secret"])
+        self.assertEqual(len(rows), 1)
+        row = rows[0]
+        self.assertEqual(set(row), {"id", "state", "created", "expires", "renews_until",
+                                    "how", "last_used", "last_from", "label"})
+        self.assertEqual((row["state"], row["how"], row["label"]), ("active", "new-token", "agent"))
+        self.assertIn(row["id"], self.ok("tokens", home=self.worker_home))
+
     def test_token_created_on_the_worker(self):
         token = self.ok("new-token", "--name", "agent", home=self.worker_home)
         self.assertRegex(token, r"^rt_[\w-]+\n$")
@@ -306,6 +325,25 @@ class MistypedCommandTests(unittest.TestCase):
         self.assertIn("'banana' is not a runthere command.", err)
         self.assertNotIn("Did you mean", err)
         self.assertIn("runthere run -- PROGRAM ARGS", err)
+
+
+class PullArgumentTests(unittest.TestCase):
+    def test_paths_are_optional_with_changed_and_help_says_so(self):
+        args = cli.parse(["pull", "job-id", "--changed"])
+        self.assertEqual(args.paths, [])
+
+        help_text = io.StringIO()
+        with contextlib.redirect_stdout(help_text), self.assertRaises(SystemExit):
+            cli.build_parser().parse_args(["pull", "--help"])
+        self.assertIn("omit with --changed", help_text.getvalue())
+
+    def test_pull_without_a_job_id_does_not_require_a_path(self):
+        error_text = io.StringIO()
+        with contextlib.redirect_stderr(error_text), self.assertRaises(cli.UsageExit) as caught:
+            cli.parse(["pull"])
+        message = str(caught.exception)
+        self.assertIn("job_id", message)
+        self.assertNotIn("path", message)
 
 
 if __name__ == "__main__":

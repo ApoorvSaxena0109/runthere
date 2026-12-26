@@ -124,6 +124,8 @@ Tests are in `tests/`. User documentation is in `README.md` and `docs/`; transla
 
 The website is built by `website/build.py` and published by `.github/workflows/pages.yml` when `main` changes. Its documentation pages are made from the Markdown files, so edit those, not the site. The front page is `website/templates/home.html`; its install commands, status note, everyday commands and safety rules come from `README.md`, so keep those headings. The build also writes `llms.txt`, an index of the Markdown documents for language models, from the README's opening paragraph and status note.
 
+Building the website needs Python 3.11 or newer. The rest of runthere still supports Python 3.9.
+
 ```bash
 python -m pip install -r website/requirements.txt
 python -m unittest discover -s website
@@ -142,6 +144,8 @@ python i18n/check_translations.py
 ```
 
 This lists the translations made from an older English text, which is a warning and does not fail CI. It fails when a translation shows a command, code block or link that the English does not have. So if you change or remove one of those in `README.md`, copy the change into each file in `i18n/` and leave its first line as it is.
+
+To see what changed in the English since one translation was made, run `python i18n/check_translations.py --diff es` (replace `es` with `zh-TW`, `zh-CN` or `ja`). It prints that difference, says when the translation is current, and explains if the matching README version is missing from local Git history. In a shallow clone, fetch more history and try again.
 
 To write or update a translation:
 

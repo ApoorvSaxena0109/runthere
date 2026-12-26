@@ -160,24 +160,38 @@ def token_report(reply, now: float) -> dict | None:
     return {"expires": expires, "hard_expires": hard, "warning": warning(expires, hard, now)}
 
 
+def token_rows(tokens: dict, now: float) -> list[dict]:
+    """Only the public fields shared by the table and tokens --json."""
+    rows = []
+    for token_id, entry in tokens.items():
+        expires, hard = _number(entry.get("expires")), _number(entry.get("hard_expires"))
+        renews = bool(entry.get("window")) and hard is not None and expires is not None
+        rows.append({
+            "id": _clean(token_id),
+            "state": "active" if is_live(entry, now) else "expired",
+            "created": _number(entry.get("created")),
+            "expires": expires,
+            "renews_until": hard if renews and hard > expires else None,
+            "how": _clean(entry.get("how") or "-"),
+            "last_used": _number(entry.get("last_used")),
+            "last_from": _clean(entry["last_from"]) if entry.get("last_from") else None,
+            "label": _clean(entry.get("label") or ""),
+        })
+    return rows
+
+
 def table(tokens: dict, now: float) -> str:
     """The issued tokens, for the owner of the worker."""
     rows = [("ID", "STATE", "CREATED", "EXPIRES", "RENEWABLE TO", "HOW", "LAST USED", "FROM",
              "LABEL")]
-    for token_id, entry in tokens.items():
-        expires, hard = _number(entry.get("expires")), _number(entry.get("hard_expires"))
-        renews = bool(entry.get("window")) and hard is not None and expires is not None
-        used = entry.get("last_used")
+    for item in token_rows(tokens, now):
         rows.append((
-            _clean(token_id),
-            "active" if is_live(entry, now) else "expired",
-            _date(entry.get("created")),
-            "never" if entry.get("expires") is None else _date(expires),
-            _date(hard) if renews and hard > expires else "-",
-            _clean(entry.get("how") or "-"),
-            "-" if used is None else _date(used),
-            _clean(entry.get("last_from") or "-"),
-            _clean(entry.get("label") or ""),
+            item["id"], item["state"], _date(item["created"]),
+            "never" if item["expires"] is None else _date(item["expires"]),
+            "-" if item["renews_until"] is None else _date(item["renews_until"]),
+            item["how"],
+            "-" if item["last_used"] is None else _date(item["last_used"]),
+            item["last_from"] or "-", item["label"],
         ))
     widths = [max(len(row[column]) for row in rows) for column in range(len(rows[0]))]
     return "\n".join(

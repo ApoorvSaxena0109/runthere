@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from test_cli import environment, free_port
 from test_security import DockerCase
@@ -26,7 +27,8 @@ class ContainerTests(DockerCase):
         jobs = self.manager(docker_image="image", **options)
         job = self.start(jobs, ["echo", "--network", "host"])
         self.assertEqual(self.finished(job), "succeeded")
-        line = next(l for l in (self.log / "argv").read_text().splitlines() if " run " in l)
+        line = next(entry for entry in (self.log / "argv").read_text().splitlines()
+                    if " run " in entry)
         return line.split()
 
     def test_none_is_given_to_docker_before_the_image(self):
@@ -85,6 +87,34 @@ class CommandLineTests(unittest.TestCase):
     def parse(self, *argv):
         return cli.build_parser().parse_args(list(argv))
 
+    def refuse_before_server(self, message, *options, missing_docker=False):
+        with tempfile.TemporaryDirectory() as temporary:
+            home = Path(temporary) / "home"
+            args = self.parse("serve", *options, "--bind", "127.0.0.1", "--no-code")
+            real_open = open
+            opened = []
+
+            def track_open(*args, **kwargs):
+                handle = real_open(*args, **kwargs)
+                opened.append(handle)
+                return handle
+
+            try:
+                with mock.patch.dict(os.environ, {"RUNTHERE_HOME": str(home)}), \
+                        mock.patch("builtins.open", side_effect=track_open), \
+                        mock.patch.object(cli, "find_docker", return_value=None) as find_docker, \
+                        mock.patch("runthere.server.WorkerServer",
+                                   side_effect=AssertionError(
+                                       "serve must refuse before listening")) as server:
+                    with self.assertRaisesRegex(RunthereError, message):
+                        cli.cmd_serve(args)
+                    server.assert_not_called()
+                    if missing_docker:
+                        find_docker.assert_called_once_with()
+            finally:
+                for handle in opened:
+                    handle.close()
+
     def test_only_none_is_understood(self):
         for argv in (["serve"], ["service", "install"]):
             args = self.parse(*argv, "--docker", "img", "--docker-network", "none")
@@ -106,6 +136,14 @@ class CommandLineTests(unittest.TestCase):
             )
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("--docker-network only makes sense together with --docker", result.stderr)
+
+    def test_serve_refuses_docker_gpus_without_docker_before_listening(self):
+        self.refuse_before_server("--docker-gpus only makes sense together with --docker",
+                                  "--docker-gpus")
+
+    def test_serve_refuses_a_missing_docker_command_before_listening(self):
+        self.refuse_before_server("docker command is not installed", "--docker", "image",
+                                  missing_docker=True)
 
     def test_the_service_hint_keeps_it(self):
         args = self.parse("serve", "--docker", "img", "--docker-network", "none")
