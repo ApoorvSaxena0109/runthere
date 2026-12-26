@@ -30,7 +30,7 @@ You can also type the commands yourself. The two machines talk directly over TLS
 runthere run -o model/ -- python3 train.py
 ```
 
-> **Status:** version 0.1.1; commands may still change. Runs on Linux and macOS, with a Windows client.
+> **Status:** version 0.1.2; commands may still change. Runs on Linux and macOS, with a Windows client.
 
 ![Two terminals: runthere serve on the desktop shows a pairing code; on the laptop, runthere pair takes it and runthere run runs the tests on the desktop and brings the report back.](https://raw.githubusercontent.com/ApoorvSaxena0109/runthere/main/docs/assets/demo.svg)
 
@@ -82,7 +82,7 @@ runthere serve
 It prints its address and a one-time pairing code:
 
 ```text
-runthere 0.1.1 is sharing this machine (laptop)
+runthere 0.1.2 is sharing this machine (laptop)
   address      192.168.1.42   port 7722
   isolation    none: jobs run as you
   fingerprint  0e0f51542e74c985...

@@ -1,4 +1,4 @@
-<!-- i18n-source: README.md sha256:24999ff789cebd00 -->
+<!-- i18n-source: README.md sha256:bf6d0a8b7f50b78b -->
 <!-- i18n-languages:start -->
 [English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-TW.md) · [简体中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-CN.md) · 日本語 · [Español](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.es.md)
 <!-- i18n-languages:end -->
@@ -33,7 +33,7 @@ runthere はコマンドラインツールなので、コマンドを自分で�
 runthere run -o model/ -- python3 train.py
 ```
 
-> **ステータス:** バージョン 0.1.1 です。コマンドは今後変わる可能性があります。Linux と macOS で動作し、Windows 用のクライアントもあります。
+> **ステータス:** バージョン 0.1.2 です。コマンドは今後変わる可能性があります。Linux と macOS で動作し、Windows 用のクライアントもあります。
 
 ![2 つのターミナル。デスクトップの runthere serve がペアリングコードを表示し、ノートパソコンの runthere pair がそのコードを受け取り、runthere run がデスクトップでテストを実行してレポートを持ち帰ります。](https://raw.githubusercontent.com/ApoorvSaxena0109/runthere/main/docs/assets/demo.svg)
 
@@ -85,7 +85,7 @@ runthere serve
 アドレスと、1 回だけ使えるペアリングコードが表示されます。
 
 ```text
-runthere 0.1.1 is sharing this machine (laptop)
+runthere 0.1.2 is sharing this machine (laptop)
   address      192.168.1.42   port 7722
   isolation    none: jobs run as you
   fingerprint  0e0f51542e74c985...
