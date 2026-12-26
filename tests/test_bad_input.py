@@ -55,6 +55,36 @@ class NumberTests(Command):
 
 
 class WordTests(Command):
+    def test_run_before_the_separator_after_short_form_options_is_refused(self):
+        for options in (("--host", "box"), ("--json",), ("--max-wait", "90")):
+            with self.subTest(options=options), \
+                    mock.patch.object(cli, "run_command", return_value=0) as run:
+                code, out, err = self.run_command(*options, "run", "--", "uname", "-n")
+                self.assertEqual(code, USAGE, err)
+                self.assertIn("put 'run' before its options", err)
+                self.assertIn("-- run", err)
+                run.assert_not_called()  # no project is uploaded
+                if "--json" in options:
+                    reply = json.loads(out)
+                    self.assertEqual(reply["error"]["type"], "usage")
+                else:
+                    self.assertEqual(out, "")
+
+    def test_short_form_keeps_option_values_and_programs_named_run(self):
+        for options, host, program in (
+            (("--host", "box"), "box", ["uname", "-n"]),
+            (("--host", "run"), "run", ["uname", "-n"]),
+            (("--host=run",), "run", ["uname", "-n"]),
+            (("--host", "box"), "box", ["run", "--help"]),
+        ):
+            with self.subTest(options=options, program=program), \
+                    mock.patch.object(cli, "run_command", return_value=0) as run:
+                code, _, err = self.run_command(*options, "--", *program)
+                self.assertEqual(code, 0, err)
+                args, = run.call_args.args
+                self.assertEqual(args.host, host)
+                self.assertEqual(args.command, ["--", *program])
+
     def test_a_variable_that_cannot_be_set_is_named(self):
         for given in ("BAD KEY=1", "=1", "A-B=1"):
             with self.subTest(given=given):

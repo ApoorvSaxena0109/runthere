@@ -25,6 +25,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 - A Docker daemon that hangs no longer blocks the worker while it cleans up after a job. Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#148](https://github.com/ApoorvSaxena0109/runthere/pull/148)).
 - On Linux, a job that started at the same moment as another could keep the full priority.
 - Pairing-code lifetime output now includes any remaining seconds instead of rounding down to whole minutes ([#178](https://github.com/ApoorvSaxena0109/runthere/issues/178)). Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#189](https://github.com/ApoorvSaxena0109/runthere/pull/189)).
+- The short form of `runthere run` now refuses a misplaced `run` after its options instead of sending it as the program to run on the worker ([#56](https://github.com/ApoorvSaxena0109/runthere/issues/56)).
 - A job stopped by `--max-job-disk-mb` or `--min-free-mb` that exited 0 on the way out was reported as a success, and `--changed` downloaded its unfinished files ([#28](https://github.com/ApoorvSaxena0109/runthere/issues/28)).
 - A relative `RUNTHERE_HOME` now gives jobs an absolute cache path. Thanks to [karabarez](https://github.com/karabarez) ([#40](https://github.com/ApoorvSaxena0109/runthere/pull/40)).
 - Unreadable project files now produce a usage error with permission and ignore advice. Thanks to [karabarez](https://github.com/karabarez) ([#42](https://github.com/ApoorvSaxena0109/runthere/pull/42)).
