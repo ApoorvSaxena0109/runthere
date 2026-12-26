@@ -633,5 +633,35 @@ class LogTests(unittest.TestCase):
             self.assertIn("give a number, 1 or more", said)
 
 
+class ServeLockTests(unittest.TestCase):
+    def test_second_serve_is_refused_and_leaves_state_untouched(self):
+        import socket
+
+        isolate(self)
+        directory = store.server_dir()
+        sentinel_files = {
+            directory / "server.json": b'{"pid": 999999, "bind": "127.0.0.1", "port": 7722}\n',
+            directory / "events.log": b'{"event": "started"}\n',
+        }
+        for path, content in sentinel_files.items():
+            path.write_bytes(content)
+
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = str(sock.getsockname()[1])
+
+        with serve_lock(directory):
+            result = subprocess.run(
+                [sys.executable, "-m", "runthere", "serve", "--bind", "127.0.0.1",
+                 "--port", port, "--no-code", "--no-keep-awake", "--allow-battery"],
+                env=dict(os.environ), capture_output=True, text=True, timeout=15,
+            )
+
+        self.assertEqual(result.returncode, 125, result.stderr)
+        self.assertIn("`runthere serve` is already running on this machine", result.stderr)
+        for path, content in sentinel_files.items():
+            self.assertEqual(path.read_bytes(), content)
+
+
 if __name__ == "__main__":
     unittest.main()
