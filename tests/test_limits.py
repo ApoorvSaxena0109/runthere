@@ -131,6 +131,15 @@ class DiskTests(JobCase):
         self.assertEqual(job["state"], "failed")
         self.assertIn(b"over the 2 MB", log)
 
+    def test_a_stopped_job_that_exits_cleanly_has_not_succeeded(self):
+        code = ("import signal, sys, time; signal.signal(signal.SIGTERM, lambda *_: sys.exit(0)); "
+                "open('big', 'wb').write(b'x' * (4 << 20)); time.sleep(30)")
+        job, log = self.run_job([PYTHON, "-c", code])
+        self.assertIn(b"over the 2 MB", log)
+        self.assertEqual((job["state"], job["exit_code"]), ("failed", 125))
+        # A worker of version 0.1.1 reports 0 here; the client must not take it for success.
+        self.assertEqual(cli.exit_status("failed", 0), 125)
+
     def test_a_running_job_is_stopped_when_the_disk_fills(self):
         worker = self.worker()
         job = worker.submit(self.project, ["sleep", "30"]).job

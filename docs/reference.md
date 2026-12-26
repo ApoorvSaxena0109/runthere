@@ -145,7 +145,7 @@ The worker's owner sets these on `runthere serve` or `service install`. `serve` 
 | `--max-cpus N` | none | CPUs for one job, such as `2` or `0.5` |
 | `--allow-battery` | off | Take new jobs on battery. Without it they are refused, and queued ones wait until mains power is back; running jobs carry on. A computer that does not say what powers it counts as on mains |
 
-A job stopped or refused by a limit says so in its output. Each limit counts per job: with `--slots 2`, two jobs may use twice as much.
+A job stopped or refused by a limit says so in its output. It never counts as succeeded: if it exits 0 while being stopped, its exit code is recorded as 125. Each limit counts per job: with `--slots 2`, two jobs may use twice as much.
 
 **How they are enforced.**
 
@@ -388,7 +388,7 @@ Error types: `usage`, `unreachable`, `auth` (no token, or it was refused), `cert
 | `128 + N` | The job was killed by signal N |
 | `141` | Output pipe closed, for example by `head` |
 
-If a job succeeds but a download is incomplete (a conflict, an `-o` path that matches nothing, too much for `--changed`, or a failed transfer), `run` and `wait` exit `125`. A job that failed keeps its own exit code.
+If a job succeeds but a download is incomplete (a conflict, an `-o` path that matches nothing, too much for `--changed`, or a failed transfer), `run` and `wait` exit `125`. A job that failed keeps its own exit code; one that a limit stopped while it exited 0 gives `125`.
 
 ## Environment variables
 
