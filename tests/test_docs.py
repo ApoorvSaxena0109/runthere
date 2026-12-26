@@ -78,6 +78,14 @@ def commands(line: str) -> list:
 
 
 class DocumentTests(unittest.TestCase):
+    def test_contributor_module_map(self):
+        guide = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
+        section = guide.split("## Where things are\n", 1)[1].split("\n## ", 1)[0]
+        rows = [line.split("|")[1] for line in section.splitlines() if line.startswith("|")]
+        for module in (ROOT / "src" / "runthere").glob("*.py"):
+            if module.name not in {"__init__.py", "__main__.py"}:
+                self.assertTrue(any(f"`{module.name}`" in cell for cell in rows), module.name)
+
     def test_the_documents_are_there(self):
         for name in REQUIRED:
             self.assertTrue((ROOT / name).is_file(), name)
