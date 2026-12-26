@@ -21,6 +21,23 @@ defaults:
     shell: bash
 
 jobs:
+  typecheck:
+    name: typecheck (Python 3.9)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.9"
+      # mypy is a CI-only tool; it is not part of runthere's runtime dependencies.
+      - run: python -m pip install . mypy==1.19.1
+      - run: >-
+          python -m mypy src/runthere/access.py src/runthere/records.py src/runthere/report.py
+          src/runthere/store.py
+
   test:
     name: test (${{ matrix.os }}, Python ${{ matrix.python }})
     runs-on: ${{ matrix.os }}
@@ -46,6 +63,10 @@ jobs:
         include:
           - os: ubuntu-24.04
             python: "3.9"
+          - os: ubuntu-24.04-arm
+            python: "3.12"
+          - os: ubuntu-24.04-arm
+            python: "3.14"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -95,6 +116,10 @@ jobs:
       # Fails only on a broken translation; one that is behind the English shows as a warning.
       - name: Report the state of the translations
         run: python i18n/check_translations.py
+      - name: Lint shell scripts
+        run: |
+          shellcheck -s sh src/runthere/tools.sh
+          shellcheck -x -P SCRIPTDIR install.sh examples/common.sh examples/*/run.sh
       # People who repackage a release run the tests from the sdist, so it needs
       # all of them, helper modules included (see MANIFEST.in).
       - name: Check that the sdist carries the tests

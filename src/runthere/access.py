@@ -64,15 +64,18 @@ def touched(entry: dict, now: float, address: str | None,
     if not is_live(entry, now):
         return entry, False
     expires = entry["expires"]
-    window, hard = entry.get("window"), entry.get("hard_expires")
+    window = _number(entry.get("window"))
+    hard = _number(entry.get("hard_expires"))
     later = expires
-    if extend and entry.get("how") == "pair" and expires is not None and window \
+    if extend and entry.get("how") == "pair" and expires is not None and window is not None \
             and hard is not None:
         later = max(expires, min(now + window, hard))  # never earlier, never past the cap
     last = _number(entry.get("last_used"))
     due = last is None or abs(now - last) >= WRITE_INTERVAL
-    urgent = (later != expires and expires - now <= WRITE_INTERVAL
-              and later - expires >= min(MIN_GAIN, window / 10))
+    urgent = False
+    if later != expires and window is not None:
+        urgent = (expires - now <= WRITE_INTERVAL
+                  and later - expires >= min(MIN_GAIN, window / 10))
     if not (due or urgent):
         return entry, False
     source = _clean(address)[:64] if address else None
@@ -145,7 +148,7 @@ def warning(expires, hard_expires, now: float) -> str | None:
     if not at_cap and hard is not None and hard > end:
         return (f"access to this worker ends {_date(end)} ({_left(end - now)}) "
                 "unless it is used again before then")
-    final = hard if at_cap else end
+    final = hard if at_cap and hard is not None else end
     return (f"access to this worker ends {_date(final)} ({_left(final - now)}) and will not be "
             "renewed past that. Download the results you need, then pair again: `runthere code` "
             "on the worker, `runthere pair` here")
@@ -171,7 +174,10 @@ def token_rows(tokens: dict, now: float) -> list[dict]:
             "state": "active" if is_live(entry, now) else "expired",
             "created": _number(entry.get("created")),
             "expires": expires,
-            "renews_until": hard if renews and hard > expires else None,
+            "renews_until": (
+                hard if renews and hard is not None and expires is not None and hard > expires
+                else None
+            ),
             "how": _clean(entry.get("how") or "-"),
             "last_used": _number(entry.get("last_used")),
             "last_from": _clean(entry["last_from"]) if entry.get("last_from") else None,

@@ -669,6 +669,9 @@ def make_plan(host: Host, options: Options) -> Plan:
             raise RunthereError("--docker takes an image name")
         if not shutil.which("docker", path=env.get("PATH", os.defpath)):
             raise RunthereError("--docker was given but the docker command is not installed")
+        if host.environ.get("DOCKER_HOST"):
+            env["DOCKER_HOST"] = _check_text(host.environ["DOCKER_HOST"],
+                                             "the variable DOCKER_HOST")
 
     python = _linked_python(_check_text(host.executable or "", "the path of Python"))
     if not os.path.isabs(python):
@@ -846,9 +849,6 @@ def install(options: Options, host: Host | None = None) -> int:
     _check_python(host, plan)
     warnings = _check_login(host, plan) if plan.tunnel else []
 
-    if plan.docker and host.environ.get("DOCKER_HOST"):
-        warnings.append("DOCKER_HOST is set here but is not carried into the service, which will "
-                        "use Docker's default socket. With rootless Docker, jobs would fail.")
     linux = backend.platform == "linux"
     linger = linux and _linger(host)
     wanted = [name for name in NAMES if name == "worker" or plan.tunnel]

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{lang}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -10,7 +10,7 @@
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0f141b" media="(prefers-color-scheme: dark)">
 <link rel="canonical" href="{{page_url}}">
-<meta property="og:type" content="website">
+{{alternates}}<meta property="og:type" content="website">
 <meta property="og:site_name" content="runthere">
 <meta property="og:title" content="{{title}}">
 <meta property="og:description" content="{{description}}">
@@ -35,8 +35,8 @@
 <script src="assets/site.js" defer></script>
 </head>
 <body class="{{body_class}}">
-<a class="skip" href="{{skip_url}}">Skip to content</a>
-<header class="site-header">
+<a class="skip" lang="en" href="{{skip_url}}">Skip to content</a>
+<header lang="en" class="site-header">
   <div class="wrap">
     <a class="brand" href="index.html">
       <img class="only-light" src="assets/logo-light.svg" alt="runthere home" width="141" height="28">
@@ -54,7 +54,7 @@
 <main id="main" tabindex="-1">
 {{content}}
 </main>
-<footer class="site-footer">
+<footer lang="en" class="site-footer">
   <div class="wrap">
     <nav aria-label="Footer">
       <ul>

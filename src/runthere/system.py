@@ -18,7 +18,8 @@ from . import portable
 
 TOOLS_SCRIPT = Path(__file__).with_name("tools.sh")
 TOOL_NAMES = ("python3", "venv", "torch", "tensorflow", "jax", "numpy", "node", "gcc", "g++",
-              "clang", "make", "cmake", "cargo", "go", "java", "docker", "nvcc")
+              "clang", "make", "cmake", "cargo", "go", "java", "docker", "nvcc",
+              "git", "uv", "ffmpeg")
 TOOLS_SECONDS = 20
 POWER_SUPPLIES = Path("/sys/class/power_supply")
 
@@ -209,7 +210,8 @@ _VERSION = re.compile(r"[0-9]+\.[0-9]+(?:\.[0-9]+)*")
 _WINDOWS_TOOLS = (("node", "--version"), ("gcc", "--version"), ("g++", "--version"),
                   ("clang", "--version"), ("make", "--version"), ("cmake", "--version"),
                   ("cargo", "--version"), ("go", "version"), ("java", "-version"),
-                  ("docker", "--version"), ("nvcc", "--version"))
+                  ("docker", "--version"), ("nvcc", "--version"),
+                  ("git", "--version"), ("uv", "--version"), ("ffmpeg", "-version"))
 _PACKAGES = """
 from importlib.metadata import version
 
@@ -275,7 +277,7 @@ def tools(env: dict | None = None, timeout: float = TOOLS_SECONDS) -> tuple[dict
 
 # Interfaces that lead only to containers and virtual machines on this computer.
 INTERNAL_INTERFACES = ("lo", "docker", "br-", "veth", "virbr", "vmnet", "vboxnet", "cni",
-                       "flannel", "cali")
+                       "flannel", "cali", "podman", "lxdbr", "lxcbr", "incusbr")
 # A Mac's bridges for virtual machines and Internet Sharing; `bridge0` is Thunderbolt.
 INTERNAL_BRIDGE = re.compile(r"bridge\d{3}")
 

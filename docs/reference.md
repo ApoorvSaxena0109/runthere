@@ -102,6 +102,10 @@ The owner's view of the worker, and the controls. These act on the files of the 
 | `runthere worker clean` | Free disk space. Shows the sizes, then deletes on a typed `yes`: finished jobs with their results and output, job caches, [workspaces](#keeping-a-workspace) and uploaded files. `--keep-cache` leaves the caches and workspaces |
 | `runthere worker reset` | Forget everyone: on a typed `yes`, stop `serve` (cancelling what runs), revoke every token, close pairing, make a new certificate, and delete all jobs, caches and uploads. Every computer has to pair again |
 
+`worker status` shows job and workspace bytes, cache bytes and stored-upload bytes for each token.
+When tokens share a store because the same computer paired again, shared cache and uploads are
+counted once. Time limits or unreadable records are called out as minimums in the notes.
+
 `clean` leaves running and queued jobs alone, with the cache they use. While `serve` runs, it pauses the worker while it deletes and lifts that pause afterwards; a pause you set yourself stays. Results that were not downloaded are lost. `reset` keeps the event log, a pause and an installed background service; if that service restarts the worker at once, `reset` stops without deleting or revoking anything, and you remove the service first. Without a terminal, both need `--yes`.
 
 `clean`, `reset`, `pause`, `resume` and `stop` refuse to run inside a runthere job. That prevents accidents only. Command lines in the log have what looks like a secret blanked; `--env` values and pairing codes are never written to it.
@@ -202,7 +206,7 @@ Compare this machine with a worker, to decide where to run something. `runthere 
 
 With one saved worker, with `RUNTHERE_TOKEN` set, or with `--host NAME`, it reports:
 
-- **Both machines:** operating system, CPU count and load, memory, free disk, GPUs, power source and battery, and the versions of `python3`, `node`, `gcc`, `g++`, `clang`, `make`, `cmake`, `cargo`, `go`, `java`, `docker` and `nvcc`, whether `python3` can make a virtual environment, and the `torch`, `tensorflow`, `jax` and `numpy` installed for that `python3` (read from their metadata, not imported; packages installed with `pip --user` are not seen).
+- **Both machines:** operating system, CPU count and load, memory, free disk, GPUs, power source and battery, and the versions of `python3`, `node`, `gcc`, `g++`, `clang`, `make`, `cmake`, `cargo`, `go`, `java`, `docker`, `nvcc`, `git`, `uv` and `ffmpeg`, whether `python3` can make a virtual environment, and the `torch`, `tensorflow`, `jax` and `numpy` installed for that `python3` (read from their metadata, not imported; packages installed with `pip --user` are not seen).
 - **The worker:** whether its owner has paused it, running and queued jobs, slots and, with `serve --docker`, the image and whether its containers have no network. The tools listed are then those inside the image. `check` never fetches an image.
 - **Your access:** when your token ends and how far use renews it, with a warning when that is close.
 - **The link:** latency, and the speed of sending 4 MB.
@@ -278,11 +282,11 @@ Wait for a job to finish, print the last lines of its output and download result
 
 List jobs submitted with this token. The table includes the exit code and elapsed run time when available. With a job ID, show that job and the files it added, modified and deleted. With several saved workers and no `--host`, list the jobs of all of them; one that cannot be reached is named and skipped. `--json` for scripts. States: `uploading`, `queued`, `running`, `succeeded`, `failed`, `cancelled`, `timeout`, `lost` (the job was waiting when `serve` stopped, or the worker crashed or lost power before it ended). A job that is running when `serve` is stopped normally, as at a reboot, ends as `cancelled`.
 
-In `runthere jobs --json`, each entry in `data.jobs` has a `project` field. It gives the local folder the job was sent from, or `null` if this computer has no record of the job.
+In `runthere jobs --json`, each entry in `data.jobs` has a `project` field. It gives the local folder the job was sent from, or `null` if this computer has no record of the job. When checking several saved workers without `--host`, any worker that could not be reached is listed in `data.skipped_workers` as `{"name", "error"}`; if none of them answers, the command exits `125`.
 
 ### `runthere logs JOB_ID`
 
-Print a job's output. `-f`, `--follow` streams until it ends; `--tail N` prints only the last lines, reading back at most 4 MB for them (and no longer than `--max-wait` on `run` and `wait`). `--json` cannot be combined with `--follow`.
+Print a job's output. `-f`, `--follow` streams until it ends; `--tail N` prints only the last lines, reading back at most 4 MB for them (and no longer than `--max-wait` on `run` and `wait`). A progress bar redrawn with carriage returns counts as one line. `--json` cannot be combined with `--follow`.
 
 ### `runthere pull JOB_ID [PATH...]`
 
@@ -371,7 +375,7 @@ It can be exceeded by a few seconds: a request already under way gets at least 3
 | `output_tail` | The end of the output: at most 10 lines and 2 KB while running, and 100 lines and 16 KB when finished (64 KB if `--tail` asks for more than 100 lines). A line cut off where the last 64 KB begin is left out, unless it is the only one. Of a line redrawn with a carriage return only the last drawing is kept; terminal colour codes are removed |
 | `downloaded`, `conflicts`, `skipped` | Paths written; paths left alone, as `{"path", "reason"}`. Each list holds at most 50 and has a `_total` |
 | `unchanged_total` | Files that needed no writing |
-| `data` | What the command looked up: `here`, `there`, `link` and `project`, or `workers` (`check`); `jobs`, the newest 20 (`jobs`); `files`, `deleted` and, when there are any, `links` (`jobs JOB_ID`); `hosts`; `removed` (`rm`); `installed` or `skill` (`agent`); `project` (`dir` and `files`: the folder `run` sent) and `attached` (whether `run` joined an existing unfinished job with the same command and files); `into`, `deleted`, `recased`, `listed`, `unmatched`, `unreadable`, `links` and `no_files` (downloads); `serving`, `paused`, `pairing`, `tokens`, `jobs`, `disk`, `server`, `service` and `notes` among others (`worker status`). `check` puts your access at `there.token` (`expires`, `hard_expires`, `warning`), and `run` puts it at `token` when there is a warning. Lists are capped at 50 and have a `_total` |
+| `data` | What the command looked up: `here`, `there`, `link` and `project`, or `workers` (`check`); `jobs`, the newest 20, and `skipped_workers` (`{"name", "error"}`) when any worker could not be reached (`jobs`); `files`, `deleted` and, when there are any, `links` (`jobs JOB_ID`); `hosts`; `removed` (`rm`); `installed` or `skill` (`agent`); `project` (`dir` and `files`: the folder `run` sent) and `attached` (whether `run` joined an existing unfinished job with the same command and files); `into`, `deleted`, `recased`, `listed`, `unmatched`, `unreadable`, `links` and `no_files` (downloads); `serving`, `paused`, `pairing`, `tokens`, `jobs`, `disk`, `server`, `service` and `notes` among others (`worker status`). `check` puts your access at `there.token` (`expires`, `hard_expires`, `warning`), and `run` puts it at `token` when there is a warning. Lists are capped at 50 and have a `_total` |
 | `error` | `{"type", "message"}` or null |
 | `next` | One command to run, or null |
 

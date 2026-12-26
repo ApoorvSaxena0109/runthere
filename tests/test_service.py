@@ -24,6 +24,7 @@ from unittest import mock
 
 from runthere import RunthereError, service
 from runthere import limits as bounds
+from helpers import free_port
 
 # One program that stands in for all of them, told apart by the name it is run as.
 FAKE = r'''
@@ -162,12 +163,6 @@ SECRETS = {
     "RUNTHERE_TOKEN": "rt_token-value", "CONDA_TOKEN": "conda-token-value",
     "NVIDIA_API_KEY": "nv-key-value", "GITHUB_TOKEN": "gh-value", "DB_PASSWORD": "pw-value",
 }
-
-
-def free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
 
 
 def calls_to(calls, *start):
@@ -383,11 +378,23 @@ class LinuxTests(ServiceCase):
             '"--docker" "python:3.12-slim" "--docker-gpus" "--stay-awake"'), line)
         self.assertIn("in the Docker image python:3.12-slim", self.text())
 
-    def test_a_docker_host_that_will_be_lost_is_pointed_out(self):
+    def test_docker_host_is_carried_only_with_docker(self):
+        from runthere import jobs as jobs_module
+
         self.environ["DOCKER_HOST"] = "unix:///elsewhere.sock"
         self.install(docker="img")
-        self.assertIn("DOCKER_HOST is set here but is not carried", self.text())
-        self.assertNotIn("elsewhere", self.unit().read_text() + self.text())
+        self.assertIn("DOCKER_HOST=unix:///elsewhere.sock", self.unit().read_text())
+        self.assertIn("DOCKER_HOST", self.text())
+        self.assertNotIn("is not carried", self.text())
+
+        with mock.patch.dict(os.environ, {"DOCKER_HOST": "unix:///elsewhere.sock"}):
+            self.assertNotIn("DOCKER_HOST", jobs_module.job_environment())
+
+    def test_docker_host_is_not_carried_without_docker(self):
+        self.environ["DOCKER_HOST"] = "unix:///elsewhere.sock"
+        self.install()
+        self.assertNotIn("DOCKER_HOST", self.unit().read_text())
+        self.assertNotIn("DOCKER_HOST", self.text())
 
     def test_port_and_bind_default_to_what_serve_last_used(self):
         self.server.mkdir(parents=True)

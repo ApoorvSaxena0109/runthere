@@ -14,7 +14,7 @@ import unittest
 from unittest import mock
 
 import test_windows as windows
-from test_cli import free_port
+from helpers import free_port
 from test_next import JsonCase
 from test_results_cli import ResultCommandCase
 from workercase import WorkerCase

@@ -30,10 +30,17 @@ class Page(HTMLParser):
     def __init__(self, text):
         super().__init__()
         self.ids, self.links, self.base, self.words = set(), [], None, []
+        self.lang, self.alternates, self.languages = None, {}, {}
         self.feed(text)
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
+        if tag == "html":
+            self.lang = attrs.get("lang")
+        if tag == "link" and attrs.get("rel") == "alternate":
+            self.alternates[attrs["hreflang"]] = attrs["href"]
+        if tag == "a" and attrs.get("hreflang"):
+            self.languages[attrs["hreflang"]] = attrs["href"]
         if attrs.get("id"):
             self.ids.add(attrs["id"])
         if tag == "base":
@@ -78,7 +85,26 @@ class BuildTests(unittest.TestCase):
             "index.html", "docs.html", "404.html", "quick-start.html", "getting-started.html",
             "troubleshooting.html", "agents.html", "reference.html", "security.html",
             "security-policy.html", "contributing.html", "code-of-conduct.html",
-            "changelog.html"})
+            "changelog.html"} | {"readme-%s.html" % p.stem.split(".")[1]
+                                 for p in (ROOT / "i18n").glob("README.*.md")})
+
+    def test_translations_link_to_each_other_and_the_home_page(self):
+        languages = {"en": "index.html"}
+        for path in (ROOT / "i18n").glob("README.*.md"):
+            code = path.stem.split(".")[1]
+            languages[code] = "readme-%s.html" % code
+        alternates = {lang: SITE + ("" if lang == "en" else name)
+                      for lang, name in languages.items()}
+        for code, name in languages.items():
+            with self.subTest(page=name):
+                page = self.pages[name]
+                self.assertEqual(page.lang, code)
+                self.assertEqual(page.languages, languages)
+                self.assertEqual(page.alternates, alternates)
+                if code != "en":
+                    source = (ROOT / "i18n" / ("README.%s.md" % code)).read_text(encoding="utf-8")
+                    self.assertIn(re.search(r"(?m)^### (.+)$", source)[1], page.text())
+        self.assertFalse(self.pages["docs.html"].alternates)
 
     def test_copy_buttons_for_powershell_and_the_agent_prompt(self):
         windows = (self.out / "getting-started.html").read_text(encoding="utf-8")
@@ -121,7 +147,9 @@ class BuildTests(unittest.TestCase):
     def test_nothing_is_loaded_from_another_site(self):
         for name, page in self.pages.items():
             for tag, _, rel, link in page.links:
-                if tag != "a" and rel != "canonical":
+                if tag == "link" and rel == "alternate":
+                    self.assertTrue(link.startswith(SITE))
+                elif tag != "a" and rel != "canonical":
                     with self.subTest(page=name, link=link):
                         self.assertEqual(urlsplit(link).scheme, "")
 
@@ -132,7 +160,7 @@ class BuildTests(unittest.TestCase):
         self.assertIn(status.replace("`", ""), home)
         self.assertIn("A token lets its holder run any command on the worker", home)
         self.assertIn("runthere run --changed -- make", home)
-        for line in re.findall(r"(?m)^(?:uv tool|pipx) install .+$", readme):
+        for line in re.findall(r"(?m)^(?:uv tool|pipx|brew) install .+$", readme):
             self.assertIn(line, home)
 
     def test_the_readme_demo_is_part_of_the_site(self):
@@ -153,11 +181,13 @@ class BuildTests(unittest.TestCase):
     def test_llms_txt_lists_the_markdown_of_every_document(self):
         text = (self.out / "llms.txt").read_text(encoding="utf-8")
         self.assertRegex(text, r"\A# runthere\n\n> runthere is [^\n]+\n")
-        self.assertEqual(re.findall(r"(?m)^## (.+)$", text), ["Start here", "Reference", "Optional"])
+        self.assertEqual(re.findall(r"(?m)^## (.+)$", text),
+                         ["Start here", "Reference", "Optional", "Translations"])
         raw = "https://raw.githubusercontent.com/ApoorvSaxena0109/runthere/main/"
         listed = re.findall(r"(?m)^- \[[^\]]+\]\((\S+)\): \S", text)
         documents = {"README.md", "SECURITY.md", "CONTRIBUTING.md", "CHANGELOG.md",
                      "CODE_OF_CONDUCT.md"} | {"docs/" + p.name for p in (ROOT / "docs").glob("*.md")}
+        documents.update("i18n/" + p.name for p in (ROOT / "i18n").glob("README.*.md"))
         self.assertEqual(sorted(listed), sorted(raw + name for name in documents))
 
     def test_transcripts_show_no_real_machine(self):

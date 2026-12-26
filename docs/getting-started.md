@@ -1,6 +1,6 @@
 # Getting started
 
-The [quick start](../README.md#quick-start) gets one job running. This page explains the rest.
+The [quick start](../README.md#quick-start) gets one job running. This page explains the rest. To read the overview in another language, choose a language on the [website](https://apoorvsaxena0109.github.io/runthere/).
 
 Two words are used throughout: the **worker** is the machine that does the work, the **client** is the machine you type on. One machine can be both.
 
@@ -14,6 +14,7 @@ Two words are used throughout: the **worker** is the machine that does the work,
 - [What is sent to the worker](#what-is-sent-to-the-worker)
 - [Get results back](#get-results-back)
 - [Long jobs](#long-jobs)
+- [Run a Jupyter notebook](#run-a-jupyter-notebook)
 - [Dependencies and large data](#dependencies-and-large-data)
 - [Run jobs in Docker](#run-jobs-in-docker)
 - [When the client cannot reach the worker](#when-the-client-cannot-reach-the-worker)
@@ -137,6 +138,8 @@ Your command runs on the worker, so write it for Linux or macOS:
 - runthere 0.1.0 does not read a `.runthereignore` as Windows PowerShell 5.1 writes it with `>` or `>>`, and uploads what it lists. With that version, write the file with `Set-Content -Encoding ascii .runthereignore 'data/','secret.txt'` or in an editor saved as UTF-8.
 
 A result whose name Windows cannot hold (such as `run:1.log` or `nul`), or that differs from another only in capitals, is not written, and runthere says which. The other files are downloaded.
+
+When you pipe or redirect stdout or stderr on Windows, runthere writes its own text to that stream in UTF-8, even if `PYTHONIOENCODING` selects another encoding. The console keeps its encoding. Job output passes through as the worker sent it.
 
 Without Developer Mode, Windows may not allow links: `agent install` then writes a copy of the skill for Claude Code instead of linking it.
 
@@ -262,6 +265,27 @@ Other things to know:
 - `--tail N` shows only the last N lines of output, at the end.
 - `--workspace` keeps the project's folder on the worker, so that a build continues from the last one. See [Keeping a workspace](reference.md#keeping-a-workspace).
 - The worker deletes finished jobs after 7 days (`serve --keep-days`). Fetch what you need before then.
+
+## Run a Jupyter notebook
+
+You can execute a notebook on the worker with `jupyter nbconvert` and bring the executed copy back with `-o`:
+
+```bash
+runthere run -o out.ipynb -- jupyter nbconvert --to notebook --execute analysis.ipynb --output out.ipynb
+```
+
+Jupyter (`jupyter` / `nbconvert`) and the libraries the notebook imports (such as `numpy` or `pandas`) must be installed in the environment that `runthere serve` sees on the worker.
+
+How you see a failing cell depends on whether you pass `--allow-errors`:
+
+- **Without `--allow-errors` (default):** `nbconvert` stops at the first failing cell, prints the failing cell's traceback in the job output, exits with a non-zero exit code (which `runthere run` passes through), and does not write `out.ipynb`. Because `-o out.ipynb` was not produced, runthere reports that the output file is missing.
+- **With `--allow-errors`:** `nbconvert` runs every cell to the end, writes `out.ipynb` with the error traceback embedded inside the failing cell's output, and exits `0`:
+
+```bash
+runthere run -o out.ipynb -- jupyter nbconvert --to notebook --execute --allow-errors analysis.ipynb --output out.ipynb
+```
+
+In this mode `runthere run` exits `0` and downloads `out.ipynb` so you can open it locally and inspect the failing cell. Because the exit code is `0` even when a cell raised an exception, do not rely on the exit code alone when using `--allow-errors` in scripts.
 
 ## Dependencies and large data
 

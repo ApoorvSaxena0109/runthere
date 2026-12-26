@@ -1,17 +1,20 @@
 """`runthere run`, `wait`, `pull` and `jobs` as a person uses them to get results."""
 
 import json
+import os
 import re
 import shlex
 import subprocess
 import sys
 import threading
 import unittest
+from unittest import mock
 
-from test_cli import environment, free_port
+from helpers import free_port
+from test_cli import environment
 from workercase import WorkerCase
 
-from runthere import security
+from runthere import cli, security
 from runthere.server import WorkerServer
 
 
@@ -271,12 +274,33 @@ class SeveralWorkerTests(ResultCommandCase):
         self.assertRegex(result.stdout, rf"box +{first}")
         self.assertRegex(result.stdout, rf"gpu +{second}")
         self.assertIn("asleep", result.stderr)
-        listed = json.loads(self.ok("jobs", "--json"))["data"]["jobs"]
+        payload = json.loads(self.ok("jobs", "--json"))["data"]
+        listed = payload["jobs"]
         self.assertEqual({(j["worker"], j["id"]) for j in listed},
                          {("box", first), ("gpu", second)})
+        skipped = payload["skipped_workers"]
+        self.assertEqual([w["name"] for w in skipped], ["asleep"])
+        self.assertTrue(skipped[0]["error"])
         only = self.ok("jobs", "--host", "gpu")
         self.assertIn(second, only)
         self.assertNotIn(first, only)
+
+    def test_jobs_exits_125_when_no_worker_answers(self):
+        port = free_port()  # nobody listens there
+        token = security.encode_token("127.0.0.1", port, "00" * 32, "secret")
+        (self.root / "home" / "hosts.json").unlink()  # leave only the one that is asleep
+        with mock.patch.dict(os.environ, {"RUNTHERE_HOME": str(self.root / "home")}):
+            cli.save_host("asleep", token)  # `login` would refuse a worker that is not there
+
+        plain = self.cli("jobs")
+        self.assertEqual(plain.returncode, 125, plain.stderr)
+        self.assertIn("asleep", plain.stderr)
+
+        as_json = self.cli("jobs", "--json")
+        self.assertEqual(as_json.returncode, 125, as_json.stderr)
+        reply = json.loads(as_json.stdout)
+        self.assertFalse(reply["ok"])
+        self.assertEqual(reply["exit_code"], 125)
 
 
 if __name__ == "__main__":

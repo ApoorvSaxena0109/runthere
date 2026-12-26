@@ -11,7 +11,6 @@ import getpass
 import json
 import os
 import re
-import secrets
 import shlex
 import signal
 import socket
@@ -28,7 +27,9 @@ from .awake import Keeper
 from .client import ADDRESS_REPLACED, Unreachable, Worker, pair
 from .jobs import (DOCKER_NETWORKS, FINISHED, SECRET_NAME, docker_notes, find_docker,
                    job_environment)
-from .store import home, locked, private_dir, read_json, server_dir, write_json
+from .hosts import (changing_hosts, client_secret, load_hosts, plain_name, put_first, require_host,
+                    save_host, say_if_another_machine as say_if_another_machine)
+from .store import read_json, server_dir, write_json
 
 EXIT_USAGE = 2
 EXIT_RUNTHERE_ERROR = 125
@@ -87,110 +88,6 @@ def when(timestamp: float | None) -> str:
     return datetime.datetime.fromtimestamp(timestamp).strftime("%Y-%m-%d %H:%M")
 
 
-# --- saved workers ---------------------------------------------------------
-
-def load_hosts() -> dict:
-    path = home() / "hosts.json"
-    try:
-        config = read_json(path, {"default": None, "hosts": {}})
-        config["default"]  # and every entry has what the commands read
-        if all(isinstance(entry["token"], str) and reach.valid(entry.get("addresses", []))
-               for entry in config["hosts"].values()):
-            return config
-    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
-        pass
-    raise RunthereError(f"{path} is damaged. Move it away and pair again")
-
-
-@contextlib.contextmanager
-def changing_hosts():
-    """The saved workers, to be changed and written back with nobody else at it."""
-    private_dir(home())
-    with locked(home() / "hosts.lock"):
-        config = load_hosts()
-        yield config
-        write_json(home() / "hosts.json", config)
-
-
-def save_host(name: str, token: str, replace: bool = False, hostname: str | None = None,
-              token_id: str | None = None) -> str:
-    """Save a token and return the name used; never silently displace another machine."""
-    fingerprint = security.decode_token(token)["fingerprint"]
-    with changing_hosts() as config:
-        base, number = name, 1
-        while not replace and name in config["hosts"]:
-            if security.decode_token(config["hosts"][name]["token"])["fingerprint"] == fingerprint:
-                break
-            number += 1
-            name = f"{base}-{number}"
-        entry = {"token": token,
-                 "addresses": [list(found) for found in reach.defaults(token, hostname)]}
-        if hostname:
-            entry["hostname"] = hostname
-        if token_id:
-            entry["token_id"] = token_id
-        old = config["hosts"].get(name)
-        config["hosts"][name] = entry
-        config["default"] = config["default"] or name
-    if old:
-        say_if_another_machine(name, old, fingerprint)
-    return name
-
-
-def say_if_another_machine(name: str, old: dict, fingerprint: str) -> None:
-    """Say what may have been given up when a name gets another certificate: that of
-    another machine, or of the same one after `worker reset`, which look alike here."""
-    try:
-        if security.decode_token(old["token"])["fingerprint"] == fingerprint:
-            return
-        address = reach.text(reach.saved(old)[0])
-    except RunthereError:  # a damaged entry: nothing in it to tell
-        return
-    known = old.get("token_id")  # not kept for a pasted token or by 0.1.0
-    revoke = (f"run `runthere revoke {known}`" if known
-              else "run `runthere tokens`, then `runthere revoke <ID>`")
-    say(f"runthere: '{name}' was saved with another certificate, at {address}, and now holds the "
-        f"new token. If that was a different machine, the old token stays valid until revoked "
-        f"there: {revoke}. After `runthere worker reset` there is nothing to revoke.")
-
-
-def put_first(name: str, address: tuple) -> None:
-    """Try `address` first for this saved worker from now on."""
-    with changing_hosts() as config:
-        entry = config["hosts"].get(name)
-        if entry:
-            others = [found for found in reach.saved(entry) if found != address]
-            entry["addresses"] = [list(found) for found in [address, *others]]
-
-
-def client_secret() -> str:
-    """A secret of this computer, made at its first pairing. A worker is told something
-    derived from it, so that pairing again gets the same cache there, whatever the
-    label says."""
-    path = home() / "identity.json"
-    private_dir(home())
-    with locked(home() / "hosts.lock"):
-        try:
-            found = read_json(path, None)
-            if found is None:
-                found = {"secret": secrets.token_hex(32)}
-                write_json(path, found)
-            if re.fullmatch(r"[0-9a-f]{64}", found["secret"]):
-                return found["secret"]
-        except (ValueError, KeyError, TypeError, RecursionError):
-            pass
-    raise RunthereError(f"{path} is damaged. Delete it and pair again; workers will then "
-                        "see this computer as a new one")
-
-
-def plain_name(hostname) -> str | None:
-    """A worker's own hostname as a name to save it under. The name goes into commands
-    that people and agents paste, so only plain characters of it are kept."""
-    if not isinstance(hostname, str) or not hostname:
-        return None
-    return re.sub(r"[^A-Za-z0-9._-]", "", hostname).lstrip("-")[:100] or "worker"
-
-
 def announce(name: str) -> None:
     say(f"Saved worker '{name}'.")
     default = load_hosts()["default"]
@@ -200,22 +97,6 @@ def announce(name: str) -> None:
     if os.environ.get("RUNTHERE_TOKEN"):
         say("runthere: note: RUNTHERE_TOKEN is set, so commands without --host still use it, "
             "not a saved worker. Unset it to use the saved ones.")
-
-
-def require_host(config: dict, name: str | None) -> str:
-    """The saved worker a command means: `name`, else the default."""
-    name = name or config["default"]
-    if not name:
-        error = RunthereError(
-            "this machine is not paired with another one yet. Run `runthere serve` on the "
-            "machine that will do the work, then run here the `runthere pair` command it prints "
-            "(or set RUNTHERE_TOKEN). Pairing is done by a person: a coding agent should ask "
-            "its user", "auth")
-        error.unpaired = True  # `check` would only say the same: nothing to suggest
-        raise error
-    if name not in config["hosts"]:
-        raise RunthereError(f"no saved worker called {name!r} (see `runthere hosts`)", "usage")
-    return name
 
 
 def resolve_token(name: str | None) -> str:
@@ -1473,22 +1354,24 @@ def print_tail(worker: Worker, job_id: str, lines: int) -> tuple[int, bytes]:
     data, end = worker.read_log(job_id, -LOG_CHUNK, wait=0)[:2]
     if lines > 0:
         data = reaching_back(worker, job_id, data, end, lines)
-        sys.stdout.buffer.write(b"".join(data.splitlines(keepends=True)[-lines:]))
+        # A carriage return redraws a line; keep its original bytes for the terminal.
+        start = len(data) - data.endswith(b"\n")
+        for _ in range(lines):
+            start = data.rfind(b"\n", 0, start)
+            if start < 0:
+                break
+        sys.stdout.buffer.write(data[start + 1:])
         sys.stdout.buffer.flush()
     return end, data[-SEEN_BYTES:]
-
-
-def line_breaks(data: bytes) -> int:
-    """How many line endings `data` holds, counted as `bytes.splitlines` splits."""
-    return data.count(b"\n") + data.count(b"\r") - data.count(b"\r\n")
 
 
 def reaching_back(worker: Worker, job_id: str, data: bytes, end: int, lines: int) -> bytes:
     """`data`, which ends at `end` of a job's output, with enough of what came before
     it to hold `lines` whole lines, or all of the output. Stops after TAIL_REACH bytes, or
     when the time of --max-wait is up, and says so."""
-    chunks, start, breaks = [data], end - len(data), line_breaks(data)
-    while breaks <= lines and start > 0:
+    chunks, start, breaks = [data], end - len(data), data.count(b"\n")
+    needed = lines + data.endswith(b"\n")  # the trailing newline belongs to the last line
+    while breaks < needed and start > 0:
         if end - start >= TAIL_REACH or worker.out_of_time():
             say(f"runthere: only the last {report.size_text(end - start)} of the output are shown; "
                 f"`runthere logs {job_id}` prints all of it")
@@ -1497,9 +1380,7 @@ def reaching_back(worker: Worker, job_id: str, data: bytes, end: int, lines: int
         earlier = worker.read_log(job_id, offset, wait=0)[0][:start - offset]
         if len(earlier) != start - offset:
             break
-        breaks += line_breaks(earlier)
-        if earlier.endswith(b"\r") and chunks[-1].startswith(b"\n"):
-            breaks -= 1  # one ending, cut in two
+        breaks += earlier.count(b"\n")
         chunks.append(earlier)
         start = offset
     return b"".join(reversed(chunks))
@@ -2017,6 +1898,17 @@ def expand_short_form(argv: list[str]) -> list[str]:
 
 def parse(argv: list[str]) -> argparse.Namespace:
     parser = build_parser()
+    if argv and argv[0] == "help":
+        rest = argv[1:]
+        if not rest:
+            parser.parse_args(["--help"])
+        if len(rest) == 1 and not rest[0].startswith("-"):
+            if rest[0] in parser.commands:
+                parser.parse_args([rest[0], "--help"])
+            close = difflib.get_close_matches(rest[0], parser.commands, n=1)
+            hint = f" Did you mean 'runthere help {close[0]}'?" if close else ""
+            parser.error(f"{rest[0]!r} is not a runthere command.{hint} (see runthere --help)")
+        parser.parse_args([*rest, "--help"])
     if argv and not argv[0].startswith("-") and argv[0] not in parser.commands:
         close = difflib.get_close_matches(argv[0], parser.commands, n=1)
         hint = f" Did you mean 'runthere {close[0]}'?" if close else ""
@@ -2105,7 +1997,12 @@ def main(argv: list[str] | None = None) -> int:
     # A character that the output cannot encode, as in a job's command, must not crash us.
     # Other error handlers stay: the C locale's passes on bytes of names as they are.
     for stream in (sys.stdout, sys.stderr):
-        if hasattr(stream, "reconfigure") and (portable.WINDOWS or stream.errors == "strict"):
+        if not hasattr(stream, "reconfigure"):
+            continue
+        # On Windows, pipes and files can default to a code page that loses file names.
+        if portable.WINDOWS and hasattr(stream, "isatty") and not stream.isatty():
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        elif portable.WINDOWS or stream.errors == "strict":
             stream.reconfigure(errors="replace")
     supplied = sys.argv[1:] if argv is None else list(argv)
     argv = expand_short_form(supplied)

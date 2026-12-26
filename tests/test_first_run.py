@@ -44,6 +44,17 @@ class AddressTests(unittest.TestCase):
         self.assertEqual(system.parse_interfaces(self.IFCONFIG),
                          ["192.168.1.5", "169.254.7.2", "192.168.77.1"])
 
+    def test_podman_lxd_and_incus_bridges_are_excluded(self):
+        sample = (
+            "1: lo    inet 127.0.0.1/8 scope host lo\n"
+            "2: eth0  inet 192.168.1.25/24 brd 192.168.1.255 scope global eth0\n"
+            "3: podman0 inet 10.88.0.1/16 brd 10.88.255.255 scope global podman0\n"
+            "4: lxdbr0  inet 10.10.10.1/24 brd 10.10.10.255 scope global lxdbr0\n"
+            "5: lxcbr0  inet 10.0.3.1/24 brd 10.0.3.255 scope global lxcbr0\n"
+            "6: incusbr0 inet 10.20.30.1/24 brd 10.20.30.255 scope global incusbr0\n"
+        )
+        self.assertEqual(system.parse_interfaces(sample), ["192.168.1.25"])
+
     def test_without_a_default_route_the_interfaces_still_say(self):
         def no_route(*args):
             raise OSError(101, "Network is unreachable")

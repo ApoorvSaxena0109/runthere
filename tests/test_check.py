@@ -13,7 +13,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from test_cli import environment, free_port
+from helpers import free_port
+from test_cli import environment
 from test_results_cli import ResultCommandCase
 from workercase import WorkerCase
 
@@ -399,6 +400,46 @@ class BothRolesTests(unittest.TestCase):
             finally:
                 server.terminate()
                 server.wait(30)
+
+
+class ToolListAgreementTests(unittest.TestCase):
+    def test_tool_lists_across_shell_and_python_agree(self):
+        import ast
+        import re
+        from runthere import system
+
+        script = system.TOOLS_SCRIPT.read_text(encoding="utf-8")
+        shell_reports = re.findall(r"(?m)^\s*report\s+(\S+)\s+", script)
+        self.assertIn("venv=yes", script)
+        self.assertIn("venv=no", script)
+
+        shell_pkg_match = re.search(r"for name in (\([^)]+\)):", script)
+        self.assertIsNotNone(shell_pkg_match, "package tuple missing from tools.sh")
+        shell_packages = ast.literal_eval(shell_pkg_match[1])
+
+        win_pkg_match = re.search(r"for name in (\([^)]+\)):", system._PACKAGES)
+        self.assertIsNotNone(win_pkg_match, "package tuple missing from _PACKAGES")
+        win_packages = ast.literal_eval(win_pkg_match[1])
+
+        self.assertEqual(set(shell_packages), set(win_packages))
+
+        shell_all = set(shell_reports) | {"venv"} | set(shell_packages)
+        self.assertEqual(set(system.TOOL_NAMES), shell_all)
+
+        # python3 and venv are handled separately on Windows.
+        win_all = {"python3", "venv"} | set(win_packages) | {name for name, _ in system._WINDOWS_TOOLS}
+        self.assertEqual(set(system.TOOL_NAMES), win_all)
+
+
+class ExtraToolsTests(unittest.TestCase):
+    def test_parse_tools_accepts_git_uv_and_ffmpeg(self):
+        from runthere import system
+
+        parsed = system.parse_tools(b"git=2.47.1\nuv=0.6.10\nffmpeg=7.1\n")
+        self.assertEqual(parsed, {"git": "2.47.1", "uv": "0.6.10", "ffmpeg": "7.1"})
+        found, complete = system.tools()
+        self.assertTrue(complete)
+        self.assertIn("git", found)
 
 
 if __name__ == "__main__":

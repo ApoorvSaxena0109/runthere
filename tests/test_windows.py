@@ -211,20 +211,23 @@ class DownloadTests(unittest.TestCase):
 
     @unittest.skipUnless(ON_WINDOWS, "a POSIX rename replaces read-only files")
     def test_a_read_only_file_is_left_and_reported_at_once(self):
-        target = self.out / "locked"
+        target = self.out / "read only file"
         target.write_bytes(b"old")
         os.chmod(target, 0o444)
         self.addCleanup(os.chmod, target, 0o666)
-        worker = FakeWorker({"locked": b"new"})
+        worker = FakeWorker({"read only file": b"new"})
         worker.files = lambda job, request: {
-            "files": [{"path": "locked", "size": 3, "mode": 0o644, "sha256": digest_of(b"new"),
+            "files": [{"path": "read only file", "size": 3, "mode": 0o644, "sha256": digest_of(b"new"),
                        "status": "modified", "before": digest_of(b"old")}],
             "deleted": [], "unmatched": []}
         started = time.monotonic()
-        report = self.fetch(worker, "locked")
+        report = self.fetch(worker, "read only file")
         self.assertLess(time.monotonic() - started, 5)
-        self.assertEqual([path for path, _ in report.conflicts], ["locked"])
-        self.assertEqual(self.written(), {"locked": b"old"})
+        self.assertEqual([path for path, _ in report.conflicts], ["read only file"])
+        self.assertIn("local file is read-only", report.conflicts[0][1])
+        target_text = str(target).replace("/", "\\")
+        self.assertIn(f'attrib -r "{target_text}"', report.conflicts[0][1])
+        self.assertEqual(self.written(), {"read only file": b"old"})
 
     def test_a_second_download_of_a_file_is_turned_away(self):
         data = b"new contents"
@@ -473,6 +476,33 @@ class AgentInstallTests(unittest.TestCase):
         with self.assertRaises(RunthereError):
             agent.install(project)
         self.assertEqual([p.name for p in self.other.iterdir()], ["SKILL.md"])
+
+
+class OutputEncodingTests(unittest.TestCase):
+    def test_redirected_job_details_keep_file_names(self):
+        as_windows(self)
+        name = "\u5831\u544a.txt"
+        worker = mock.Mock()
+        worker.job.return_value = dict(command=["test"], state="succeeded", exit_code=0, created=1)
+        changes = ([], [name], ["link-" + name])
+        with io.TextIOWrapper(io.BytesIO(), encoding="cp1252") as out, \
+                io.TextIOWrapper(io.BytesIO(), encoding="cp1252") as err, \
+                mock.patch.object(sys, "stdout", out), mock.patch.object(sys, "stderr", err), \
+                mock.patch.object(cli, "connect_for", return_value=(worker, None)), \
+                mock.patch.object(download, "changes", return_value=changes):
+            self.assertEqual(cli.main(["jobs", JOB, "--host", "test"]), 0)
+            self.assertIn(name.encode("utf-8"), out.buffer.getvalue())
+            self.assertIn(("link-" + name).encode("utf-8"), err.buffer.getvalue())
+
+    def test_redirecting_one_stream_keeps_the_console_encoding(self):
+        as_windows(self)
+        with io.TextIOWrapper(io.BytesIO(), encoding="cp1252") as out, \
+                io.TextIOWrapper(io.BytesIO(), encoding="cp1252") as err, \
+                mock.patch.object(sys, "stdout", out), mock.patch.object(sys, "stderr", err), \
+                mock.patch.object(out, "isatty", return_value=True):
+            self.assertEqual(cli.main(["serve"]), 125)
+            self.assertEqual(out.encoding, "cp1252")
+            self.assertEqual(err.encoding, "utf-8")
 
 
 class WorkerCommandTests(unittest.TestCase):

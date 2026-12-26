@@ -470,6 +470,35 @@ class ReportTests(unittest.TestCase):
         self.assertIn("from 192.0.2.7", text)
         self.assertIn("Jobs: 1 running, 1 queued", text)
 
+    def test_report_counts_disk_by_token_and_counts_shared_store_once(self):
+        auth = WorkerAuth(self.directory)
+        first, _, _ = auth.issue("first")
+        second, _, _ = auth.issue("same computer again")
+        tokens = store.read_json(auth.tokens_path, {})
+        tokens[second]["store"] = first
+        store.write_json(auth.tokens_path, tokens)
+
+        (record(self.directory, "aaaaaaaaaaaa", token_id=first) / "work" / "file").write_bytes(
+            b"a" * 2048)
+        (record(self.directory, "bbbbbbbbbbbb", token_id=second) / "work" / "file").write_bytes(
+            b"b" * 4096)
+        for name, count in (("cache", 8192), ("blobs", 16384)):
+            folder = self.directory / name / first
+            folder.mkdir(parents=True)
+            (folder / "data").write_bytes(b"x" * count)
+        workspace = self.directory / "workspaces" / first / "project"
+        workspace.mkdir(parents=True)
+        (workspace / "file").write_bytes(b"w" * 32768)
+
+        report = self.control.report()
+        by_id = {token["id"]: token["disk"] for token in report["tokens"]}
+        self.assertGreaterEqual(by_id[first]["jobs"], 2048 + 32768)
+        self.assertGreaterEqual(by_id[second]["jobs"], 4096)
+        self.assertEqual(sum(disk["cache"] for disk in by_id.values()), 8192)
+        self.assertEqual(sum(disk["blobs"] for disk in by_id.values()), 16384)
+        self.assertIn("JOBS", owner.render(report))
+        self.assertIn("UPLOADS", owner.render(report))
+
     def test_only_a_live_code_counts_as_open(self):
         self.assertIsNone(self.control.pairing())
         WorkerAuth(self.directory).create_code(ttl=-1)
@@ -631,6 +660,36 @@ class LogTests(unittest.TestCase):
             code, _, said = invoke("log", "--tail", wrong)
             self.assertEqual(code, 2)
             self.assertIn("give a number, 1 or more", said)
+
+
+class ServeLockTests(unittest.TestCase):
+    def test_second_serve_is_refused_and_leaves_state_untouched(self):
+        import socket
+
+        isolate(self)
+        directory = store.server_dir()
+        sentinel_files = {
+            directory / "server.json": b'{"pid": 999999, "bind": "127.0.0.1", "port": 7722}\n',
+            directory / "events.log": b'{"event": "started"}\n',
+        }
+        for path, content in sentinel_files.items():
+            path.write_bytes(content)
+
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = str(sock.getsockname()[1])
+
+        with serve_lock(directory):
+            result = subprocess.run(
+                [sys.executable, "-m", "runthere", "serve", "--bind", "127.0.0.1",
+                 "--port", port, "--no-code", "--no-keep-awake", "--allow-battery"],
+                env=dict(os.environ), capture_output=True, text=True, timeout=15,
+            )
+
+        self.assertEqual(result.returncode, 125, result.stderr)
+        self.assertIn("`runthere serve` is already running on this machine", result.stderr)
+        for path, content in sentinel_files.items():
+            self.assertEqual(path.read_bytes(), content)
 
 
 if __name__ == "__main__":
