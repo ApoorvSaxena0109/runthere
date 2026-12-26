@@ -6,6 +6,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ### Added
 
+- `runthere tokens --json` lists issued tokens under `data.tokens` for scripts.
 - `jobs` shows exit codes and run times in the table for one or several workers. Thanks to [karabarez](https://github.com/karabarez) ([#38](https://github.com/ApoorvSaxena0109/runthere/pull/38)).
 
 ### Changed

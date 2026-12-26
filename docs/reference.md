@@ -67,6 +67,8 @@ Create a token without pairing. The token alone is printed on stdout; it is show
 
 List tokens: whether each is active or expired, when it was made, when it ends, how far use can renew it, how it was made (`pair` or `new-token`), when and from which address it was last used (recorded at most once an hour), and its label.
 
+`runthere tokens --json` puts the list in `data.tokens` in the [usual envelope](#output-for-programs). Each entry has `id`, `state`, `created`, `expires`, `renews_until`, `how`, `last_used`, `last_from` and `label`. Times are Unix seconds or `null`. The list is empty (`[]`) when there are no tokens. Secrets and their hashes are never included.
+
 ### `runthere revoke ID` / `runthere revoke --all`
 
 Withdraw access at once. New requests are refused, and the token's queued and running jobs are cancelled. `--all` also cancels a pairing code that has not been used. `serve` deletes the token's cache within an hour.
@@ -355,7 +357,7 @@ It can be exceeded by a few seconds: a request already under way gets at least 3
 
 ## Output for programs
 
-`check`, `run`, `wait`, `jobs`, `logs`, `pull`, `cancel`, `rm`, `hosts`, `agent install`, `agent show`, `worker status` and `service status` accept `--json`. stdout then carries exactly one JSON object, also when the command line is wrong; messages for people stay on stderr. `run --json` does not stream the job's output.
+`check`, `run`, `wait`, `jobs`, `logs`, `pull`, `cancel`, `rm`, `hosts`, `agent install`, `agent show`, `tokens`, `worker status` and `service status` accept `--json`. stdout then carries exactly one JSON object, also when the command line is wrong; messages for people stay on stderr. `run --json` does not stream the job's output.
 
 | Field | Meaning |
 |---|---|
