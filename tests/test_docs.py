@@ -77,6 +77,32 @@ def commands(line: str) -> list:
             or (words[1:2] == ["runthere"] and words[0].startswith("RUNTHERE_"))]
 
 
+class HelpTests(unittest.TestCase):
+    def help_text(self, *args):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), self.assertRaises(SystemExit) as exc:
+            parse([*args, "--help"])
+        self.assertEqual(exc.exception.code, 0)
+        return output.getvalue()
+
+    def test_main_help_links_to_the_guide_and_troubleshooting(self):
+        help_text = self.help_text()
+        for name in ("getting-started.md", "troubleshooting.md"):
+            self.assertIn(HERE + "blob/main/docs/" + name, help_text)
+
+    def test_command_help_has_separate_examples_that_parse(self):
+        for command in ("run", "wait", "pull"):
+            with self.subTest(command=command):
+                text = self.help_text(command)
+                _, heading, epilog = text.partition("Examples:\n")
+                self.assertTrue(heading)
+                examples = [shlex.split(line) for line in epilog.splitlines() if line.strip()]
+                self.assertIn(len(examples), (2, 3))
+                for argv in examples:
+                    self.assertEqual(argv[:2], ["runthere", command])
+                    self.assertEqual(parse(argv[1:]).action, command)
+
+
 class DocumentTests(unittest.TestCase):
     def test_the_documents_are_there(self):
         for name in REQUIRED:
