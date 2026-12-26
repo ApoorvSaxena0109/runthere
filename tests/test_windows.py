@@ -761,5 +761,19 @@ sys.exit(0 if sent else 2)
 """
 
 
+def load_tests(loader, tests, pattern):
+    # Windows CI discovers just this file. Full discovery already visits these modules.
+    if ON_WINDOWS and pattern == "test_windows.py":
+        tests.addTests(loader.loadTestsFromNames([
+            "test_review_fixes",
+            "test_ignore_rules",
+            "test_agent",
+            "test_audit_client.HelpTests",
+            "test_audit_client.SetupSourceTests",
+            "test_waiting_and_unreadable.SlowLinkTests",
+        ]))
+    return tests
+
+
 if __name__ == "__main__":
     unittest.main()
