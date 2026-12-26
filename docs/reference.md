@@ -102,6 +102,8 @@ The owner's view of the worker, and the controls. These act on the files of the 
 | `runthere worker clean` | Free disk space. Shows the sizes, then deletes on a typed `yes`: finished jobs with their results and output, job caches, [workspaces](#keeping-a-workspace) and uploaded files. `--keep-cache` leaves the caches and workspaces |
 | `runthere worker reset` | Forget everyone: on a typed `yes`, stop `serve` (cancelling what runs), revoke every token, close pairing, make a new certificate, and delete all jobs, caches and uploads. Every computer has to pair again |
 
+The `Serving` line shows the running worker's version when available. If it differs from the installed command's version, restart the worker to pick up the change.
+
 `worker status` shows job and workspace bytes, cache bytes and stored-upload bytes for each token.
 When tokens share a store because the same computer paired again, shared cache and uploads are
 counted once. Time limits or unreadable records are called out as minimums in the notes.
