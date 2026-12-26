@@ -30,6 +30,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 - `run --workspace` no longer deletes the worker's copy of a file that you add to `.runthereignore`. This needs the new version on both machines.
 - `service install --docker` carries `DOCKER_HOST` into the background service. Thanks to [MFTTT11](https://github.com/MFTTT11) ([#243](https://github.com/ApoorvSaxena0109/runthere/pull/243)).
 - The worker no longer offers the addresses of Podman, LXD, LXC and Incus bridges. Thanks to [MFTTT11](https://github.com/MFTTT11) ([#240](https://github.com/ApoorvSaxena0109/runthere/pull/240)).
+- The uninstall guide includes Homebrew and Windows commands and the default Windows data folder.
 - `setup` runs its steps with the environment of a login shell on the other machine. Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#197](https://github.com/ApoorvSaxena0109/runthere/pull/197)).
 - A download that meets a read-only file on Windows says how to clear it. Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#204](https://github.com/ApoorvSaxena0109/runthere/pull/204)).
 - A progress bar no longer pushes earlier lines out of the output shown by `--tail` ([#87](https://github.com/ApoorvSaxena0109/runthere/issues/87)). Thanks to [SimplyMar](https://github.com/SimplyMar) ([#228](https://github.com/ApoorvSaxena0109/runthere/pull/228)).
