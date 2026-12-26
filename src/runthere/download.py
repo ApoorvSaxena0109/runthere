@@ -572,7 +572,12 @@ def _receive(response, plan: _Wanted, offset: int, deadline: float | None,
             partial.unlink(missing_ok=True)
             if (os.name == "nt" and isinstance(exc, PermissionError)
                     and _is_read_only_file(plan.target)):
-                path = plan.path.replace("/", "\\")
+                path = str(plan.target)
+                if path.startswith("\\\\?\\UNC\\"):
+                    path = "\\\\" + path[8:]
+                elif path.startswith("\\\\?\\"):
+                    path = path[4:]
+                path = path.replace("/", "\\")
                 raise _Conflict(
                     f'local file is read-only; clear the attribute with `attrib -r "{path}"`'
                 ) from None

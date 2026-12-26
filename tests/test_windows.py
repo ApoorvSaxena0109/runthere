@@ -225,7 +225,8 @@ class DownloadTests(unittest.TestCase):
         self.assertLess(time.monotonic() - started, 5)
         self.assertEqual([path for path, _ in report.conflicts], ["read only file"])
         self.assertIn("local file is read-only", report.conflicts[0][1])
-        self.assertIn('attrib -r "read only file"', report.conflicts[0][1])
+        target_text = str(target).replace("/", "\\")
+        self.assertIn(f'attrib -r "{target_text}"', report.conflicts[0][1])
         self.assertEqual(self.written(), {"read only file": b"old"})
 
     def test_a_second_download_of_a_file_is_turned_away(self):
