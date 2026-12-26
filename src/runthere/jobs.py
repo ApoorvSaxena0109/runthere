@@ -645,6 +645,8 @@ class JobManager:
                 (directory / ENV_FILE).unlink()
             self._park(job)  # before what the job changed is listed
         code = process.wait()
+        if outcome == "failed" and code == 0:
+            code = 125  # a limit stopped it: an exit of 0 on the way out is not success
         state = outcome or ("succeeded" if code == 0 else "failed")
         if not outcome and self.limits.memory_mb and code in (-signal.SIGKILL, 128 + signal.SIGKILL):
             stopped.append("the job was killed (SIGKILL). The worker's owner limits it to "

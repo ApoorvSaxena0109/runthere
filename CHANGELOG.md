@@ -10,6 +10,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ### Fixed
 
+- A job stopped by `--max-job-disk-mb` or `--min-free-mb` that exited 0 on the way out was reported as a success, and `--changed` downloaded its unfinished files ([#28](https://github.com/ApoorvSaxena0109/runthere/issues/28)).
 - A mistyped command that is close to a real one, such as `runthere log`, now names the command that was probably meant (`runthere logs`). Thanks to [gravion-ux](https://github.com/gravion-ux) ([#21](https://github.com/ApoorvSaxena0109/runthere/pull/21)).
 - `agent install` now names a broken skills folder link and tells the user how to fix it. Thanks to [axmeliee](https://github.com/axmeliee) ([#22](https://github.com/ApoorvSaxena0109/runthere/pull/22)).
 

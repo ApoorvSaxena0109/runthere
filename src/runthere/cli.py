@@ -819,7 +819,7 @@ def exit_status(state: str, code: int | None) -> int:
         return EXIT_TIMEOUT
     if state == "cancelled":
         return EXIT_INTERRUPTED
-    if code is None:
+    if code is None or (state == "failed" and code == 0):  # 0.1.1 workers can report that
         return EXIT_RUNTHERE_ERROR
     return code if code >= 0 else 128 - code
 
