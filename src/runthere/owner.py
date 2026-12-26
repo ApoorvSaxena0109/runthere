@@ -227,10 +227,7 @@ def disk_by_token(directory: Path, tokens: list[dict], deadline: float,
     rows = {token["id"]: token for token in tokens}
     totals = {token_id: {"jobs": 0, "cache": 0, "blobs": 0} for token_id in rows}
     stores: dict[str, str] = {}
-    try:
-        token_entries = store.read_json(directory / "tokens.json", {})
-    except (OSError, ValueError, RecursionError):
-        token_entries = {}
+    token_entries = _object(directory / "tokens.json", notes, RECORD_BYTES) or {}
     if not isinstance(token_entries, dict):
         token_entries = {}
     for token_id in rows:
@@ -262,11 +259,7 @@ def disk_by_token(directory: Path, tokens: list[dict], deadline: float,
                 if not stat.S_ISDIR(info.st_mode):
                     continue
                 folder = jobs / entry.name
-                try:
-                    record = store.read_json(folder / "job.json", {})
-                except (OSError, ValueError, RecursionError):
-                    record = {}
-                    notes.append("per-token job sizes are minimums: a job record could not be read")
+                record = _object(folder / "job.json", notes, RECORD_BYTES)
                 token_id = record.get("token_id") if isinstance(record, dict) else None
                 if isinstance(token_id, str) and token_id in rows:
                     add(folder, "jobs", token_id)
