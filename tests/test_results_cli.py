@@ -48,6 +48,18 @@ class ResultCommandCase(WorkerCase):
         return result, found[1]
 
 
+class NamedOutputTests(ResultCommandCase):
+    def test_named_folder_with_no_files_is_reported(self):
+        result, job = self.run_job("mkdir -p outdir/sub; mkdir outdir2; : > outdir2/zero",
+                                   "-o", "outdir", "-o", "outdir2")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("no files to download in:\n  outdir\n", result.stderr)
+        self.assertFalse((self.project / "outdir").exists())
+        self.assertEqual((self.project / "outdir2" / "zero").read_bytes(), b"")
+        data = json.loads(self.ok("pull", job, "outdir", "outdir2", "--json"))["data"]
+        self.assertEqual(data["no_files"], ["outdir"])
+
+
 class ChangedTests(ResultCommandCase):
     def test_run_with_changed(self):
         (self.project / "code").write_text("old\n")

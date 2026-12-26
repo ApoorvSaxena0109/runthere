@@ -18,6 +18,7 @@ import sys
 import time
 import unicodedata
 from dataclasses import dataclass, field
+from itertools import chain
 from pathlib import Path, PurePosixPath
 
 from . import OutOfTime, RunthereError, Unreachable, blobs, manifest, portable, upload
@@ -57,6 +58,7 @@ class Report:
     too_large: str | None = None
     unreadable: list = field(default_factory=list)  # the worker may not read them
     links: list = field(default_factory=list)  # links and special files, never downloaded
+    no_files: list = field(default_factory=list)  # named folders with nothing to download
 
     @property
     def complete(self) -> bool:
@@ -290,6 +292,16 @@ def _gather(worker, job_id: str, roots: list, changed: bool, succeeded: bool,
             covering = [parts for root, parts in split
                         if path == root or path.startswith(root + "/")]
             wanted[path] = _Wanted(path, *rest, covering, path in roots)
+        # A matched folder with no listed contents has nothing to download.
+        # A deletion, unreadable path or link already has its own message.
+        no_files = set(roots).difference(unmatched)
+        for path in chain(wanted, gone, closed, linked):
+            if not no_files:
+                break
+            while path:
+                no_files.discard(path)
+                path = path.rpartition("/")[0]
+        report.no_files = [printable(root) for root in roots if root in no_files]
         deleted.update(gone)
         report.unmatched += map(printable, unmatched)
     if changed:
