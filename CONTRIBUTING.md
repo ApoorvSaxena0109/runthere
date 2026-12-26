@@ -124,6 +124,8 @@ Tests are in `tests/`. User documentation is in `README.md` and `docs/`; transla
 
 The website is built by `website/build.py` and published by `.github/workflows/pages.yml` when `main` changes. Its documentation pages are made from the Markdown files, so edit those, not the site. The front page is `website/templates/home.html`; its install commands, status note, everyday commands and safety rules come from `README.md`, so keep those headings. The build also writes `llms.txt`, an index of the Markdown documents for language models, from the README's opening paragraph and status note.
 
+Building the website needs Python 3.11 or newer. The rest of runthere still supports Python 3.9.
+
 ```bash
 python -m pip install -r website/requirements.txt
 python -m unittest discover -s website
