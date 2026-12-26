@@ -221,13 +221,13 @@ def lower_priority(group: int, nice: int, proc: Path = Path("/proc")) -> None:
             os.setpriority(os.PRIO_PGRP, group, nice)
     # With Linux's session autogroups, niceness inside a job's own session counts
     # only against that session: the group as a whole has to be lowered too.
-    for attempt in range(2):
+    for attempt in range(30):  # several jobs may start at once
         try:
             with open(proc / str(group) / "autogroup", "r+") as handle:
                 handle.write(str(nice))
             return
         except BlockingIOError:  # the kernel allows one change in a short while
-            time.sleep(0.15)
+            time.sleep(0.11 + 0.01 * (group % 7))  # so that two waiters drift apart
         except OSError:
             return
 
