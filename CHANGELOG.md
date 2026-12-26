@@ -10,6 +10,8 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ### Fixed
 
+- Unreadable project files now produce a usage error with permission and ignore advice.
+
 - A mistyped command that is close to a real one, such as `runthere log`, now names the command that was probably meant (`runthere logs`). Thanks to [gravion-ux](https://github.com/gravion-ux) ([#21](https://github.com/ApoorvSaxena0109/runthere/pull/21)).
 - `agent install` now names a broken skills folder link and tells the user how to fix it. Thanks to [axmeliee](https://github.com/axmeliee) ([#22](https://github.com/ApoorvSaxena0109/runthere/pull/22)).
 
