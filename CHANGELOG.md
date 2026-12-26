@@ -17,6 +17,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ### Fixed
 
+- Asking for an output folder with no files now reports its name instead of silently writing nothing ([#154](https://github.com/ApoorvSaxena0109/runthere/issues/154)).
 - A Docker daemon that hangs no longer blocks the worker while it cleans up after a job. Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#148](https://github.com/ApoorvSaxena0109/runthere/pull/148)).
 - On Linux, a job that started at the same moment as another could keep the full priority.
 - Pairing-code lifetime output now includes any remaining seconds instead of rounding down to whole minutes ([#178](https://github.com/ApoorvSaxena0109/runthere/issues/178)). Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#189](https://github.com/ApoorvSaxena0109/runthere/pull/189)).
