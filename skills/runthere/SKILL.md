@@ -29,6 +29,8 @@ runthere run --json --max-wait 90 -o dist -- make release
 
 Keep `--max-wait` below your own command timeout. Options go before `--`; for pipes or `&&` use `-- sh -c '...'`.
 
+`--max-wait` limits only how long you wait: the job goes on. For a command that might hang or never end, such as a test suite or one that may start a server, also pass `--timeout SECONDS`, well above the time it should need. The worker then stops it: `state` is `timeout` and the reply's `exit_code` is 124. `runthere cancel JOB_ID --json` stops a job that is already stuck.
+
 The reply is one JSON object. **While `next` is not null, run it, as given.** Then read `state`, `job.exit_code`, `output_tail` and `error`. Note `ok`, `error`, `conflicts` and `skipped` of each `run`, `wait` or `pull` reply before you run its `next`: a `jobs`, `logs` or `check` reply only adds detail and does not repeat them. Exit code 75 means not finished, not failed: do not submit the command again. Only with `state` `failed` is 75 the job's own exit code.
 
 `data.project` names the folder `run` sent. If the job misses a file, check that it is the right one (`--dir` sets it) and that the file is not one of those left out, below.
