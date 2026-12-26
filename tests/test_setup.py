@@ -30,7 +30,7 @@ if "-O" in args:
     sys.exit()
 rest = args[args.index("--") + 2:]
 env = dict(os.environ, HOME=%(there)r, SSH_CONNECTION="127.0.0.1 1 127.0.0.1 22",
-           PATH=%(bin)r + ":/usr/bin:/bin")
+           SHELL="/bin/bash", PATH=%(bin)r + ":/usr/bin:/bin")
 env.pop("RUNTHERE_HOME", None)
 os.execve("/bin/sh", ["sh", "-c", " ".join(rest)], env)
 """
@@ -138,6 +138,27 @@ class SetupTests(unittest.TestCase):
         (self.there / "slow").touch()
         code, _, err = self.setup_()
         self.assertEqual(code, 0, err + self.read("serve.out"))
+
+    def test_setup_uses_environment_from_the_remote_login_profile(self):
+        profile_bin = self.there / "profile-bin"
+        profile_bin.mkdir()
+        remote_uv = self.there.parent / "remotebin" / "uv"
+        profile_uv = program(profile_bin / "uv", FAKE_UV % {
+            "shim": shlex.quote(str(self.there.parent / "shim"))})
+        remote_uv.unlink()
+        profile_home = self.there / "profile-home"
+        (self.there / ".bash_profile").write_text(
+            f'export RUNTHERE_HOME={shlex.quote(str(profile_home))}\n'
+            f'export PATH={shlex.quote(str(profile_bin))}:"$PATH"\n'
+        )
+
+        code, _, err = self.setup_()
+
+        self.assertEqual(code, 0, err + self.read("serve.out"))
+        self.assertTrue(profile_uv.exists())
+        self.assertTrue((profile_home / "server").is_dir())
+        self.assertIn("tool install", self.read("uv.log"))
+        self.assertIn("service install --port", self.read("service.log"))
 
     def test_installs_starts_and_pairs_after_a_yes(self):
         code, out, err = self.setup_()

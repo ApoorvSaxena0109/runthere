@@ -83,10 +83,14 @@ class Ssh:
             shutil.rmtree(self.folder, ignore_errors=True)
 
     def script(self, text: str, show: bool = False) -> str:
-        """Run shell commands there. stderr is left alone: ssh talks to the person on it,
-        and a shared connection left behind would keep a captured one open."""
-        done = subprocess.run([self.program, *self.options, "--", self.target, "sh", "-s"],
-                              input=text.encode(), stdout=None if show else subprocess.PIPE)
+        """Run shell commands there in the login environment used by `talk`.
+
+        stderr is left alone: ssh talks to the person on it, and a shared connection left
+        behind would keep a captured one open.
+        """
+        command = shlex.join(["sh", "-c", _LOGIN, "sh", text])
+        done = subprocess.run([self.program, *self.options, "--", self.target, command],
+                              stdout=None if show else subprocess.PIPE)
         if done.returncode:
             raise RunthereError(f"a step on {self.target} failed (exit status "
                                 f"{done.returncode}); what ssh or the command said is above",
