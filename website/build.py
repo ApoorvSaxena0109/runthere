@@ -433,8 +433,10 @@ def install_commands(root, problems):
                     found.setdefault("uv", line)
                 elif line.startswith("pipx install "):
                     found.setdefault("pipx", line)
+                elif line.startswith("brew install "):
+                    found.setdefault("Homebrew", line)
     if not found:
-        problems.warn("README.md: no 'uv tool install' or 'pipx install' line under Install")
+        problems.warn("README.md: no 'uv tool install', 'pipx install' or 'brew install' line under Install")
     return found
 
 
