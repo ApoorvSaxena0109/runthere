@@ -239,6 +239,15 @@ class CliTests(unittest.TestCase):
         for job in (second, first):
             self.ok("cancel", job)
 
+    def test_run_json_says_when_it_attached_to_an_existing_job(self):
+        self.pair()
+        first = json.loads(self.ok("run", "--json", "-d", "--", "sleep", "30"))
+        second = json.loads(self.ok("run", "--json", "-d", "--", "sleep", "30"))
+        self.assertFalse(first["data"]["attached"])
+        self.assertTrue(second["data"]["attached"])
+        self.assertEqual(first["job"]["id"], second["job"]["id"])
+        self.ok("cancel", first["job"]["id"])
+
     def test_ctrl_c_leaves_a_job_it_only_attached_to(self):
         self.pair()
         job = self.ok("run", "-d", "--", "sleep", "30").strip()
