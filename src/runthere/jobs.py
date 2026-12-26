@@ -603,81 +603,26 @@ class JobManager:
         if self.docker_network:
             argv += ["--network", self.docker_network]
         return argv + [self.docker_image, *job["command"]], dict(os.environ)
-
-    def _run(self, job: dict) -> None:
-        directory = self.directory(job["id"])
-        if self.disk_low():
-            self._say(job, f"not started: the worker's disk has less than "
-                           f"{self.limits.min_free_mb} MB free, which its owner keeps free")
-            self._update(job, state="failed", exit_code=125, finished=time.time())
-            return
-        stopped: list = []  # why a limit ended it, for the log
-        keeper = None
+    def _run(self, job: dict, command: list[str], env: dict) -> None:
+        """Run a job, and record its exit code or why it failed."""
+        work = self.directory(job["id"])
         try:
-            work = directory / "work"
-            if job.get("workspace") and workspace.supported():
-                work = self._prepare_workspace(job)
-            argv, environment = self._command(job, work)
-            log_path = directory / "output.log"
-            with open(log_path, "ab") as log:
-                reading, writing = os.pipe() if self.limits.log_mb else (None, None)
-                try:
-                    process = subprocess.Popen(
-                        # The docker command must not start in the folder of uploaded files.
-                        argv, cwd=directory if self.docker_image else work,
-                        env=environment, stdin=subprocess.DEVNULL,
-                        stdout=log if writing is None else writing,
-                        stderr=subprocess.STDOUT, start_new_session=True,
-                    )
-                except BaseException:
-                    if reading is not None:
-                        os.close(reading)
-                    raise
-                finally:
-                    if writing is not None:
-                        os.close(writing)
-            try:
-                if reading is not None:
-                    keeper = bounds.LogKeeper(reading, log_path, self.limits.log_mb)
-                bounds.lower_priority(process.pid, self.limits.nice)
-                with contextlib.suppress(OSError):  # for finding it again after a crash
-                    self._update(job, pid=process.pid, born=processes.started(process.pid))
-                outcome = self._supervise(job, process, stopped, work)
-            finally:
-                try:
-                    self._clean_up(job, process)
-                finally:
-                    if keeper:
-                        keeper.finish()
-        finally:
-            with contextlib.suppress(FileNotFoundError):
-                (directory / ENV_FILE).unlink()
-            self._park(job)  # before what the job changed is listed
-        code = process.wait()
-        if outcome == "failed" and code == 0:
-            code = 125  # a limit stopped it: an exit of 0 on the way out is not success
-        state = outcome or ("succeeded" if code == 0 else "failed")
-        if not outcome and self.limits.memory_mb and code in (-signal.SIGKILL, 128 + signal.SIGKILL):
-            stopped.append("the job was killed (SIGKILL). The worker's owner limits it to "
-                           f"{self.limits.memory_mb} MB of memory, which may be why")
-        for reason in stopped:
-            self._say(job, reason)
-        if self.docker_image and state == "failed" and code == 127:
-            missing = _missing_in_image(directory / "output.log", job["command"][0])
-            if missing:
-                self._note(job, missing)
-        if state == "cancelled":  # say so if it was not the client, which would try again
-            if job["id"] in self.cancelled_by_owner:
-                self._note(job, "cancelled by the worker's owner")
-            elif not self.exists(job["token_id"]):
-                self._note(job, "cancelled because its token was revoked")
-            elif job["id"] not in self.cancel_requested:
-                self._note(job, "cancelled because the worker was stopped")
-        # Listed before the job counts as finished, so a client never sees half a list.
-        changes = self._changes_made(job)
-        self._flush_results(job)  # before the record says the job ended
-        self._update(job, state=state, exit_code=code, finished=time.time(), changes=changes)
-        self._flush([self.directory(job["id"])])  # or a power cut now would call the job lost
+            result = subprocess.run(command, cwd=work, env=env, capture_output=True)
+            job.update({"state": "failed" if result.returncode else "succeeded",
+                        "exit_code": result.returncode,
+                        "seconds": time.monotonic() - job["now"]})
+            with open(work / "output.log", "ab") as handle:
+                handle.write(result.stdout + result.stderr)
+        except Exception as exc:
+            job.update({"state": "failed", "exit_code": 127})
+            with open(work / "output.log", "ab") as handle:
+                handle.write(f"\ncould not run the job: {exc}\n".encode())
+            return
+        try:
+            write_json(work / "job.json", job)
+        except OSError as exc:
+            with open(work / "output.log", "ab") as handle:
+                handle.write(f"\n(record could not be saved: {exc})\n".encode())
 
     def _say(self, job: dict, text: str) -> None:
         """A line of runthere's own in a job's output, and in the owner's log."""
