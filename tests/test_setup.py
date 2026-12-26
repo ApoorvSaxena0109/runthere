@@ -8,6 +8,7 @@ import os
 import shlex
 import signal
 import socket
+import subprocess
 import sys
 import tempfile
 import time
@@ -242,6 +243,18 @@ class SetupTests(unittest.TestCase):
             code = cli.main(["setup", "--", "-oProxyCommand=x"])
         self.assertNotEqual(code, 0)
         self.assertFalse(self.log.exists())
+
+    @mock.patch.object(remote.portable, "WINDOWS", True)
+    @mock.patch.object(remote.portable, "find_program", return_value="ssh")
+    @mock.patch.object(remote.subprocess, "run")
+    def test_script_uses_posix_shell_inside_fish_and_detaches_stdin(self, run, _find_program):
+        run.return_value = subprocess.CompletedProcess([], 0, stdout=b"")
+        remote.Ssh("me@box").script("echo ready")
+
+        command = run.call_args.args[0][-1]
+        self.assertIn("fish) exec", command)
+        self.assertIn('sh -c "$argv[1]"', command)
+        self.assertIs(run.call_args.kwargs["stdin"], subprocess.DEVNULL)
 
 
 if __name__ == "__main__":
