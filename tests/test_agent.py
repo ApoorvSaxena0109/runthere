@@ -94,7 +94,9 @@ class InstallTests(AgentCase):
         self.require_symlinks()
         (self.home / ".agents" / "skills").mkdir(parents=True)
         (self.home / ".claude").mkdir()
-        (self.home / ".claude" / "skills").symlink_to("../.agents/skills", target_is_directory=True)
+        # Windows cannot follow a link whose target is written with forward slashes.
+        (self.home / ".claude" / "skills").symlink_to(os.path.join("..", ".agents", "skills"),
+                                                      target_is_directory=True)
         self.install()
         self.assertFalse(self.shared.is_symlink())
         self.assertEqual((self.claude / "SKILL.md").read_text(), self.text())
