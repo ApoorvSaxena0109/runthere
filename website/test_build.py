@@ -132,7 +132,7 @@ class BuildTests(unittest.TestCase):
         self.assertIn(status.replace("`", ""), home)
         self.assertIn("A token lets its holder run any command on the worker", home)
         self.assertIn("runthere run --changed -- make", home)
-        for line in re.findall(r"(?m)^(?:uv tool|pipx) install .+$", readme):
+        for line in re.findall(r"(?m)^(?:uv tool|pipx|brew) install .+$", readme):
             self.assertIn(line, home)
 
     def test_the_readme_demo_is_part_of_the_site(self):
