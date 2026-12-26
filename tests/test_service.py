@@ -24,6 +24,7 @@ from unittest import mock
 
 from runthere import RunthereError, service
 from runthere import limits as bounds
+from helpers import free_port
 
 # One program that stands in for all of them, told apart by the name it is run as.
 FAKE = r'''
@@ -162,12 +163,6 @@ SECRETS = {
     "RUNTHERE_TOKEN": "rt_token-value", "CONDA_TOKEN": "conda-token-value",
     "NVIDIA_API_KEY": "nv-key-value", "GITHUB_TOKEN": "gh-value", "DB_PASSWORD": "pw-value",
 }
-
-
-def free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
 
 
 def calls_to(calls, *start):

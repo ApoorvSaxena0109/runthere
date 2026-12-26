@@ -8,7 +8,8 @@ import sys
 import threading
 import unittest
 
-from test_cli import environment, free_port
+from helpers import free_port
+from test_cli import environment
 from workercase import WorkerCase
 
 from runthere import security

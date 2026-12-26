@@ -15,12 +15,7 @@ from workercase import WorkerCase
 
 from runthere import RunthereError, cli, reach, security
 from runthere.client import Unreachable, Worker
-
-
-def free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
+from helpers import free_port
 
 
 def invoke(*argv):

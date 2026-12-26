@@ -6,7 +6,6 @@ import json
 import os
 import re
 import signal
-import socket
 import subprocess
 import sys
 import tempfile
@@ -18,6 +17,7 @@ from unittest import mock
 import runthere
 from runthere import cli, security
 from runthere.cli import load_hosts, save_host
+from helpers import free_port
 
 PACKAGE_PARENT = str(Path(runthere.__file__).resolve().parents[1])
 
@@ -26,12 +26,6 @@ def environment(home: Path, **extra) -> dict:
     env = {k: v for k, v in os.environ.items() if not k.startswith("RUNTHERE_")}
     env.update({"RUNTHERE_HOME": str(home), "PYTHONPATH": PACKAGE_PARENT, **extra})
     return env
-
-
-def free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
 
 
 class PairingCodeDisplayTests(unittest.TestCase):

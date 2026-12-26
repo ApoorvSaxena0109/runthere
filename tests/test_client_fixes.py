@@ -16,7 +16,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from test_cli import environment, free_port
+from helpers import free_port
+from test_cli import environment
 from test_next import JsonCase
 from test_review_fixes import second_server
 from workercase import WorkerCase
