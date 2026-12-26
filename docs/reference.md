@@ -37,7 +37,7 @@ Share this machine. Runs until Ctrl+C, SIGTERM, a closed terminal or `runthere w
 | `--no-code` | off | Do not open pairing on start |
 | `--stay-awake` | off | Do not sleep while on mains power, even when idle |
 | `--no-keep-awake` | off | Leave sleep alone. By default the machine is kept from sleeping while a job or an upload is under way, on mains power |
-| `--code-ttl SECONDS` | `600` | Lifetime of the pairing code |
+| `--code-ttl SECONDS` | `600` | Lifetime of the pairing code, shown in minutes and any remaining seconds |
 | `--token-days N` | `30` | A token issued by pairing ends after this many days without use; `0` means no expiry |
 | `--max-days N` | `180` | However much it is used, that token ends this many days after pairing. With `--token-days` above this it keeps its `--token-days` date and is not renewed |
 | `--no-renew` | off | Fixed end date: use does not extend the token |
