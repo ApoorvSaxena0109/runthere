@@ -1472,22 +1472,24 @@ def print_tail(worker: Worker, job_id: str, lines: int) -> tuple[int, bytes]:
     data, end = worker.read_log(job_id, -LOG_CHUNK, wait=0)[:2]
     if lines > 0:
         data = reaching_back(worker, job_id, data, end, lines)
-        sys.stdout.buffer.write(b"".join(data.splitlines(keepends=True)[-lines:]))
+        # A carriage return redraws a line; keep its original bytes for the terminal.
+        start = len(data) - data.endswith(b"\n")
+        for _ in range(lines):
+            start = data.rfind(b"\n", 0, start)
+            if start < 0:
+                break
+        sys.stdout.buffer.write(data[start + 1:])
         sys.stdout.buffer.flush()
     return end, data[-SEEN_BYTES:]
-
-
-def line_breaks(data: bytes) -> int:
-    """How many line endings `data` holds, counted as `bytes.splitlines` splits."""
-    return data.count(b"\n") + data.count(b"\r") - data.count(b"\r\n")
 
 
 def reaching_back(worker: Worker, job_id: str, data: bytes, end: int, lines: int) -> bytes:
     """`data`, which ends at `end` of a job's output, with enough of what came before
     it to hold `lines` whole lines, or all of the output. Stops after TAIL_REACH bytes, or
     when the time of --max-wait is up, and says so."""
-    chunks, start, breaks = [data], end - len(data), line_breaks(data)
-    while breaks <= lines and start > 0:
+    chunks, start, breaks = [data], end - len(data), data.count(b"\n")
+    needed = lines + data.endswith(b"\n")  # the trailing newline belongs to the last line
+    while breaks < needed and start > 0:
         if end - start >= TAIL_REACH or worker.out_of_time():
             say(f"runthere: only the last {report.size_text(end - start)} of the output are shown; "
                 f"`runthere logs {job_id}` prints all of it")
@@ -1496,9 +1498,7 @@ def reaching_back(worker: Worker, job_id: str, data: bytes, end: int, lines: int
         earlier = worker.read_log(job_id, offset, wait=0)[0][:start - offset]
         if len(earlier) != start - offset:
             break
-        breaks += line_breaks(earlier)
-        if earlier.endswith(b"\r") and chunks[-1].startswith(b"\n"):
-            breaks -= 1  # one ending, cut in two
+        breaks += earlier.count(b"\n")
         chunks.append(earlier)
         start = offset
     return b"".join(reversed(chunks))

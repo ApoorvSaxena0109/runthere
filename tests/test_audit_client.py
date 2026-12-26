@@ -32,6 +32,19 @@ class TailTests(ResultCommandCase):
         self.assertEqual(self.ok("logs", job, "--tail", "1"), lines[-1])
         self.assertEqual(self.ok("logs", job, "--tail", "0"), "")
 
+    def test_tail_counts_progress_redraws_as_one_line(self):
+        # The earlier messages are outside the last log chunk.
+        _, job = self.run_job("printf 'discard\\r\\nfirst\\r\\nsecond\\r\\n'; "
+                              "awk 'BEGIN { for (i = 1; i <= 2000; i++) printf \"\\r%063d\", i }'; "
+                              "printf '\\r\\n'")
+        for command in ("logs", "wait"):
+            with self.subTest(command=command):
+                out = self.ok(command, job, "--tail", "3")
+                # The subprocess in ok() translates CRs and CRLFs to newlines.
+                rows = out.splitlines()
+                self.assertEqual(rows[:3], ["first", "second", ""])
+                self.assertEqual(rows[3:], [f"{i:063d}" for i in range(1, 2001)])
+
     def test_tail_does_not_read_back_through_the_whole_of_a_huge_output(self):
         _, job = self.run_job("head -c 6000000 /dev/zero | tr '\\0' .")
         result = self.cli("wait", job)

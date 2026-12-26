@@ -282,7 +282,7 @@ In `runthere jobs --json`, each entry in `data.jobs` has a `project` field. It g
 
 ### `runthere logs JOB_ID`
 
-Print a job's output. `-f`, `--follow` streams until it ends; `--tail N` prints only the last lines, reading back at most 4 MB for them (and no longer than `--max-wait` on `run` and `wait`). `--json` cannot be combined with `--follow`.
+Print a job's output. `-f`, `--follow` streams until it ends; `--tail N` prints only the last lines, reading back at most 4 MB for them (and no longer than `--max-wait` on `run` and `wait`). A progress bar redrawn with carriage returns counts as one line. `--json` cannot be combined with `--follow`.
 
 ### `runthere pull JOB_ID [PATH...]`
 
