@@ -105,6 +105,15 @@ class ScanTests(unittest.TestCase):
         self.write(".runthereignore", b"\xef\xbb\xbfdata.csv\n# caf\xe9\n*.log\n")
         self.assertEqual(self.paths(), [".runthereignore", "main.py"])
 
+    def test_user_ignore_patterns_follow_platform_case_sensitivity(self):
+        self.write("build/out.bin")
+        self.write("Build/out.bin")
+        self.write(".runthereignore", b"build/\n")
+        expected = [".runthereignore"] if os.name == "nt" else [
+            ".runthereignore", "Build/out.bin"
+        ]
+        self.assertEqual(self.paths(), expected)
+
     def test_unchanged_files_are_not_read_again(self):
         self.write("a", b"one")
         cache = manifest.StatCache(self.project)
