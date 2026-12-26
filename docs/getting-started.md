@@ -14,6 +14,7 @@ Two words are used throughout: the **worker** is the machine that does the work,
 - [What is sent to the worker](#what-is-sent-to-the-worker)
 - [Get results back](#get-results-back)
 - [Long jobs](#long-jobs)
+- [Run a Jupyter notebook](#run-a-jupyter-notebook)
 - [Dependencies and large data](#dependencies-and-large-data)
 - [Run jobs in Docker](#run-jobs-in-docker)
 - [When the client cannot reach the worker](#when-the-client-cannot-reach-the-worker)
@@ -262,6 +263,27 @@ Other things to know:
 - `--tail N` shows only the last N lines of output, at the end.
 - `--workspace` keeps the project's folder on the worker, so that a build continues from the last one. See [Keeping a workspace](reference.md#keeping-a-workspace).
 - The worker deletes finished jobs after 7 days (`serve --keep-days`). Fetch what you need before then.
+
+## Run a Jupyter notebook
+
+You can execute a notebook on the worker with `jupyter nbconvert` and bring the executed copy back with `-o`:
+
+```bash
+runthere run -o out.ipynb -- jupyter nbconvert --to notebook --execute analysis.ipynb --output out.ipynb
+```
+
+Jupyter (`jupyter` / `nbconvert`) and the libraries the notebook imports (such as `numpy` or `pandas`) must be installed in the environment that `runthere serve` sees on the worker.
+
+How you see a failing cell depends on whether you pass `--allow-errors`:
+
+- **Without `--allow-errors` (default):** `nbconvert` stops at the first failing cell, prints the failing cell's traceback in the job output, exits with a non-zero exit code (which `runthere run` passes through), and does not write `out.ipynb`. Because `-o out.ipynb` was not produced, runthere reports that the output file is missing.
+- **With `--allow-errors`:** `nbconvert` runs every cell to the end, writes `out.ipynb` with the error traceback embedded inside the failing cell's output, and exits `0`:
+
+```bash
+runthere run -o out.ipynb -- jupyter nbconvert --to notebook --execute --allow-errors analysis.ipynb --output out.ipynb
+```
+
+In this mode `runthere run` exits `0` and downloads `out.ipynb` so you can open it locally and inspect the failing cell. Because the exit code is `0` even when a cell raised an exception, do not rely on the exit code alone when using `--allow-errors` in scripts.
 
 ## Dependencies and large data
 
