@@ -1,18 +1,20 @@
 """`runthere run`, `wait`, `pull` and `jobs` as a person uses them to get results."""
 
 import json
+import os
 import re
 import shlex
 import subprocess
 import sys
 import threading
 import unittest
+from unittest import mock
 
 from helpers import free_port
 from test_cli import environment
 from workercase import WorkerCase
 
-from runthere import security
+from runthere import cli, security
 from runthere.server import WorkerServer
 
 
@@ -286,8 +288,9 @@ class SeveralWorkerTests(ResultCommandCase):
     def test_jobs_exits_125_when_no_worker_answers(self):
         port = free_port()  # nobody listens there
         token = security.encode_token("127.0.0.1", port, "00" * 32, "secret")
-        hosts = self.root / "home" / "hosts.json"
-        hosts.write_text(json.dumps({"default": "asleep", "hosts": {"asleep": {"token": token}}}))
+        (self.root / "home" / "hosts.json").unlink()  # leave only the one that is asleep
+        with mock.patch.dict(os.environ, {"RUNTHERE_HOME": str(self.root / "home")}):
+            cli.save_host("asleep", token)  # `login` would refuse a worker that is not there
 
         plain = self.cli("jobs")
         self.assertEqual(plain.returncode, 125, plain.stderr)
