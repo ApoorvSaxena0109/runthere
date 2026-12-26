@@ -245,6 +245,19 @@ class ShowTests(AgentCase):
                        "Never pair", "manage tokens", "runthere agent show"):
             self.assertIn(phrase, result.stdout)
 
+    def test_short_forbids_what_the_skill_forbids(self):
+        lines = [line for line in agent.SKILL.read_text().splitlines() if "never run" in line.lower()]
+        forbidden = {command.removeprefix("runthere ").replace(" user@host", "")
+                     for line in lines for command in re.findall(r"`([^`]+)`", line)} - {"runthere"}
+        self.assertGreater(len(forbidden), 12)
+        for command in sorted(forbidden | {"worker pause", "worker resume", "worker stop"}):
+            with self.subTest(command=command):
+                self.assertIn(f"`{command}`", agent.SHORT)
+
+    def test_short_says_how_to_get_results_and_what_75_means(self):
+        for phrase in ("`-o PATH`", "`--host NAME`", "not finished, not failed", "`failed`"):
+            self.assertIn(phrase, agent.SHORT)
+
     def test_short_works_with_json(self):
         result = self.cli("show", "--short", "--json")
         self.assertEqual(result.returncode, 0, result.stderr)
