@@ -702,8 +702,14 @@ def cmd_forget(args) -> int:
     with changing_hosts() as config:
         if config["hosts"].pop(args.name, None) is None:
             raise RunthereError(f"no saved worker called {args.name!r} (see `runthere hosts`)", "usage")
-        if config["default"] == args.name:
+        changed = config["default"] == args.name
+        if changed:
             config["default"] = next(iter(config["hosts"]), None)
+    if changed:
+        if config["default"] is None:
+            say("No default worker remains.")
+        else:
+            say(f"Default worker is now '{config['default']}'.")
     label = f"{portable.user_name()}@{socket.gethostname()}"
     say(f"Forgot '{args.name}'. Its token stays valid until revoked. To end this machine's "
         "access too, run on that machine:\n"
