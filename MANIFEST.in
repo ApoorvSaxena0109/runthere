@@ -9,6 +9,8 @@ graft skills
 include CHANGELOG.md CODE_OF_CONDUCT.md CONTRIBUTING.md SECURITY.md
 recursive-include docs *.md *.svg
 include install.sh
+# Runs the test files side by side (CONTRIBUTING.md).
+include tools/run_tests.py
 # The translations of README.md, their checker (tests/test_i18n.py runs it).
 recursive-include i18n *.md *.py
 global-exclude *.py[cod]

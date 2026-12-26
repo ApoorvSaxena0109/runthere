@@ -53,6 +53,12 @@ class Project:
                                                            self.left_out)
             saved = self.cache.save()
             manifest.validate(files, self.dirs)
+        except PermissionError as exc:
+            path = exc.filename or self.root
+            raise RunthereError(
+                f"Cannot read {str(path)!r}. Fix its permissions or add the path to .runthereignore.",
+                "usage",
+            ) from exc
         except OutOfTime:  # what was read so far is remembered for the next attempt
             raise OutOfTime(progress=self.cache.save() and self.cache.hashed > 0) from None
         except RunthereError as exc:  # something about these files cannot be sent
