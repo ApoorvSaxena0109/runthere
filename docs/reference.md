@@ -278,6 +278,8 @@ Wait for a job to finish, print the last lines of its output and download result
 
 List jobs submitted with this token. The table includes the exit code and elapsed run time when available. With a job ID, show that job and the files it added, modified and deleted. With several saved workers and no `--host`, list the jobs of all of them; one that cannot be reached is named and skipped. `--json` for scripts. States: `uploading`, `queued`, `running`, `succeeded`, `failed`, `cancelled`, `timeout`, `lost` (the job was waiting when `serve` stopped, or the worker crashed or lost power before it ended). A job that is running when `serve` is stopped normally, as at a reboot, ends as `cancelled`.
 
+In `runthere jobs --json`, each entry in `data.jobs` has a `project` field. It gives the local folder the job was sent from, or `null` if this computer has no record of the job.
+
 ### `runthere logs JOB_ID`
 
 Print a job's output. `-f`, `--follow` streams until it ends; `--tail N` prints only the last lines, reading back at most 4 MB for them (and no longer than `--max-wait` on `run` and `wait`). `--json` cannot be combined with `--follow`.

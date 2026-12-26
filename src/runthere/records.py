@@ -60,7 +60,11 @@ def save(host: str, job_id: str, root: Path, submitted: float | None,
 
 def find(job_id: str) -> dict | None:
     """`{"host", "root", "submitted"}` of a job ID, which must be checked already."""
-    for path in _files(job_id):
+    return _first_record(_files(job_id))
+
+
+def _first_record(paths: list[Path]) -> dict | None:
+    for path in paths:
         try:
             record = read_json(path, None)
         except (OSError, ValueError, RecursionError):
@@ -72,6 +76,17 @@ def find(job_id: str) -> dict | None:
                 path.touch()
             return record
     return None
+
+
+def projects(job_ids: set[str]) -> dict[str, str]:
+    """Look up a page of jobs in one pass over the records folder."""
+    paths: dict[str, list[Path]] = {}
+    for path in _folder().glob("*-*.json"):
+        job_id = path.stem.rsplit("-", 1)[-1]
+        if job_id in job_ids:
+            paths.setdefault(job_id, []).append(path)
+    return {job_id: record["root"] for job_id, files in paths.items()
+            if (record := _first_record(files))}
 
 
 def uploaded(job_id: str) -> dict | None:

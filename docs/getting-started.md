@@ -228,19 +228,29 @@ Treat what comes back as code from another machine.
 
 ## Long jobs
 
+For example, start an analysis and fetch its output folder when it is done:
+
 ```bash
-runthere run --detach -- python3 train.py
+runthere run --detach -o results/ -- python3 analyse.py
 ```
 
-It prints a job ID. Come back with:
+It prints a job ID. Come back with that ID and the same output folder:
 
 ```bash
 runthere logs <job-id> --follow
 ```
 
 ```bash
-runthere wait <job-id> -o checkpoints/
+runthere wait <job-id> -o results/
 ```
+
+The [long analysis example](../examples/long-analysis/) includes a small CSV, a Python script that
+writes `results/summary.json`, and a loopback test of both commands. If you keep running the same
+project, use `--workspace` from its first run to keep the project folder on the worker. After the
+first run, copy large input data to the worker's `$RUNTHERE_CACHE` from the job. After that, add
+`data/` to `.runthereignore`; later runs skip the upload and can read the cached copy. A workspace
+keeps the project folder, while `$RUNTHERE_CACHE` keeps data between jobs. See
+[Dependencies and large data](#dependencies-and-large-data) for the worker cache.
 
 Other things to know:
 

@@ -68,6 +68,14 @@ class ExampleTests(unittest.TestCase):
                              "leaving on purpose", "is still running", "[exit 75]",
                              "step 12/12", "succeeded", "[exit 0]")
 
+    def test_long_analysis(self):
+        output = self.run_example("long-analysis")
+        self.assert_in_order(output, "$ runthere run --workspace --detach",
+                             "uploaded project/: 2 of 2 files", "submitted job",
+                             "succeeded", '"rows": 4',
+                             "run --workspace --detach", "data/ left out", "succeeded",
+                             '"rows": 4')
+
     def test_container_for_agent_code(self):
         if os.environ.get("RUNTHERE_DOCKER_TESTS") != "1":
             self.skipTest("starts containers: set RUNTHERE_DOCKER_TESTS=1")
@@ -80,7 +88,8 @@ class ExampleTests(unittest.TestCase):
 
     def test_every_example_is_covered_and_linked(self):
         names = sorted(path.parent.name for path in EXAMPLES.glob("*/run.sh"))
-        self.assertEqual(names, ["container-for-agent-code", "linux-tests-from-laptop", "long-job"])
+        self.assertEqual(names, ["container-for-agent-code", "linux-tests-from-laptop",
+                                 "long-analysis", "long-job"])
         index = (EXAMPLES / "README.md").read_text(encoding="utf-8")
         for name in names:
             self.assertIn(f"]({name}/)", index)
