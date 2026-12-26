@@ -2017,6 +2017,17 @@ def expand_short_form(argv: list[str]) -> list[str]:
 
 def parse(argv: list[str]) -> argparse.Namespace:
     parser = build_parser()
+    if argv and argv[0] == "help":
+        rest = argv[1:]
+        if not rest:
+            parser.parse_args(["--help"])
+        if len(rest) == 1 and not rest[0].startswith("-"):
+            if rest[0] in parser.commands:
+                parser.parse_args([rest[0], "--help"])
+            close = difflib.get_close_matches(rest[0], parser.commands, n=1)
+            hint = f" Did you mean 'runthere help {close[0]}'?" if close else ""
+            parser.error(f"{rest[0]!r} is not a runthere command.{hint} (see runthere --help)")
+        parser.parse_args([*rest, "--help"])
     if argv and not argv[0].startswith("-") and argv[0] not in parser.commands:
         close = difflib.get_close_matches(argv[0], parser.commands, n=1)
         hint = f" Did you mean 'runthere {close[0]}'?" if close else ""
