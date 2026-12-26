@@ -1209,7 +1209,7 @@ def cmd_run(args) -> int:
     job_id = download.check_job_id(job["id"])
     try:
         # Which folder went, for a caller that reads only the reply: the wrong one is easy to miss.
-        out.data["project"] = {"dir": str(directory), "files": sent.files}
+        out.data["project"] = report.upload_facts(str(directory), sent.files, sent.left_out, sent.skipped)
         out.data["attached"] = sent.existing
         set_job(args, job, worker=known)
         out.into = str(directory)

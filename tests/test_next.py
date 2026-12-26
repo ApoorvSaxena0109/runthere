@@ -492,7 +492,10 @@ class AgentTests(JsonCase):
     def test_run_says_which_folder_was_sent(self):
         self.old("data")
         reply = self.json("run", "--json", "--", "true")
-        self.assertEqual(reply["data"]["project"], {"dir": str(self.project), "files": 1})
+        self.assertEqual(reply["data"]["project"], {
+            "dir": str(self.project), "files": 1,
+            "left_out": [], "left_out_total": 0, "skipped": [], "skipped_total": 0,
+        })
 
     def test_one_quoted_line_is_told_about_sh(self):
         reply = self.json("run", "--json", "--", "echo a && echo b")
