@@ -197,7 +197,12 @@ For the website, set Settings > Pages > Source to "GitHub Actions".
 
 ### Each release
 
-1. Set the version in `pyproject.toml` and `src/runthere/__init__.py`.
+1. Set the version in `pyproject.toml` and `src/runthere/__init__.py`. It is also written by hand in the places below, and `tests/test_release.py` fails until they agree:
+   - the status note and the sample output in `README.md` and in each `i18n/README.<language>.md`;
+   - `docs/assets/demo.svg`;
+   - `examples/several-workers/README.md`;
+   - `.github/ISSUE_TEMPLATE/bug_report.yml`;
+   - the recordings in `website/demo/` (step 3).
 2. In `CHANGELOG.md`, head the entry `## [X.Y.Z] - YYYY-MM-DD` and add its link at the end of the file. Write links inside the entry in full, because the entry becomes the release notes.
 3. If the output of the program changed, the version included, record the website's examples again with `python3 website/demo/capture.py`.
 4. Merge to `main` and wait until CI passes there.
