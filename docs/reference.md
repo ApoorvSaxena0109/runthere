@@ -202,7 +202,7 @@ Compare this machine with a worker, to decide where to run something. `runthere 
 
 With one saved worker, with `RUNTHERE_TOKEN` set, or with `--host NAME`, it reports:
 
-- **Both machines:** operating system, CPU count and load, memory, free disk, GPUs, power source and battery, and the versions of `python3`, `node`, `gcc`, `g++`, `clang`, `make`, `cmake`, `cargo`, `go`, `java`, `docker` and `nvcc`, whether `python3` can make a virtual environment, and the `torch`, `tensorflow`, `jax` and `numpy` installed for that `python3` (read from their metadata, not imported; packages installed with `pip --user` are not seen).
+- **Both machines:** operating system, CPU count and load, memory, free disk, GPUs, power source and battery, and the versions of `python3`, `node`, `gcc`, `g++`, `clang`, `make`, `cmake`, `cargo`, `go`, `java`, `docker`, `nvcc`, `git`, `uv` and `ffmpeg`, whether `python3` can make a virtual environment, and the `torch`, `tensorflow`, `jax` and `numpy` installed for that `python3` (read from their metadata, not imported; packages installed with `pip --user` are not seen).
 - **The worker:** whether its owner has paused it, running and queued jobs, slots and, with `serve --docker`, the image and whether its containers have no network. The tools listed are then those inside the image. `check` never fetches an image.
 - **Your access:** when your token ends and how far use renews it, with a warning when that is close.
 - **The link:** latency, and the speed of sending 4 MB.

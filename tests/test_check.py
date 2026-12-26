@@ -430,5 +430,16 @@ class ToolListAgreementTests(unittest.TestCase):
         self.assertEqual(set(system.TOOL_NAMES), win_all)
 
 
+class ExtraToolsTests(unittest.TestCase):
+    def test_parse_tools_accepts_git_uv_and_ffmpeg(self):
+        from runthere import system
+
+        parsed = system.parse_tools(b"git=2.47.1\nuv=0.6.10\nffmpeg=7.1\n")
+        self.assertEqual(parsed, {"git": "2.47.1", "uv": "0.6.10", "ffmpeg": "7.1"})
+        found, complete = system.tools()
+        self.assertTrue(complete)
+        self.assertIn("git", found)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -15,7 +15,7 @@ runthere check --json
 
 - With one machine, `data.here` and `data.there` compare this machine with it (CPU, memory, disk, GPU, power, tool versions), `data.link` is the connection and `data.project.upload_bytes` what a run would send.
 - With several, `data.workers` lists them all, each with its cores, memory, GPUs and limits but not its tools. Pick one that is reachable, free and has what the task needs, and pass `--host NAME` to `run`, which otherwise uses the default even when it is busy or paused. `runthere check --host NAME --json` shows one in detail.
-- `data.there.tools` lists only a few common tools (`python3`, `node`, `gcc`, `make`, `docker` and the like). A tool that is not listed, such as `git` or `ffmpeg`, may well be there: try it, as in `runthere run --json -- sh -c 'command -v git'`, before you say it is missing.
+- `data.there.tools` lists only a few common tools (`python3`, `node`, `gcc`, `make`, `docker`, `git`, `uv`, `ffmpeg` and the like). A tool that is not listed, such as `rustc` or `pandoc`, may well be there: try it, as in `runthere run --json -- sh -c 'command -v pandoc'`, before you say it is missing.
 
 Quick commands are faster here. If `runthere` is missing, or no machine is reachable or suitable, tell the user. When the command is missing, also tell them how to get it, but do not install or pair it yourself: `uv tool install runthere` or `pipx install runthere` on both machines (the one that does the work must be Linux or macOS), then `runthere serve` there and `runthere pair` on this one, as https://github.com/ApoorvSaxena0109/runthere explains.
 
