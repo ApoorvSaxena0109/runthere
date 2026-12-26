@@ -28,7 +28,7 @@ Share this machine. Runs until Ctrl+C, SIGTERM, a closed terminal or `runthere w
 |---|---|---|
 | `--bind ADDRESS` | `0.0.0.0` | Address to listen on. `127.0.0.1` accepts only local and tunnelled connections |
 | `--port N` | `7722` | TCP port |
-| `--slots N` | `1` | Jobs run at once; others queue |
+| `--slots N` | `1` | Jobs run at once; others queue. Queues take turns between tokens and stay FIFO within each token |
 | `--docker IMAGE` | off | Run each job in a container from this image. The image's entrypoint applies, as with `docker run` |
 | `--docker-gpus` | off | Give containers the GPUs |
 | `--docker-network none` | Docker's default | Containers of jobs get no network. `none` is the only value, and it needs `--docker` |

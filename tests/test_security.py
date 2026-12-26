@@ -129,6 +129,21 @@ class JobProcessTests(JobCase):
         self.assertEqual(self.finished(job), "cancelled")
         self.assert_gone(child)
 
+
+class FairQueueTests(JobCase):
+    def test_ready_tokens_take_turns_and_keep_each_tokens_order(self):
+        jobs = self.manager(slots=0)
+        first = self.start(jobs, ["true"], token="a")
+        second = self.start(jobs, ["true"], token="a")
+
+        self.assertEqual(jobs._take_pending(), (first["id"], "a"))
+        jobs._release_token("a", started=True)
+        other = self.start(jobs, ["true"], token="b")
+
+        self.assertEqual(jobs._take_pending(), (other["id"], "b"))
+        jobs._release_token("b", started=True)
+        self.assertEqual(jobs._take_pending(), (second["id"], "a"))
+
     def test_a_timeout_stops_a_child_in_another_process_group(self):
         jobs = self.manager()
         job = self.start(jobs, background(OWN_GROUP), timeout=2)
