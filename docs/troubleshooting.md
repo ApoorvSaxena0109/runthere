@@ -5,6 +5,7 @@ Messages from runthere start with `runthere:`. Find yours below. `runthere check
 ## Contents
 
 - [Installing](#installing)
+- [Setting up a worker](#setting-up-a-worker)
 - [Starting the worker](#starting-the-worker)
 - [Pairing](#pairing)
 - [Connecting](#connecting)
@@ -20,6 +21,15 @@ Messages from runthere start with `runthere:`. Find yours below. `runthere check
 | `runthere: command not found` | Run `uv tool update-shell` or `pipx ensurepath`, then open a new terminal. |
 | `pip` says `externally-managed-environment` | Your system Python does not take packages from `pip`. Use `uv tool install` or `pipx install`, as in [Install](getting-started.md#install). |
 
+## Setting up a worker
+
+`runthere setup USER@HOST` installs runthere on the other machine over SSH and pairs it. If it stops, check the message from the remote machine before trying again.
+
+| Message | What to do |
+|---|---|
+| `USER@HOST has neither uv nor pipx` | Install `uv` or `pipx` on the worker, then run `runthere setup USER@HOST` again. |
+| `USER@HOST gave no pairing code` | Read the remote output included after the message. It should explain why `runthere code` could not start; fix that on the worker, then retry setup. |
+
 ## Starting the worker
 
 | Message | What to do |
@@ -29,6 +39,7 @@ Messages from runthere start with `runthere:`. Find yours below. `runthere check
 | `` `runthere serve` is for the worker, and the worker needs Linux or macOS `` | Windows can only be the client. Run the worker inside WSL2. See [Windows](getting-started.md#windows). |
 | `No network address was found` | The machine is not on a network. Connect it and start `serve` again. |
 | `--docker was given but the docker command is not installed` | Install Docker on the worker, or leave out `--docker`. |
+| `the ... did not stay running, so the install was undone` | Read the last messages printed after the error. If they mention a port already in use, stop the other worker or tunnel, or install with another `--port`. Otherwise fix the reported startup problem and run `runthere service install` again. |
 
 ## Pairing
 
@@ -54,6 +65,8 @@ Messages from runthere start with `runthere:`. Find yours below. `runthere check
 
 | Message | What to do |
 |---|---|
+| `this computer has no private network address to search from` | Connect this computer to the worker's network, or give the network explicitly with `runthere find NAME --network NETWORK`. |
+| `'NAME' was not found` | Check that `runthere serve` is running and listens on the network rather than only `127.0.0.1`, and that the worker's firewall allows the port. If the worker is on another network, give `--network`, or set its address with `runthere address NAME ADDRESS`. |
 | `the worker's certificate does not match the token` | Another worker now answers at that address, its owner ran `runthere worker reset` (then pair again), or someone is intercepting the connection. Nothing was sent. Find out which before you pair again. |
 | `token is invalid, expired or revoked` | A token from pairing ends after 30 days without use, and at the latest 180 days after pairing; one from `new-token` ends on its date. Pair again, or create a new token on the worker. If the message says the token is from `RUNTHERE_TOKEN`, unset that variable to use a saved worker, or set a new token in it: `pair`, `login` and `setup` do not replace it. |
 | `access to this worker ends ...` | A warning, not an error. Download the results you need, then pair again: `runthere code` on the worker, `runthere pair` on the client. |
