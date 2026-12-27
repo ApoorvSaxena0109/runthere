@@ -42,6 +42,8 @@ Share this machine. Runs until Ctrl+C, SIGTERM, a closed terminal or `runthere w
 | `--max-days N` | `180` | However much it is used, that token ends this many days after pairing. With `--token-days` above this it keeps its `--token-days` date and is not renewed |
 | `--no-renew` | off | Fixed end date: use does not extend the token |
 
+The terminal shows when a job starts and when it finishes, including its final state, exit code and run time when available.
+
 `serve` also takes the [limits on jobs](#limits-on-jobs).
 
 One `serve` runs per `RUNTHERE_HOME`.
