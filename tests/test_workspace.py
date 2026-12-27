@@ -52,6 +52,63 @@ class WorkspaceTests(Case):
         with self.assertRaisesRegex(RunthereError, "took over this workspace"):
             self.client.files(first["id"], ["built/count"])
 
+    def test_removed_empty_folders_go_but_job_folders_stay(self):
+        (self.project / "gone" / "nested").mkdir(parents=True)
+        for name in ("keep", "populated", "with-child"):
+            (self.project / name).mkdir()
+        first, said = self.run_("mkdir made with-child/made; echo built > populated/file")
+        self.assertEqual(first["state"], "succeeded", said)
+        for name in ("gone/nested", "gone", "populated", "with-child"):
+            (self.project / name).rmdir()
+        for _ in range(2):
+            job, said = self.run_("ls; cat populated/file; test -d with-child/made", new=True)
+            self.assertEqual(job["state"], "succeeded", said)
+            self.assertEqual(said.splitlines(), ["keep", "made", "populated", "with-child", "built"])
+
+    def test_a_folder_that_is_ignored_from_now_on_stays(self):
+        for name in ("single", "cache/inside"):
+            (self.project / name).mkdir(parents=True)
+        self.run_("true")
+        self.put(".runthereignore", "single/\ncache/\n")
+        look = "test -d single && test -d cache/inside && echo kept"
+        job, said = self.run_(look)
+        self.assertEqual((job["state"], said), ("succeeded", "kept\n"))
+        for name in ("single", "cache/inside", "cache"):
+            (self.project / name).rmdir()
+        (self.project / ".runthereignore").unlink()
+        job, said = self.run_(look, new=True)
+        self.assertEqual((job["state"], said), ("succeeded", "kept\n"))
+
+    def test_removed_folders_do_not_follow_links_or_remove_replacement_files(self):
+        outside = self.root / "outside"
+        outside.mkdir()
+        (outside / "nested").mkdir()
+        (self.project / "gone" / "nested").mkdir(parents=True)
+        (self.project / "replaced").mkdir()
+        first, said = self.run_(
+            f"rmdir gone/nested gone replaced; ln -s '{outside}' gone; echo built > replaced")
+        self.assertEqual(first["state"], "succeeded", said)
+        for name in ("gone/nested", "gone", "replaced"):
+            (self.project / name).rmdir()
+        job, said = self.run_("test -h gone && cat replaced")
+        self.assertEqual((job["state"], said), ("succeeded", "built\n"))
+        self.assertTrue((outside / "nested").is_dir())
+
+    def test_a_workspace_without_folder_metadata_starts_tracking_on_next_upload(self):
+        (self.project / "legacy").mkdir()
+        self.run_("true")
+        # A workspace saved by an older worker does not say which folders were uploaded.
+        state_path = next(self.server.jobs.workspace_root.rglob(workspace.STATE))
+        state = workspace.read_json(state_path, {})
+        state.pop("dirs", None)
+        workspace.write_json(state_path, state)
+        (self.project / "legacy").rmdir()
+        (self.project / "tracked").mkdir()
+        self.run_("true", new=True)
+        (self.project / "tracked").rmdir()
+        job, said = self.run_("ls", new=True)
+        self.assertEqual((job["state"], said), ("succeeded", "legacy\n"))
+
     def test_a_file_that_is_ignored_from_now_on_stays(self):
         self.put("model.ckpt", "start")
         self.put("cache/index", "start")
