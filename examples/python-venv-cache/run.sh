@@ -3,7 +3,8 @@
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=../common.sh
 . "$here/../common.sh"
-mkdir -p "$T/project"
+export TMPDIR="$T/tmp"
+mkdir -p "$T/project" "$TMPDIR"
 cp "$here/install.sh" "$T/project/"
 "$PY" "$here/make_wheel.py" "$T/project"
 start_worker box
