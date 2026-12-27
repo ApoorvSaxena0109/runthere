@@ -463,6 +463,43 @@ def _claim(partial: Path):
     return handle
 
 
+def _remove_old_partials(plan: _Wanted) -> None:
+    """Remove unlocked partial downloads for this exact file name."""
+    name = plan.target.name
+    room = manifest.MAX_NAME - len(f"..{'0' * 12}{PART_SUFFIX}")
+    # The on-disk name is truncated for long targets. Its prefix cannot identify
+    # one exact target then, so leave those partials for the user to remove.
+    if len(name.encode("utf-8")) > room:
+        return
+    prefix, suffix = f".{name}.", PART_SUFFIX
+    try:
+        candidates = plan.target.parent.iterdir()
+        for candidate in candidates:
+            if not candidate.name.startswith(prefix) or not candidate.name.endswith(suffix):
+                continue
+            digest = candidate.name[len(prefix):-len(suffix)]
+            if len(digest) != 12 or any(c not in "0123456789abcdef" for c in digest):
+                continue
+            try:
+                handle = _claim(candidate)
+            except (OSError, _Conflict):
+                # A running download owns its partial; do not interrupt it.
+                continue
+            try:
+                try:
+                    path_info = os.lstat(candidate)
+                    open_info = os.fstat(handle.fileno())
+                    if (path_info.st_dev, path_info.st_ino) == (open_info.st_dev, open_info.st_ino):
+                        candidate.unlink()
+                except OSError:
+                    pass
+            finally:
+                handle.close()
+    except OSError:
+        # Cleanup is best-effort after the verified result is already in place.
+        return
+
+
 def _read(response, size: int) -> bytes:
     try:
         data = response.read1(min(size, manifest.CHUNK))
@@ -597,6 +634,7 @@ def _receive(response, plan: _Wanted, offset: int, deadline: float | None,
         except _Conflict:
             partial.unlink(missing_ok=True)
             raise
+    _remove_old_partials(plan)
     return True
 
 
