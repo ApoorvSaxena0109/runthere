@@ -85,7 +85,7 @@ class BuildTests(unittest.TestCase):
             "index.html", "docs.html", "404.html", "quick-start.html", "getting-started.html",
             "troubleshooting.html", "agents.html", "reference.html", "security.html",
             "security-policy.html", "contributing.html", "code-of-conduct.html",
-            "changelog.html"} | {"readme-%s.html" % p.stem.split(".")[1]
+            "changelog.html", "worker-handover-checklist.html"} | {"readme-%s.html" % p.stem.split(".")[1]
                                  for p in (ROOT / "i18n").glob("README.*.md")})
 
     def test_translations_link_to_each_other_and_the_home_page(self):
