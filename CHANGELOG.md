@@ -36,8 +36,6 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ### Added
 
-- The getting-started guide now says what a job sees inside the Docker container: the `/work` and `/cache` mounts, the worker uid/gid, dropped capabilities, `HOME=/tmp`, and which variables are set ([#63](https://github.com/ApoorvSaxena0109/runthere/issues/63)).
-
 - The README is now also in Korean and Brazilian Portuguese. Thanks to [Song-d-s](https://github.com/Song-d-s) ([#253](https://github.com/ApoorvSaxena0109/runthere/pull/253)) and [0lucasf](https://github.com/0lucasf) ([#260](https://github.com/ApoorvSaxena0109/runthere/pull/260)).
 - A support page, `SUPPORT.md`, says where to ask and what to include. Thanks to [zaiduuxd](https://github.com/zaiduuxd) ([#274](https://github.com/ApoorvSaxena0109/runthere/pull/274)).
 - Uploads now leave out `.hg`, `.svn` and environments containing a `conda-meta/` directory. Thanks to [karabarez](https://github.com/karabarez) ([#269](https://github.com/ApoorvSaxena0109/runthere/pull/269)).
