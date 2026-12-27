@@ -1,4 +1,4 @@
-<!-- i18n-source: README.md sha256:eaafde05fdc9067f -->
+<!-- i18n-source: README.md sha256:104a3c21a04161f7 -->
 <!-- i18n-languages:start -->
 [English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-TW.md) · [简体中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-CN.md) · [日本語](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ja.md) · Español · [한국어](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ko.md) · [Português (Brasil)](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.pt-BR.md)
 <!-- i18n-languages:end -->
@@ -33,7 +33,7 @@ runthere es una herramienta de línea de comandos, así que también puedes escr
 runthere run -o model/ -- python3 train.py
 ```
 
-> **Estado:** versión 0.1.2; los comandos todavía pueden cambiar. Funciona en Linux y macOS, y tiene un cliente para Windows.
+> **Estado:** versión 0.1.3; los comandos todavía pueden cambiar. Funciona en Linux y macOS, y tiene un cliente para Windows.
 
 ![Dos terminales: runthere serve en el equipo de sobremesa muestra un código de emparejamiento; en el portátil, runthere pair lo recibe y runthere run ejecuta los tests en el sobremesa y trae de vuelta el informe.](https://raw.githubusercontent.com/ApoorvSaxena0109/runthere/main/docs/assets/demo.svg)
 
@@ -85,7 +85,7 @@ runthere serve
 Muestra su dirección y un código de emparejamiento de un solo uso:
 
 ```text
-runthere 0.1.2 is sharing this machine (laptop)
+runthere 0.1.3 is sharing this machine (laptop)
   address      192.168.1.42   port 7722
   isolation    none: jobs run as you
   fingerprint  0e0f51542e74c985...

@@ -4,6 +4,10 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-27
+
+**Upgrade both machines.** Several fixes, among them the one that keeps `run --workspace` from deleting a file you add to `.runthereignore`, need the new version on the computer you work on and on the worker. Upgrade with `pipx upgrade runthere`, `uv tool upgrade runthere` or `brew upgrade runthere`, then restart `runthere serve`.
+
 ### Added
 
 - The README is now also in Korean and Brazilian Portuguese. Thanks to [Song-d-s](https://github.com/Song-d-s) ([#253](https://github.com/ApoorvSaxena0109/runthere/pull/253)) and [0lucasf](https://github.com/0lucasf) ([#260](https://github.com/ApoorvSaxena0109/runthere/pull/260)).
@@ -196,6 +200,7 @@ First release.
 - The worker needs Linux or macOS. Windows can only be the client.
 - Memory and CPU limits without Docker need Linux with systemd and delegated cgroup controllers. macOS has neither.
 
+[0.1.3]: https://github.com/ApoorvSaxena0109/runthere/releases/tag/v0.1.3
 [0.1.2]: https://github.com/ApoorvSaxena0109/runthere/releases/tag/v0.1.2
 [0.1.1]: https://github.com/ApoorvSaxena0109/runthere/releases/tag/v0.1.1
 [0.1.0]: https://github.com/ApoorvSaxena0109/runthere/releases/tag/v0.1.0
