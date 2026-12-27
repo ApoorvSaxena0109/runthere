@@ -67,9 +67,25 @@ def first_job() -> str:
     return FIRST_JOB_WINDOWS if portable.WINDOWS else FIRST_JOB
 
 
+mid_line = False  # the last job output written did not end its line
+
+
 def say(message: str = "") -> None:
     """Messages from runthere go to stderr, so stdout carries only job output."""
+    global mid_line
+    if mid_line:  # in a terminal or a combined log, do not continue the job's line
+        print(file=sys.stderr)
+        mid_line = False
     print(message, file=sys.stderr, flush=True)
+
+
+def show(data: bytes) -> None:
+    """Write a job's output to stdout, byte for byte."""
+    global mid_line
+    if data:
+        sys.stdout.buffer.write(data)
+        sys.stdout.buffer.flush()
+        mid_line = not data.endswith(b"\n")
 
 
 def ask(prompt: str) -> str:
@@ -797,14 +813,11 @@ def follow(worker: Worker, job_id: str, again: str,
         seen = (seen + data)[-SEEN_BYTES:]
         if state == "queued" and not said:
             said = say_queued(job_id)
-        if data:
-            sys.stdout.buffer.write(data)
-            sys.stdout.buffer.flush()
+        show(data)
         if state in FINISHED:
             # The worker reads the state before the log, so a short chunk is the last one.
             if short:
-                separator = "\n" if seen and not seen.endswith(b"\n") else ""
-                say(f"{separator}runthere: job {job_id} {outcome(state, code)}")
+                say(f"runthere: job {job_id} {outcome(state, code)}")
                 return state, exit_status(state, code)
         if worker.out_of_time():
             return state, None
@@ -1373,8 +1386,7 @@ def print_tail(worker: Worker, job_id: str, lines: int) -> tuple[int, bytes]:
             start = data.rfind(b"\n", 0, start)
             if start < 0:
                 break
-        sys.stdout.buffer.write(data[start + 1:])
-        sys.stdout.buffer.flush()
+        show(data[start + 1:])
     return end, data[-SEEN_BYTES:]
 
 
@@ -1550,7 +1562,7 @@ def cmd_logs(args) -> int:
         offset = 0
         while True:
             data, offset, state, _ = worker.read_log(args.job_id, offset, wait=0)
-            sys.stdout.buffer.write(data)
+            show(data)
             # A short read means we have caught up with a job that is still writing.
             if len(data) < LOG_CHUNK:
                 return 0
