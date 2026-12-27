@@ -19,7 +19,7 @@ import time
 import unicodedata
 from dataclasses import dataclass, field
 from itertools import chain
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from . import OutOfTime, RunthereError, Unreachable, blobs, manifest, portable, upload
 
@@ -103,6 +103,12 @@ def check_job_id(job_id) -> str:
 def requested(path: str) -> str:
     """A path as it was typed for -o or pull, in the form the manifest uses."""
     pure = PurePosixPath(portable.typed_path(path))
+    if portable.WINDOWS:
+        if pure.is_absolute() or PureWindowsPath(path).drive:
+            raise RunthereError(f"give a path relative to the project, not {path!r}", "usage")
+        if "*" in path or "?" in path:
+            raise RunthereError(f"cannot download {path!r}: patterns are not supported. Name a file or folder instead",
+                                "usage")
     if pure.is_absolute() or ".." in pure.parts or not pure.parts:
         raise RunthereError(f"name a file or folder inside the project, not {path!r}", "usage")
     problem = portable.name_problem(pure.as_posix())

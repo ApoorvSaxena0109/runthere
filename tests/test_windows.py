@@ -122,6 +122,15 @@ class NameRuleTests(unittest.TestCase):
         self.assertIn("--into C:/me/project",
                       report.wait_command("abc", None, ["a"], "C:\\me\\project"))
 
+    def test_requested_paths_explain_windows_drive_unc_and_wildcard_errors(self):
+        for typed in (r"C:\data\x", r"C:x", r"\\server\share\x"):
+            with self.subTest(typed=typed), self.assertRaisesRegex(RunthereError, "relative to the project"):
+                download.requested(typed)
+        for typed in ("out/*.txt", r"out\job?.log"):
+            with self.subTest(typed=typed), self.assertRaisesRegex(
+                    RunthereError, "patterns are not supported. Name a file or folder"):
+                download.requested(typed)
+
     def test_closed_pipe(self):
         self.assertTrue(portable.closed_pipe(OSError(22, "Invalid argument")))
         self.assertTrue(portable.closed_pipe(BrokenPipeError()))
