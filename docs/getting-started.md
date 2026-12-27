@@ -88,6 +88,8 @@ brew upgrade runthere
 
 Commands may still change between versions, so install the same code on both machines.
 
+If you installed the agent instructions, run `runthere agent install` again on each machine where you used it. Upgrading the package leaves installed copies unchanged. Repeat `runthere agent install --project` from each project root and `runthere agent install --dir DIR` for each custom skills folder you used.
+
 A worker that is already running keeps the old code until it is restarted. After upgrading the worker:
 
 - If you started `runthere serve` in a terminal, stop it with Ctrl+C and start it again.
