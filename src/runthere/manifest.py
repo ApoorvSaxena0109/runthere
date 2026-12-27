@@ -21,7 +21,8 @@ from .store import home, private_dir, write_json
 
 # Files that usually hold secrets.
 SECRETS = (
-    ".env", ".env.*", "*.pem", "*.key", "id_rsa*", "id_ed25519*",
+    ".env", ".env.*", "*.pem", "*.key", "id_rsa*", "id_dsa*", "id_ecdsa*", "id_ed25519*",
+    "*.p12", "*.pfx", "*.ppk",
     ".ssh", ".aws", ".netrc", ".npmrc", ".pypirc", ".runthere",
 )
 # Version control, local environments, caches and secrets.

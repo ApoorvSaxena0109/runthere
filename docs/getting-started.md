@@ -217,7 +217,7 @@ Never sent:
 - `.git`, `.hg`, `.svn`, `.DS_Store`, `node_modules`, `.venv`, `venv`
 - Any subfolder containing a `pyvenv.cfg` file or a `conda-meta/` directory, whatever the environment is called
 - caches: `__pycache__`, `*.pyc`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`
-- files that usually hold secrets: `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`, `.ssh`, `.aws`, `.netrc`, `.npmrc`, `.pypirc`
+- files that usually hold secrets: `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`, `*.p12`, `*.pfx`, `*.ppk`, `.ssh`, `.aws`, `.netrc`, `.npmrc`, `.pypirc`
 - runthere's own `.runthere` folder and partial downloads
 - symbolic links and special files
 

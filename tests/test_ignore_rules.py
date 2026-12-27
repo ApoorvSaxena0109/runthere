@@ -108,6 +108,14 @@ class SpellingTests(Project):
             self.assertEqual(self.sent(), ["data/1", "out/cache/1", "src/main.py"])
 
 
+class PrivateKeyTests(Project):
+    def test_additional_private_key_files_are_not_uploaded(self):
+        for name in ("id_dsa", "id_dsa_work", "id_ecdsa", "id_ecdsa_work", "bundle.p12",
+                     "bundle.pfx", "deploy.ppk", "ordinary.txt"):
+            self.write(name)
+        self.assertEqual(self.sent(), ["ordinary.txt"])
+
+
 class CapitalsTests(Project):
     NAMES = (".ENV", ".Env.local", "server.KEY", "cert.PEM", "ID_RSA", ".SSH/config",
              ".Aws/credentials", ".NETRC", "kept.txt")

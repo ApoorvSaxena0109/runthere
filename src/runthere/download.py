@@ -40,7 +40,8 @@ VERSION_CONTROL = frozenset({".git", ".hg", ".svn", "git~1"})
 # names that start with a dot.
 PROTECTED = ("claude.md", "claude.local.md", "agents.md", "agents.override.md", "gemini.md",
              "agent.md", "qwen.md", "opencode.json", "opencode.jsonc",
-             "*.pem", "*.key", "id_rsa*", "id_ed25519*")
+             "*.pem", "*.key", "id_rsa*", "id_dsa*", "id_ecdsa*", "id_ed25519*",
+             "*.p12", "*.pfx", "*.ppk")
 
 
 @dataclass
