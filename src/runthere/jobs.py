@@ -571,30 +571,38 @@ class JobManager:
                     job = self.jobs.get(job_id)
                     if job:
                         job.update(state="failed", exit_code=127, finished=time.time())
-            finally:
-                self._release_token(token_id)
 
     def _process(self, job_id: str, token_id: str) -> None:
+        job = None
+        try:
+            job = self._start(job_id)
+        finally:
+            # Once only: as soon as this job has started, another thread may hold the token.
+            self._release_token(token_id, started=job is not None)
+        if job:
+            self._run(job)
+
+    def _start(self, job_id: str) -> dict | None:
+        """Mark the job running, or None if it must not start."""
         # While the owner has paused the worker, or it runs on a battery it must not use,
         # this thread holds the job it took.
         while True:
             if not owner.wait_until_resumed(self.control, lambda: self.closing):
-                return  # still queued
+                return None  # still queued
             if not self.holding_for_power():
                 break
             if self.closing:
-                return
+                return None
             time.sleep(0.2)
         with self.lock:
             job = self.jobs.get(job_id)
             if self.closing or not job or job["state"] != "queued":
-                return
+                return None
             if not self.is_active(job["token_id"]):
                 self._cancel_inactive(job)
-                return
+                return None
             self._update(job, state="running", started=time.time())
-            self._release_token(token_id, started=True)
-        self._run(job)
+        return job
 
     def _fail(self, job_id: str, exc: Exception) -> None:
         job = self.jobs.get(job_id)
