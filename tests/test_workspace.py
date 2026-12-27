@@ -256,6 +256,16 @@ class RunTests(Case):
                                  "src/__pycache__/"])
         self.assertIn("and 2 more", cli.left_out_text([str(n) for n in range(8)]))
 
+    def test_negation_like_ignore_rules_warn_once_without_reincluding_files(self):
+        self.put(".runthereignore", "!.env\n  !.env.example\n")
+        self.put(".env.example", "do not upload")
+        code, out, err = self.invoke("--", "sh", "-c", "test ! -e .env.example && echo kept-out")
+        self.assertEqual(code, 0, err)
+        self.assertIn("kept-out", out)
+        self.assertIn("not uploaded (ignore rules): .env.example", err)
+        self.assertEqual(err.count(".runthereignore: lines starting with ! do not override ignore rules"), 1)
+
+
 class LeftOutNameTests(unittest.TestCase):
     def test_a_worker_gets_tags_of_ignored_paths_and_matches_them_by_folder(self):
         left_out = {manifest.tag("notes/private.txt"), manifest.tag("data/")}

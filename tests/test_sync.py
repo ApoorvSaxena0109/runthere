@@ -55,8 +55,8 @@ class SyncCase(WorkerCase):
         """Change the project once the client has listed it, before anything is sent."""
         original = manifest.scan
 
-        def scan(*args):
-            result = original(*args)
+        def scan(*args, **kwargs):
+            result = original(*args, **kwargs)
             change()
             return result
 
