@@ -463,40 +463,32 @@ def _claim(partial: Path):
     return handle
 
 
-def _remove_old_partials(plan: _Wanted) -> None:
-    """Remove unlocked partial downloads for this exact file name."""
-    name = plan.target.name
+def _remove_old_partials(targets: list) -> None:
+    """Remove the unlocked partial downloads left for these files, whatever their hash."""
     room = manifest.MAX_NAME - len(f"..{'0' * 12}{PART_SUFFIX}")
-    # The on-disk name is truncated for long targets. Its prefix cannot identify
-    # one exact target then, so leave those partials for the user to remove.
-    if len(name.encode("utf-8")) > room:
-        return
-    prefix, suffix = f".{name}.", PART_SUFFIX
+    folders: dict = {}
+    for target in targets:
+        # A longer name is cut short on disk, where its partials cannot be told apart
+        # from another file's: those are left for the user to remove.
+        if len(target.name.encode("utf-8", "surrogateescape")) <= room:
+            folders.setdefault(target.parent, set()).add(target.name)
+    partial = re.compile(r"\.(.+)\.[0-9a-f]{12}" + re.escape(PART_SUFFIX), re.DOTALL)
+    for folder, names in folders.items():
+        try:
+            # One listing for all the files of a folder, which may hold thousands.
+            for candidate in folder.iterdir():
+                found = partial.fullmatch(candidate.name)
+                if found and found[1] in names:
+                    _remove_if_unused(candidate)
+        except OSError:
+            continue  # best-effort: the verified results are already in place
+
+
+def _remove_if_unused(partial: Path) -> None:
     try:
-        candidates = plan.target.parent.iterdir()
-        for candidate in candidates:
-            if not candidate.name.startswith(prefix) or not candidate.name.endswith(suffix):
-                continue
-            digest = candidate.name[len(prefix):-len(suffix)]
-            if len(digest) != 12 or any(c not in "0123456789abcdef" for c in digest):
-                continue
-            try:
-                handle = _claim(candidate)
-            except (OSError, _Conflict):
-                # A running download owns its partial; do not interrupt it.
-                continue
-            try:
-                try:
-                    path_info = os.lstat(candidate)
-                    open_info = os.fstat(handle.fileno())
-                    if (path_info.st_dev, path_info.st_ino) == (open_info.st_dev, open_info.st_ino):
-                        candidate.unlink()
-                except OSError:
-                    pass
-            finally:
-                handle.close()
-    except OSError:
-        # Cleanup is best-effort after the verified result is already in place.
+        with _claim(partial):  # a running download holds the lock: leave it alone
+            partial.unlink()
+    except (OSError, _Conflict):
         return
 
 
@@ -634,7 +626,6 @@ def _receive(response, plan: _Wanted, offset: int, deadline: float | None,
         except _Conflict:
             partial.unlink(missing_ok=True)
             raise
-    _remove_old_partials(plan)
     return True
 
 
@@ -653,54 +644,59 @@ def _fetch(worker, job_id: str, plans: list, report: Report, cache: manifest.Sta
            deadline: float | None) -> None:
     pending = list(plans)
     stalls, restarted = 0, set()
-    while pending:
-        batch = _batch(pending)
-        offsets = [_kept(plan) for plan in batch]
-        entries = [[plan.path, offset] for plan, offset in zip(batch, offsets)]
-        progress = False
-        try:
-            connection, response = upload._wait_turn(worker.fetch, job_id, entries)
+    placed: list = []
+    try:
+        while pending:
+            batch = _batch(pending)
+            offsets = [_kept(plan) for plan in batch]
+            entries = [[plan.path, offset] for plan, offset in zip(batch, offsets)]
+            progress = False
             try:
-                for plan, offset in zip(batch, offsets):
-                    try:
-                        if _receive(response, plan, offset, deadline, plans):
-                            report.written.append(plan.path)
-                            cache.record_download(plan.path, plan.sha256)
-                        elif plan.path in restarted:
-                            raise RunthereError(f"{printable(plan.path)} did not arrive intact; "
-                                                "nothing was written to it", "transfer")
-                        else:
-                            restarted.add(plan.path)  # once more, from the start
-                            continue
-                    except _Conflict as exc:
-                        report.conflicts.append((plan.path, str(exc)))
-                    except (_Cut, OutOfTime):
-                        progress = progress or _kept(plan) > offset
-                        raise
-                    pending.remove(plan)
-                    progress = True
+                connection, response = upload._wait_turn(worker.fetch, job_id, entries)
                 try:
-                    extra = response.read1(1)
-                except (OSError, http.client.HTTPException):
-                    extra = b""  # everything asked for is here already
-                if extra:
-                    raise RunthereError("the worker sent more than was asked for", "transfer")
-            finally:
-                connection.close()
-        except (_Cut, Unreachable, OutOfTime) as exc:
-            if isinstance(exc, OutOfTime) or (deadline is not None and time.monotonic() >= deadline):
-                raise OutOfTime(progress=bool(report.written) or progress) from None
-            stalls = 0 if progress else stalls + 1
-            away = isinstance(exc, Unreachable)
-            if stalls >= (AWAY if away else STALLS):
-                why = ("What arrived is kept" if away
-                       else "The file may have changed on the worker")
-                raise RunthereError(
-                    f"the download of {printable(pending[0].path)} was cut off ({exc}). "
-                    f"{why}; run `runthere pull` again", "transfer"
-                ) from None
-            worker.retrying()
-            time.sleep(min(3, max(1, stalls)))
+                    for plan, offset in zip(batch, offsets):
+                        try:
+                            if _receive(response, plan, offset, deadline, plans):
+                                report.written.append(plan.path)
+                                placed.append(plan.target)
+                                cache.record_download(plan.path, plan.sha256)
+                            elif plan.path in restarted:
+                                raise RunthereError(f"{printable(plan.path)} did not arrive intact; "
+                                                    "nothing was written to it", "transfer")
+                            else:
+                                restarted.add(plan.path)  # once more, from the start
+                                continue
+                        except _Conflict as exc:
+                            report.conflicts.append((plan.path, str(exc)))
+                        except (_Cut, OutOfTime):
+                            progress = progress or _kept(plan) > offset
+                            raise
+                        pending.remove(plan)
+                        progress = True
+                    try:
+                        extra = response.read1(1)
+                    except (OSError, http.client.HTTPException):
+                        extra = b""  # everything asked for is here already
+                    if extra:
+                        raise RunthereError("the worker sent more than was asked for", "transfer")
+                finally:
+                    connection.close()
+            except (_Cut, Unreachable, OutOfTime) as exc:
+                if isinstance(exc, OutOfTime) or (deadline is not None and time.monotonic() >= deadline):
+                    raise OutOfTime(progress=bool(report.written) or progress) from None
+                stalls = 0 if progress else stalls + 1
+                away = isinstance(exc, Unreachable)
+                if stalls >= (AWAY if away else STALLS):
+                    why = ("What arrived is kept" if away
+                           else "The file may have changed on the worker")
+                    raise RunthereError(
+                        f"the download of {printable(pending[0].path)} was cut off ({exc}). "
+                        f"{why}; run `runthere pull` again", "transfer"
+                    ) from None
+                worker.retrying()
+                time.sleep(min(3, max(1, stalls)))
+    finally:  # also when a later file stops the download
+        _remove_old_partials(placed)
 
 
 def download(worker, job_id: str, destination: Path, paths=(), changed: bool = False,
