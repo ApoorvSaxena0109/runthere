@@ -10,6 +10,8 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 - `run --json` includes capped lists and total counts of ignored and skipped upload paths in `data.project`.
 
 - `worker status` shows the running worker's version and suggests a restart when it differs from the installed command.
+- `check` shows how long each worker keeps finished jobs. `run` and `wait` also mention it when you leave changes on the worker.
+
 - `runthere help` and `runthere help COMMAND` work like `--help`. Thanks to [MFTTT11](https://github.com/MFTTT11) ([#241](https://github.com/ApoorvSaxena0109/runthere/pull/241)).
 - `check` reports the versions of `git`, `uv` and `ffmpeg`. Thanks to [MFTTT11](https://github.com/MFTTT11) ([#242](https://github.com/ApoorvSaxena0109/runthere/pull/242)).
 - `worker status` shows the disk space that each token uses. Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#247](https://github.com/ApoorvSaxena0109/runthere/pull/247)).
