@@ -138,10 +138,12 @@ def saved_worker(config: dict, name: str, override: bool | None = None) -> Worke
         with contextlib.suppress(OSError):  # only a convenience
             put_first(name, (host, port))
 
+    find = portable.join_command(["runthere", "find", name])
+    change = portable.join_command(["runthere", "address", name])
     worker = Worker(entry["token"], address, addresses=reach.saved(entry), on_move=moved,
-                    hint=f"If its address changed: `runthere find {shlex.quote(name)}` (searches "
+                    hint=f"If its address changed: `{find}` (searches "
                          "the local network, so an agent asks its user first), or "
-                         f"`runthere address {shlex.quote(name)} <address>`.")
+                         f"`{change} <address>`.")
     if address:  # finding or setting the saved address would change nothing now
         worker.hint = ADDRESS_REPLACED
     worker.notice = lambda text: say(f"runthere: {text}")
@@ -531,8 +533,8 @@ def cmd_pair(args) -> int:
     # Not printed: a terminal log, a recording or an agent reading this would keep it.
     # Without --host, `token` prints the one in the environment if there is one.
     plain = load_hosts()["default"] == name and not os.environ.get("RUNTHERE_TOKEN")
-    which = "" if plain else f" --host {shlex.quote(name)}"
-    say(f"Its token is saved on this computer. `runthere token{which}` prints it, should you need "
+    command = portable.join_command(["runthere", "token"] + ([] if plain else ["--host", name]))
+    say(f"Its token is saved on this computer. `{command}` prints it, should you need "
         "it elsewhere; keep it secret.")
     say(f"\nNext, try it from an empty folder:\n    {first_job()}")
     say("Compare the two machines:  runthere check")
@@ -697,11 +699,12 @@ def cmd_find(args) -> int:
             f"{', '.join(map(str, ports))}. Each address gets a TLS greeting and nothing else.")
         found = reach.search(fingerprint, ports, networks)
     if not found:
+        change = portable.join_command(["runthere", "address", name])
         raise RunthereError(
             f"'{name}' was not found. Check that `runthere serve` is running there and listens "
             "on the network (not only 127.0.0.1), and that its firewall lets this computer in. "
             "On another network, give --network, or set the address: "
-            f"runthere address {shlex.quote(name)} <address>", "unreachable")
+            f"{change} <address>", "unreachable")
     put_first(name, found)
     say(f"'{name}' is at {reach.text(found)}; saved.")
     return 0
