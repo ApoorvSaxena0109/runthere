@@ -1,4 +1,4 @@
-<!-- i18n-source: README.md sha256:bf6d0a8b7f50b78b -->
+<!-- i18n-source: README.md sha256:eaafde05fdc9067f -->
 <!-- i18n-languages:start -->
 [English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-TW.md) · [简体中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-CN.md) · [日本語](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ja.md) · [Español](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.es.md) · 한국어 · [Português (Brasil)](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.pt-BR.md)
 <!-- i18n-languages:end -->
@@ -147,7 +147,7 @@ Windows PowerShell이나 명령 프롬프트에서는 일부 명령어가 그대
 | 현재 컴퓨터와 워커 비교하기 | `runthere check` |
 | 작업 목록 보기 | `runthere jobs` |
 
-- **전송되는 파일:** 현재 폴더가 전송되며, 첫 실행 이후에는 바뀐 파일만 보냅니다. `.git`, `node_modules`, 가상 환경, 캐시, `.ssh`, `.aws`와 이름이 `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`, `.netrc`, `.npmrc`, `.pypirc`인 파일은 제외됩니다. 그 외의 비밀 파일이나 키 파일은 `.runthereignore`에 적어 두지 않으면 업로드됩니다.
+- **전송되는 파일:** 현재 폴더가 전송되며, 첫 실행 이후에는 바뀐 파일만 보냅니다. `.git`, `.hg`, `.svn`, `node_modules`, 가상 환경(`pyvenv.cfg` 파일이나 `conda-meta/` 디렉터리가 있는 폴더 포함), 캐시, `.ssh`, `.aws`와 이름이 `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`, `.netrc`, `.npmrc`, `.pypirc`인 파일은 제외됩니다. 그 외의 비밀 파일이나 키 파일은 `.runthereignore`에 적어 두지 않으면 업로드됩니다.
 - **돌아오는 파일:** 요청한 파일만 가져옵니다. 그사이에 직접 수정한 파일은 덮어쓰지 않습니다.
 - **소프트웨어:** 작업은 워커에 설치된 프로그램을 사용합니다. `runthere serve`를 실행하기 *전에* 가상 환경을 활성화하거나, [Docker를 사용](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#run-jobs-in-docker)하세요.
 - **Ctrl+C**를 누르면 작업이 취소되며, 워커에 닿지 않아 취소할 수 없으면 그 사실을 알려줍니다. 단순히 연결이 끊겼다고 작업이 취소되지는 않습니다.
