@@ -321,6 +321,28 @@ class FlagTests(unittest.TestCase):
             self.assertEqual(self.control.report()["server"]["port"], 7722)
         self.assertFalse(self.control.is_serving())
 
+    def test_status_shows_the_running_version_and_warns_on_mismatch(self):
+        path = self.control.running_path
+        path.write_text(json.dumps({"version": "0.0.0-old"}))
+        stopped = owner.render(self.control.report())
+        self.assertNotIn("0.0.0-old", stopped)
+        self.assertNotIn("restart", stopped)
+        with serve_lock(self.directory):
+            text = owner.render(self.control.report())
+            self.assertIn("0.0.0-old", text.splitlines()[0])
+            self.assertIn(owner.__version__, text)
+            self.assertIn("restart the worker", text)
+
+            self.control.mark_running("localhost", 7722)
+            current = owner.render(self.control.report())
+            self.assertIn(owner.__version__, current.splitlines()[0])
+            self.assertNotIn("restart", current)
+
+            path.write_text(json.dumps({"pid": 123}))
+            unknown = owner.render(self.control.report())
+            self.assertNotIn("version", unknown)
+            self.assertNotIn("restart", unknown)
+
     def test_a_probe_does_not_make_serve_think_another_runs(self):
         (self.directory / "serve.lock").touch()
         with open(self.directory / "serve.lock") as probe:

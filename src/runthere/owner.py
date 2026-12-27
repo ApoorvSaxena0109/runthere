@@ -647,11 +647,15 @@ class Control:
                 notes.append(f"the size of {name} is a minimum: not everything could be counted")
         disk["jobs"] += disk.pop("workspaces")  # a running job's files may be there
         disk_by_token(self.directory, tokens, deadline, notes)
+        server = self.running_info(notes) if serving else None
+        if server and server["version"] and server["version"] != __version__:
+            notes.append(f"the worker runs version {server['version']} but this command is "
+                         f"version {__version__}; restart the worker to use the installed version")
         notes[:] = dict.fromkeys(notes)  # one folder after another says the same
         service = service_file()
         return {
             "state_dir": str(self.directory), "serving": serving,
-            "server": self.running_info(notes) if serving else None,
+            "server": server,
             "stopping": serving and self.stop_requested(),
             "paused": self.paused(), "pairing": pairing, "tokens": tokens, "jobs": jobs,
             "disk": disk, "service": None if service is None else str(service),
@@ -715,6 +719,8 @@ def render(report: dict) -> str:
         age = f" ({duration(time.time() - since)})" if since else ""
         serving = (f"yes: PID {server['pid']}, since {when(since)}{age}, "
                    f"listening on {server['bind']} port {server['port']}")
+        if server.get("version"):
+            serving += f", version {server['version']}"
     else:
         serving = "yes (no details recorded)"
     if report["stopping"]:
