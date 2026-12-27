@@ -174,8 +174,13 @@ def cannot_enforce(limits: Limits, docker_image: str | None, env: dict,
         return ("this system has no way to hold a job and everything it starts to a memory or "
                 f"CPU limit. {instead}")
     program = find_systemd_run()
-    if not program or not (CGROUP_ROOT / "cgroup.controllers").exists():
+    controllers = CGROUP_ROOT / "cgroup.controllers"
+    if not program or not controllers.exists():
         return f"{names} needs systemd and cgroup v2, which this system does not have. {instead}"
+    if limits.memory_mb and "memory" not in controllers.read_text().split():
+        return ("the kernel does not offer the memory controller that --max-memory-mb needs. It may "
+                "need enabling on the boot command line (for example `cgroup_enable=memory`), then "
+                "a restart. Use --docker IMAGE, or leave out --max-memory-mb.")
     try:
         done = subprocess.run([*scope(limits, program), "/bin/sh", "-c", PROBE], env=env,
                               stdin=subprocess.DEVNULL, capture_output=True, text=True,
