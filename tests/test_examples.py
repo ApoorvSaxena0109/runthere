@@ -93,6 +93,14 @@ class ExampleTests(unittest.TestCase):
                              "(sizes.py fixed on the client)", "1 of 2 files", "succeeded",
                              "[exit 0]")
 
+    @unittest.skipUnless(shutil.which("make"), "needs make")
+    def test_incremental_build(self):
+        output = self.run_example("incremental-build")
+        self.assertEqual(output.count("cp heading.txt heading.out"), 1)
+        self.assert_in_order(output, "cp heading.txt heading.out", "cp body.txt body.out",
+                             "[exit 0]", "(body.txt updated on the client)", "cp body.txt body.out",
+                             "[exit 0]", "$ cat result.txt", "Shopping list", "Pears", "[exit 0]")
+
     def test_long_job(self):
         output = self.run_example("long-job")
         self.assert_in_order(output, "step 3/12", "[client gone, exit 129]", "running",
@@ -135,7 +143,7 @@ class ExampleTests(unittest.TestCase):
 
     def test_every_example_is_covered_and_linked(self):
         names = sorted(path.parent.name for path in EXAMPLES.glob("*/run.sh"))
-        self.assertEqual(names, ["container-for-agent-code", "linux-tests-from-laptop",
+        self.assertEqual(names, ["container-for-agent-code", "incremental-build", "linux-tests-from-laptop",
                                  "long-analysis", "long-job", "several-workers",
                                  "uv-project"])
         index = (EXAMPLES / "README.md").read_text(encoding="utf-8")
