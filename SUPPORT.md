@@ -1,6 +1,6 @@
 # Support
 
-Thanks for using runthere. Please check the README and documentation, then search the existing issues before opening a new one.
+Thanks for using runthere. Please check the [README](README.md) and [troubleshooting](docs/troubleshooting.md), then search the [existing issues](https://github.com/ApoorvSaxena0109/runthere/issues?q=is%3Aissue) before opening a new one.
 
 If you still need help, open an issue with:
 
@@ -12,4 +12,6 @@ If you still need help, open an issue with:
 - the expected result and the actual result
 - relevant logs or error messages, with secrets and personal data removed
 
-For a possible security problem, follow SECURITY.md instead of posting details in a public issue.
+Issues are public. Do not paste tokens (`rt_...`) or pairing codes.
+
+For a possible security problem, follow [SECURITY.md](SECURITY.md) instead of posting details in a public issue.
