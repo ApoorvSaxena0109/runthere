@@ -612,6 +612,33 @@ class ClientCommandTests(unittest.TestCase):
         self.ok("pair", "--ip", "127.0.0.1", "--port", self.port, "--name", name,
                 "--code", self.server.auth.create_code())
 
+    def test_bad_address_leaves_all_saved_addresses_alone(self):
+        self.pair_as("box")
+        before = self.ok("address", "box").stdout
+        for bad in ("localhost:abc", "localhost:", "[::1]:47921", ":7722", "localhost:65536"):
+            with self.subTest(address=bad):
+                result = self.cli("address", "box", "localhost", bad)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("host:port", result.stderr)
+                self.assertEqual(self.ok("address", "box").stdout, before)
+        self.ok("address", "box", "localhost")
+        self.assertEqual(self.ok("address", "box").stdout.strip(), f"localhost:{self.port}")
+
+    def test_pair_rejects_a_username_before_connecting(self):
+        result = self.cli("pair", "--ip", "user@127.0.0.1", "--code", "AAAA-AAAA")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("leave out user@", result.stderr)
+
+    def test_address_override_accepts_a_pasted_url_but_still_needs_a_port(self):
+        token = self.pair()
+        address = f"http://127.0.0.1:{self.port}/"
+        with mock.patch.dict(os.environ, RUNTHERE_ADDRESS=address):
+            worker = cli.saved_worker({"hosts": {"box": {"token": token}}, "default": "box"}, "box")
+        self.assertEqual(worker.addresses, [("127.0.0.1", int(self.port))])
+        for bad in ("localhost", "localhost:abc", "https://host:443/path", "localhost:" + "1" * 5000):
+            with self.assertRaisesRegex(RunthereError, "host:port"):
+                cli.Worker(token, bad)
+
     def test_pair_login_status_and_hosts(self):
         token = self.pair()
         self.assertTrue(token.startswith("rt_"))

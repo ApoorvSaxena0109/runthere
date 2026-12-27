@@ -24,7 +24,7 @@ from . import (DEFAULT_PORT, OutOfTime, RunthereError, __version__, access, agen
                download, limits, owner, portable, reach, records, report, security, service, system)
 from .auth import WorkerAuth
 from .awake import Keeper
-from .client import ADDRESS_REPLACED, Unreachable, Worker, pair
+from .client import ADDRESS_REPLACED, Unreachable, Worker, pair, split_address
 from .jobs import (DOCKER_NETWORKS, FINISHED, SECRET_NAME, docker_notes, find_docker,
                    job_environment)
 from .hosts import (changing_hosts, client_secret, load_hosts, plain_name, put_first, require_host,
@@ -474,17 +474,6 @@ def warn_visible(advice: str) -> None:
         + advice)
 
 
-def split_address(text: str, port: int) -> tuple[str, int]:
-    """`serve` shows an address and a port; people also paste them as one, or as a URL."""
-    text = re.sub(r"^https?://", "", text.strip()).rstrip("/")
-    found = re.fullmatch(r"([^:]+):([0-9]+)", text)  # not an IPv6 address
-    if not found:
-        return text, port
-    if not 0 < int(found[2]) < 65536:
-        raise RunthereError(f"there is no port {found[2]}; a port is 1 to 65535", "usage")
-    return found[1], int(found[2])
-
-
 def pair_and_save(ip: str, port: int, code: str, label: str, secret: str,
                   wanted: str | None) -> tuple[str, str, dict]:
     """Trade a code for a token and save it: (saved name, token, the worker's answer)."""
@@ -640,12 +629,7 @@ def cmd_address(args) -> int:
         for address in reach.saved(entry):
             print(reach.text(address))
         return 0
-    wanted = []
-    for given in args.addresses:
-        address = split_address(given, details["port"])
-        if not address[0] or not address[0].isprintable() or set(address[0]) & set(" /@"):
-            raise RunthereError(f"not an address: {given!r}", "usage")
-        wanted.append(address)
+    wanted = [split_address(given, details["port"]) for given in args.addresses]
     wanted = list(dict.fromkeys(wanted)) or reach.defaults(entry["token"], entry.get("hostname"))
     # Asked before anything is written; only the certificate is looked at.
     answers = [(address, reach.probe(address, details["fingerprint"], timeout=5))

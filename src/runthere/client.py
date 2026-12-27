@@ -227,6 +227,25 @@ def _plain_job(job):
     return plain
 
 
+def split_address(text: str, port: int | None = None) -> tuple[str, int]:
+    """Read a worker address, requiring an explicit port for RUNTHERE_ADDRESS."""
+    text = re.sub(r"^https?://", "", text.strip(), flags=re.I).rstrip("/")
+    host, separator, number = text.partition(":")
+    if "@" in text:
+        raise RunthereError("leave out user@ from the worker address", "usage")
+    if "[" in text or "]" in text or ":" in number:
+        raise RunthereError("use a hostname or IPv4 address for host:port", "usage")
+    if not host or not host.isprintable() or re.search(r"[\s/\\?#]", host):
+        raise RunthereError("not an address: use host:port without a path", "usage")
+    if not separator and port is not None:
+        return host, port
+    if not re.fullmatch(r"[0-9]{1,5}", number) or not 0 < int(number) < 65536:
+        source = "RUNTHERE_ADDRESS" if port is None else "the worker address"
+        raise RunthereError(f"{source} must look like host:port, with a port from 1 to 65535",
+                            "usage")
+    return host, int(number)
+
+
 class Worker:
     deadline: float | None = None  # when the caller stops waiting (monotonic)
     contacted = False  # whether it has answered at all
@@ -243,12 +262,7 @@ class Worker:
         details = security.decode_token(token)
         self.addresses = list(addresses or [(details["host"], details["port"])])
         if address:
-            host, separator, port = address.rpartition(":")
-            if not (separator and port.isascii() and port.isdigit() and len(port) <= 5
-                    and 0 < int(port) < 65536):
-                raise RunthereError("RUNTHERE_ADDRESS must look like host:port, such as "
-                                    "192.168.1.42:7722", "usage")
-            self.addresses = [(host, int(port))]
+            self.addresses = [split_address(address)]
         self.host, self.port = self.addresses[0]
         self.on_move, self.hint = on_move, "" if address else hint
         self.fingerprint = details["fingerprint"]
