@@ -433,26 +433,28 @@ class Control:
         return taken
 
     def active_jobs(self) -> set[str] | None:
-        """Job IDs the current server still owns, including uploads in progress."""
+        """Job IDs the current server still owns, including uploads in progress. None if
+        that cannot be told: the server that runs may be an older one that keeps no
+        markers, as after an upgrade without a restart, or it is still starting."""
+        stamp = _load(self.active_jobs_path / "server")[0]
+        running = self.running_info()
+        if not (running and isinstance(stamp, dict) and stamp.get("pid") == running["pid"]):
+            return None
         try:
             return {name for name in os.listdir(self.active_jobs_path) if JOB_ID.fullmatch(name)}
-        except FileNotFoundError:
-            return set()
         except OSError:
             return None
 
     def clear_active_jobs(self) -> None:
-        """Discard markers left by the server that held the lock before this one."""
-        try:
-            names = os.listdir(self.active_jobs_path)
-        except FileNotFoundError:
-            return
-        except OSError:
-            return
-        for name in names:
-            if JOB_ID.fullmatch(name):
-                with contextlib.suppress(OSError):
-                    (self.active_jobs_path / name).unlink()
+        """Discard markers left by the server that held the lock before this one, and
+        note which process writes them from now on."""
+        with contextlib.suppress(OSError):
+            for name in os.listdir(self.active_jobs_path):
+                if JOB_ID.fullmatch(name):
+                    with contextlib.suppress(OSError):
+                        (self.active_jobs_path / name).unlink()
+        with contextlib.suppress(OSError):  # without it, `clean` leaves damaged records
+            self._write(self.active_jobs_path / "server", {"pid": os.getpid()})
 
     def mark_job_active(self, job_id: str, active: bool) -> None:
         """Keep a per-job marker so cleanup can distinguish a live job from a bad record."""
