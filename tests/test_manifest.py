@@ -45,6 +45,18 @@ class ScanTests(unittest.TestCase):
     def paths(self, cache=None) -> list:
         return [file[0] for file in manifest.scan(self.project, cache)[0]]
 
+    def test_other_version_control_directories_and_conda_environments(self):
+        self.write(".hg/store/data")
+        self.write("src/.svn/entries")
+        self.write("tools/env/conda-meta/history")
+        self.write("tools/env/bin/python")
+        self.write("plain/conda-meta")  # A file with this name is not an environment.
+        self.write("plain/source.py")
+        left_out = []
+        files = manifest.scan(self.project, left_out=left_out)[0]
+        self.assertEqual(sorted(entry[0] for entry in files), ["plain/conda-meta", "plain/source.py"])
+        self.assertCountEqual(left_out, [".hg/", "src/.svn/", "tools/env/"])
+
     def test_a_virtual_environment_of_any_name_is_left_out(self):
         self.write("env/pyvenv.cfg")
         self.write("env/lib/big.py")
