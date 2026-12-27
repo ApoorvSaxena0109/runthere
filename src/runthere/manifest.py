@@ -150,7 +150,9 @@ def check_path(path) -> str:
     try:
         encoded = path.encode("utf-8")
     except UnicodeEncodeError:
-        raise RunthereError(f"file name is not valid UTF-8: {path!r}") from None
+        readable = re.sub(r"[\ud800-\udfff]", "\ufffd", path)
+        raise RunthereError(f"file name is not valid UTF-8: {readable!r}. Rename it, or exclude it "
+                            f"with a pattern in {IGNORE_FILE}.") from None
     parts = path.split("/")
     if "\0" in path or any(part in ("", ".", "..") for part in parts):
         raise RunthereError(f"path must be relative and stay inside the project: {path!r}")
