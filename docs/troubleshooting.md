@@ -127,11 +127,14 @@ A job's own exit code is passed through. These come from runthere:
 
 | Code | Meaning |
 |---|---|
+| `2` | The command line could not be parsed. Check the options and the position of `--`. |
 | `75` | `--max-wait` ran out; run the `wait`, `run` or `pull` command that the message gives to carry on |
 | `124` | The job hit its `--timeout` |
 | `125` | runthere failed or refused the command (usage, network, token, upload), or a download was incomplete |
 | `127` | The command could not be started on the worker |
 | `130` | Cancelled or interrupted |
+| `141` | The output pipe closed, for example when piping into `head`. |
+| `128 + N` | A failed job was killed by signal N. For example, 137 can mean SIGKILL (9). Check whether the worker ran out of memory. |
 
 After `job ... succeeded`, an exit code of 125 means only that a result was not written. Do not run the job again; read the message and use `pull`.
 

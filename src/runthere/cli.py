@@ -890,6 +890,12 @@ def outcome(state: str, code: int | None) -> str:
     if state == "lost":  # the one state whose name does not say what happened
         return ("lost (`serve` stopped or the worker restarted before it finished; run it again "
                 "if that is safe)")
+    if state == "failed" and type(code) is int and code < 0:
+        try:
+            name = signal.Signals(-code).name
+        except ValueError:
+            name = f"signal {-code}"
+        return f"failed (killed by {name}, exit {exit_status(state, code)})"
     return f"{state} (exit {code})" if state == "failed" and type(code) is int else state
 
 
