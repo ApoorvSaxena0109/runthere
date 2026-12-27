@@ -291,7 +291,7 @@ class EnforceTests(unittest.TestCase):
 
     def test_an_unreadable_controllers_file_leaves_it_to_the_probe(self):
         with mock.patch.object(Path, "read_text", side_effect=OSError("denied")):
-            self.assertIsNone(self.problem("echo memory=max; echo 'cpu=200000 100000'\n"))
+            self.assertIsNone(self.problem("echo memory=104857600; echo 'cpu=200000 100000'\n"))
 
     def test_systemd_that_does_not_answer(self):
         said = self.problem("echo 'Failed to connect to bus' >&2; exit 1\n")
