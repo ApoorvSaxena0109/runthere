@@ -133,6 +133,14 @@ def _hash(handle, cancelled=_never) -> tuple[str, int]:
     return hasher.hexdigest(), size
 
 
+def _not_walked(path: str) -> bool:
+    """Whether the walk passes over `path`, or a folder it lies in. A client from an
+    older version may have uploaded such a file, which is then not deleted."""
+    parts = path.split("/")
+    return any(manifest.ignored("/".join(parts[:end]), manifest.DEFAULT_IGNORES)
+               for end in range(1, len(parts) + 1))
+
+
 def scan(directory: Path, cancelled=_never) -> dict:
     """Compare work/ with what was put there, and keep the list in the job folder."""
     (directory / CHANGES).unlink(missing_ok=True)
@@ -179,7 +187,8 @@ def scan(directory: Path, cancelled=_never) -> dict:
 
     hidden = tuple(path + "/" for path in unread + venvs)
     deleted = sorted(path for path in record
-                     if path not in seen and path not in unread and not path.startswith(hidden))
+                     if path not in seen and path not in unread and not path.startswith(hidden)
+                     and not _not_walked(path))
     listing = {"added": sorted(added), "modified": sorted(modified), "deleted": deleted,
                "bytes": total, "unlisted": len(unread), "links": sorted(links)[:MAX_LINKS]}
     write_json(directory / CHANGES, listing)

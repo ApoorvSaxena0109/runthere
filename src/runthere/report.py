@@ -65,6 +65,9 @@ class Outcome:
 
 def upload_facts(directory: str, files: int, left_out: list, skipped: list) -> dict:
     """Bound nested lists here, since envelope only caps lists directly under data."""
+    # A name that is not UTF-8 would be a lone surrogate, which strict JSON readers refuse.
+    left_out, skipped = ([name.encode("utf-8", "replace").decode() for name in names]
+                         for names in (left_out, skipped))
     return {
         "dir": directory, "files": files,
         "left_out": left_out[:LIST_CAP], "left_out_total": len(left_out),

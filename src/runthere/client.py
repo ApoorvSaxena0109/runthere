@@ -235,6 +235,12 @@ def split_address(text: str, port: int | None = None) -> tuple[str, int]:
         with contextlib.suppress(ValueError):
             ipaddress.IPv6Address(text)
             return text, port
+    if port is None and "@" not in text:  # ::1:7722, as RUNTHERE_ADDRESS has always taken
+        literal, _, last = text.rpartition(":")
+        if ":" in literal and re.fullmatch(r"[0-9]{1,5}", last) and 0 < int(last) < 65536:
+            with contextlib.suppress(ValueError):
+                ipaddress.IPv6Address(literal)
+                return literal, int(last)
     host, separator, number = text.partition(":")
     if "@" in text:
         raise RunthereError("leave out user@ from the worker address", "usage")

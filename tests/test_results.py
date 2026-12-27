@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -89,6 +90,14 @@ class ChangeListTests(JobCase):
         _, reply = self.files(worker, job["id"], changed=True)
         self.assertEqual([f["path"] for f in reply["files"]], ["metrics.txt"], reply)
         self.assertEqual(reply["deleted"], [], reply)
+
+    def test_what_an_older_client_uploaded_and_is_now_left_out_is_not_called_deleted(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            (directory / "work").mkdir()
+            (directory / results.RECORD).write_text(json.dumps(
+                [[path, 1, sha(b"x"), 0] for path in (".hg/store/data", "sub/.svn/entries", "gone")]))
+            self.assertEqual(results.scan(directory)["deleted"], ["gone"])
 
     @unittest.skipIf(os.getuid() == 0, "root can read anything")
     def test_a_file_that_cannot_be_read_is_not_called_deleted(self):

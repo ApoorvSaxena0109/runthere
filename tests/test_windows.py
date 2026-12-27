@@ -626,6 +626,7 @@ class ClientCommandTests(unittest.TestCase):
 
     def test_a_bare_ipv6_address_still_takes_the_default_port(self):
         self.assertEqual(cli.split_address("fd00::5", 7722), ("fd00::5", 7722))
+        self.assertEqual(cli.split_address("fd00::5:7722"), ("fd00::5", 7722))
         for bad in ("[::1]", "[::1]:7722", "not:an:address"):
             with self.assertRaisesRegex(RunthereError, "host:port"):
                 cli.split_address(bad, 7722)
