@@ -367,61 +367,30 @@ def _recased(plans: list, report: Report) -> None:
         if same:
             report.deleted.remove(old)
             report.recased.append(f"{old} to {printable(new)}")
-
-
-def _decide(plans: list, report: Report, submitted: float | None,
-            cache: manifest.StatCache, uploaded: dict | None, lost: bool) -> list:
-    """The files to fetch: the conflict rule."""
-    destination = Path(portable.extended(str(report.into)))  # Windows: for deep files
-
-    def as_sent(plan: _Wanted) -> bool:
-        """`before` is the worker's word. What was uploaded is known here."""
-        return plan.local == plan.before and (uploaded is None
-                                              or uploaded.get(plan.path) == plan.local)
-
-    def old_result(plan: _Wanted, info: os.stat_result) -> bool:
-        """A file the job did not get, left by something before it was sent."""
-        if not (plan.named and plan.status == "added" and submitted is not None):
-            return False
-        # The change time too: a file moved or unpacked here keeps an old mtime.
-        if max(info.st_mtime, info.st_ctime) >= submitted:
-            return False
-        # Reached through a link here, it may be a file the job had by another name.
-        there = plan.target.relative_to(destination).as_posix()
-        if uploaded is None:
-            return True
-        if portable.WINDOWS:  # `Data.txt` was uploaded and `data.txt` is that same file
-            return portable.name_key(there) not in map(portable.name_key, uploaded)
-        if sys.platform == "darwin":  # nor are the two forms of an accent, on a Mac
-            return _folded_path(there) not in map(_folded_path, uploaded)
-        return there not in uploaded
-
-    fetch = []
-    for plan in plans:
-        try:
-            refusal = _place(plan, destination)
-            if refusal:
-                report.skipped.append((plan.path, refusal))
-                continue
-            plan.local, info = _local(plan.target)
-        except _Conflict as exc:
-            report.conflicts.append((plan.path, str(exc)))
-            continue
-        if plan.local is None:
-            fetch.append(plan)
-        elif plan.local == plan.sha256 or plan.status == "unchanged":
-            report.unchanged += 1
-        elif lost and not plan.size and info.st_size:
-            # The worker may have lost power before what the job wrote was on its disk.
-            report.conflicts.append((plan.path, "empty on the worker, and the job was lost"))
-        elif (as_sent(plan)
-              or plan.local == cache.written.get(plan.path)
-              or old_result(plan, info)):
-            fetch.append(plan)
-        else:
-            other = _same_file(plan, plans, destination)
-            report.conflicts.append((plan.path, _shared(other) if other else "changed here too"))
-    return fetch
+def _decide(wanted: _Wanted, report: Report) -> str:
+    """What to do with a file arriving from the worker: write it, skip it, or record a conflict.
+    If a local file exists but was never uploaded (e.g. because of ignore rules),
+    it is protected/skipped or reported as a conflict instead of silently being overwritten.
+    """
+    target = wanted.target
+    if target is None:
+        return "skip"
+    local = wanted.local
+    if local is None:
+        # Local file does not exist, safe to write
+        return "write"
+    if local == wanted.sha256:
+        report.unchanged += 1
+        return "skip"
+    if wanted.before is None:
+        # The file was not uploaded (e.g., ignored), so a local file exists that the job created/overwrote
+        # but wasn't part of the initial uploaded state.
+        report.conflicts.append((wanted.path, "local file was never uploaded (ignored)"))
+        return "conflict"
+    if local == wanted.before:
+        return "write"
+    report.conflicts.append((wanted.path, "local file differs from what the job started with"))
+    return "conflict"
 
 
 # --- fetching --------------------------------------------------------------
