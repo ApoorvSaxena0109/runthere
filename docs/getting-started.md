@@ -99,7 +99,7 @@ A background service that runthere 0.1.0 set up from a Homebrew install points a
 
 ## Windows
 
-Windows can be the client: `pair`, `login`, `check`, `run`, `jobs`, `wait`, `logs`, `pull` and `agent install` run natively, in PowerShell, Command Prompt or Git Bash. It cannot be the worker. To lend a Windows PC's compute, install runthere inside [WSL2](https://learn.microsoft.com/windows/wsl/install) and start the worker there.
+All client commands run natively on Windows in PowerShell, Command Prompt or Git Bash, including `cancel` to stop a job and `rm` to remove one. Windows itself cannot be the worker. To lend a Windows PC's compute, install runthere inside [WSL2](https://learn.microsoft.com/windows/wsl/install) and start the worker there.
 
 For a worker inside WSL2:
 
