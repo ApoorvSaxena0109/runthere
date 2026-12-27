@@ -141,6 +141,33 @@ class ServingTests(test_owner.Live):
         self.until(lambda: self.state(running) == "cancelled")
         self.finished(busy)  # and it takes work again
 
+    def test_clean_removes_a_damaged_finished_job_while_serving(self):
+        client = self.worker()
+        job_id = self.finished(client)
+        record = self.server.jobs.directory(job_id) / "job.json"
+        record.write_text("garbage")
+
+        code, _, err = invoke("clean", "--yes")
+
+        self.assertEqual(code, 0, err)
+        self.assertIn("1 damaged job (record cannot be read)", err)
+        self.assertIn(job_id, err)
+        self.assertFalse(record.parent.exists())
+
+    def test_clean_keeps_a_damaged_record_for_a_live_job(self):
+        client = self.worker()
+        job_id = self.start(client)
+        record = self.server.jobs.directory(job_id) / "job.json"
+        record.write_text("garbage")
+
+        code, _, err = invoke("clean", "--yes")
+
+        self.assertEqual(code, 0, err)
+        self.assertIn("Left alone: 1 job still running or queued", err)
+        self.assertTrue(record.parent.exists())
+        self.control.request_cancel(job_id)
+        self.until(lambda: self.state(job_id) == "cancelled")
+
     def test_clean_leaves_the_workspace_a_waiting_job_will_use(self):
         client = self.worker()
         _, reply = self.submit(client, ["sh", "-c", "touch made"], workspace="a" * 32)
