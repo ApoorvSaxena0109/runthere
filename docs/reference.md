@@ -211,8 +211,6 @@ Print the saved token; list saved workers (`*` marks the default, with the addre
 
 Workers report how many days they keep finished jobs. With `--json`, look for `data.there.keep_days` or each entry's `keep_days` in `data.workers`. Older workers omit this field. When you leave changed files on the worker, `run` and `wait` also show the cleanup policy.
 
-On the client, an upload needs room in the temporary directory for the current batch and, when compression is used, a compressed copy. A single large file can occupy a batch on its own. If the temporary directory is full, set `TMPDIR` to a folder with more space before running the client.
-
 Compare this machine with a worker, to decide where to run something. `runthere status` is the same command.
 
 With one saved worker, with `RUNTHERE_TOKEN` set, or with `--host NAME`, it reports:
@@ -232,6 +230,8 @@ The worker finds its tool versions with its own copy of a short shell script, in
 Send a project to the worker, run a command there and stream its output. Only file contents the worker does not already hold are uploaded, and an interrupted upload continues where it can on the next run. Each job starts in a new folder holding exactly the project's files, unless you ask for a [workspace](#keeping-a-workspace).
 
 Symbolic links and special files are not uploaded. Neither are `.git`, `.hg`, `.svn`, `node_modules`, virtual environments (including folders containing `pyvenv.cfg` or a `conda-meta/` directory), tool caches, common secret files or anything matching a line of `.runthereignore`. Each line is a shell-style pattern matched against a name or a path in the project; a leading `/` or `./` limits it to the top folder, and a final `/` limits it to folders. On Windows, `\` works as `/`, and your own patterns ignore letter case (`build/` also matches `Build/`). On Linux and macOS, your own patterns are case-sensitive. Save the file as UTF-8; UTF-16 with a byte order mark is read too. A file that mixes the two, as after `>>` in Windows PowerShell 5.1 adds a line to a UTF-8 file, stops the upload with a message, and nothing is sent. Lines starting with `!` do not bring files back. On macOS, the built-in secret names, such as `.env` or `*.key`, are left out in any capitals. One line after the upload names what these rules left out, up to six paths and a count of the rest. runthere 0.1.0 reads fewer forms: with it, save `.runthereignore` as UTF-8, write paths with `/` and without a leading `./`, know that a final `/` also matches files, and on macOS add a line for each secret file spelled in other capitals.
+
+On the client, an upload needs room in the temporary directory for the current batch and, when compression is used, a compressed copy. A single large file can occupy a batch on its own. If the temporary directory is full, set `TMPDIR` to a folder with more space before running the client.
 
 If an unfinished job of yours has the same command, `--env` values, timeout and files, `run` attaches to it instead of starting a second one. Ctrl+C then only stops watching.
 

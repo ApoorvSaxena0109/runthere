@@ -65,7 +65,7 @@ class SyncCase(WorkerCase):
 
 class IncrementalTests(SyncCase):
     def test_upload_spool_reports_its_directory_and_remedy(self):
-        for code in (errno.ENOSPC, errno.EFBIG):
+        for code in (errno.ENOSPC, errno.EFBIG, errno.EDQUOT):
             with self.subTest(code=code), \
                     mock.patch.object(upload.tempfile, "TemporaryFile", side_effect=OSError(code, os.strerror(code))), \
                     self.assertRaises(RunthereError) as caught:

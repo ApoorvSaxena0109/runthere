@@ -327,7 +327,8 @@ def _spool():
         with tempfile.TemporaryFile(dir=directory) as handle:
             yield handle
     except OSError as exc:
-        if exc.errno not in (errno.ENOSPC, errno.EFBIG):
+        full = (errno.ENOSPC, errno.EFBIG, getattr(errno, "EDQUOT", errno.ENOSPC))  # or a quota
+        if exc.errno not in full:
             raise
         raise RunthereError(f"cannot spool the upload in {directory!r}: {exc.strerror}. "
                             "Set TMPDIR to a folder with more space, or raise the file size limit "
