@@ -106,6 +106,32 @@ class NameRuleTests(unittest.TestCase):
         self.assertEqual(portable.name_key("Results/Caf\u00e9"), portable.name_key("RESULTS/CAF\u00c9"))
         self.assertNotEqual(portable.name_key("stra\u00dfe"), portable.name_key("strasse"))
 
+    def test_script_encoding_note_names_the_file_and_leaves_it_alone(self):
+        folder = temporary_directory(self)
+        for name, data in (
+            ("start.sh", "echo hi\n".encode("utf-16")),
+            ("build", b"\xfe\xff" + "#!/bin/sh\n".encode("utf-16-be")),
+            ("deploy", b"\xef\xbb\xbf#!/bin/sh\n"),
+            ("tool", "#!/bin/sh\n".encode("utf-16-le")),
+        ):
+            with self.subTest(name=name):
+                path = folder / name
+                path.write_bytes(data)
+                with mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+                    cli.note_windows_habits(folder, ["sh", name])
+                self.assertIn(name, err.getvalue())
+                self.assertIn("UTF-8 without a byte order mark", err.getvalue())
+                self.assertEqual(path.read_bytes(), data)
+
+    def test_script_encoding_note_ignores_data_and_plain_utf8(self):
+        folder = temporary_directory(self)
+        (folder / "notes.txt").write_bytes("hello".encode("utf-16"))
+        (folder / "data.csv").write_bytes(b"\xef\xbb\xbfname,value\n")
+        (folder / "build.sh").write_bytes(b"#!/bin/sh\necho hi\n")
+        with mock.patch.object(cli, "say") as say:
+            cli.note_windows_habits(folder, ["build.sh", "notes.txt", "data.csv"])
+        say.assert_not_called()
+
     def test_typed_paths(self):
         self.assertEqual(download.requested("out\\model.pt"), "out/model.pt")
         self.assertEqual(download.requested("out\\"), "out")
@@ -823,6 +849,15 @@ class ClientCommandTests(unittest.TestCase):
         job = result.stdout.strip()
         self.cli("wait", job)
         self.assertIn("write src/go.sh", result.stderr)
+        self.assertIn("Windows line endings", result.stderr)
+
+    @unittest.skipUnless(ON_WINDOWS, "Windows habits")
+    def test_run_warns_about_script_encoding(self):
+        self.pair()
+        (self.project / "go.sh").write_bytes("echo hi\r\n".encode("utf-16"))
+        result = self.ok("run", *python("print('ok')"), "go.sh")
+        self.assertIn("go.sh", result.stderr)
+        self.assertIn("UTF-8 without a byte order mark", result.stderr)
         self.assertIn("Windows line endings", result.stderr)
 
     @unittest.skipUnless(ON_WINDOWS, "test_cli covers Ctrl+C on Linux and macOS")

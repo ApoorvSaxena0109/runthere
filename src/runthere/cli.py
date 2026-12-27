@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import codecs
 import contextlib
 import datetime
 import difflib
@@ -1159,7 +1160,25 @@ def note_windows_habits(directory: Path, command: list[str]) -> None:
         if "\\" in word:
             say(f"runthere: note: the worker does not read \\ as a folder separator; "
                 f"write {portable.typed_path(word)}")
-        if (word.endswith(".sh") or head.startswith(b"#!")) and b"\r\n" in head:
+        # PowerShell 5.1 can write UTF-16 or put a byte order mark before the shebang.
+        # Decode only the preview. The worker receives the original file.
+        encoding = None
+        if head.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+            encoding = "utf-16"
+        elif head.startswith(codecs.BOM_UTF8):
+            encoding = "utf-8-sig"
+        elif head.startswith(b"#\x00!\x00"):
+            encoding = "utf-16-le"
+        elif head.startswith(b"\x00#\x00!"):
+            encoding = "utf-16-be"
+        if encoding:
+            head = head.decode(encoding, errors="replace").encode("utf-8")
+        if not (word.lower().endswith(".sh") or head.startswith(b"#!")):
+            continue
+        if encoding:
+            say(f"runthere: note: the worker may not read {word} as a script; "
+                "save it as UTF-8 without a byte order mark")
+        if b"\r\n" in head:
             say(f"runthere: note: {word} has Windows line endings, which shells on the worker "
                 "read as part of each line; save it with LF line endings")
 
