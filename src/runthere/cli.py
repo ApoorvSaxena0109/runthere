@@ -110,6 +110,10 @@ def announce(name: str) -> None:
     if default != name:
         say(f"The default is still '{default}'. Switch with: "
             + portable.join_command(["runthere", "use", name]))
+    warn_token_override()
+
+
+def warn_token_override() -> None:
     if os.environ.get("RUNTHERE_TOKEN"):
         say("runthere: note: RUNTHERE_TOKEN is set, so commands without --host still use it, "
             "not a saved worker. Unset it to use the saved ones.")
@@ -587,6 +591,7 @@ def cmd_token(args) -> int:
 
 def cmd_hosts(args) -> int:
     config = load_hosts()
+    warn_token_override()
     found = []
     for name, entry in config["hosts"].items():
         addresses = reach.saved(entry)
@@ -610,6 +615,7 @@ def cmd_use(args) -> int:
             raise RunthereError(f"no saved worker called {args.name!r} (see `runthere hosts`)", "usage")
         config["default"] = args.name
     say(f"Default worker is now '{args.name}'.")
+    warn_token_override()
     return 0
 
 
