@@ -1459,10 +1459,12 @@ def print_jobs(jobs: list, width: int = 0) -> None:
               f"{code if code is not None else '':<7}{elapsed:<9}{command_text(job)[:60]}")
 
 
-def listed_jobs(jobs: list[dict]) -> list[dict]:
+def listed_jobs(jobs: list[dict], newest: int | None = None,
+                projects: dict[str, str] | None = None) -> list[dict]:
     facts = [report.job_facts(job) for job in jobs]
-    visible = report.visible_jobs(facts)
-    projects = records.projects({job["id"] for job in visible if job["id"]})
+    visible = report.visible_jobs(facts, newest)
+    if projects is None:
+        projects = records.projects({job["id"] for job in visible if job["id"]})
     for job in visible:
         job["project"] = projects.get(job["id"])
     return facts
@@ -1474,14 +1476,26 @@ def cmd_jobs(args) -> int:
     config = load_hosts()
     if several_workers(args, config):
         return all_jobs(args, config)
-    jobs = connect(args).jobs()
+    return show_jobs(args, connect(args).jobs())
+
+
+def show_jobs(args, jobs: list[dict], width: int = 0) -> int:
+    """Filter the combined history before applying the display limit."""
+    if args.state:
+        jobs = [job for job in jobs if job["state"] in args.state]
+    projects = None
+    if args.here:
+        projects = records.projects({job["id"] for job in jobs if job["id"]})
+        here = str(Path.cwd().resolve())
+        jobs = [job for job in jobs if projects.get(job["id"]) == here]
     if args.json:
-        args.out.data["jobs"] = listed_jobs(jobs)
+        args.out.newest_jobs = args.newest
+        args.out.data["jobs"] = listed_jobs(jobs, args.newest, projects)
         return 0
     if not jobs:
         say("No jobs.")
         return 0
-    print_jobs(jobs)
+    print_jobs(jobs[-args.newest:] if args.newest else jobs, width)
     return 0
 
 
@@ -1514,21 +1528,15 @@ def all_jobs(args, config: dict) -> int:
                     positions[key] = len(jobs)
                 jobs.append(row)
     jobs.sort(key=lambda job: job["created"] or 0)
-    if args.json:
-        args.out.data["jobs"] = listed_jobs(jobs)
     args.out.data["skipped_workers"] = [{"name": name, "error": str(error)}
                                         for name, (_, _, error) in zip(names, answers) if error]
     if all(error for _, _, error in answers):
+        if args.json:
+            args.out.data["jobs"] = []
         args.out.fail(answers[0][2].kind, "no saved worker could be asked")
         return EXIT_RUNTHERE_ERROR
-    if args.json:
-        return 0
-    if not jobs:
-        say("No jobs.")
-        return 0
     width = max(8, *(len(name) + 2 for name in names))
-    print_jobs(jobs, width)
-    return 0
+    return show_jobs(args, jobs, width)
 
 
 def show_job(args) -> int:
@@ -1927,6 +1935,12 @@ def build_parser() -> Parser:
 
     sub = remote("jobs", cmd_jobs, "list your jobs, or show one and what it changed")
     sub.add_argument("job_id", nargs="?", help="one job (default: list them)")
+    sub.add_argument("--state", choices=report.STATES, action="append",
+                     help="show jobs in this state (repeat for several states)")
+    sub.add_argument("-n", dest="newest", metavar="N", type=number(int, 1, LARGEST, "a positive job count"),
+                     help="show only the newest N matching jobs")
+    sub.add_argument("--here", action="store_true",
+                     help="only jobs recorded on this computer for the current folder")
     json_option(sub)
     sub = remote("wait", cmd_wait, "wait for a detached job and fetch its results", examples=(
         "runthere wait JOB_ID",
@@ -2013,6 +2027,8 @@ def parse(argv: list[str]) -> argparse.Namespace:
         parser.error(f"unrecognized arguments: {' '.join(extra)}")
     if args.command_name == "logs" and args.follow and args.json:
         parser.error("--json prints one object at the end; leave out --follow")
+    if args.command_name == "jobs" and args.job_id and (args.state or args.newest or args.here):
+        parser.error("--state, -n and --here filter a list; leave out the job ID")
     return args
 
 
