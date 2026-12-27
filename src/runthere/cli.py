@@ -803,7 +803,8 @@ def follow(worker: Worker, job_id: str, again: str,
         if state in FINISHED:
             # The worker reads the state before the log, so a short chunk is the last one.
             if short:
-                say(f"runthere: job {job_id} {outcome(state, code)}")
+                separator = "\n" if seen and not seen.endswith(b"\n") else ""
+                say(f"{separator}runthere: job {job_id} {outcome(state, code)}")
                 return state, exit_status(state, code)
         if worker.out_of_time():
             return state, None

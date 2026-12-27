@@ -767,9 +767,13 @@ class JobManager:
     def _note(self, job: dict, text: str) -> None:
         """A line of runthere's own in a job's output."""
         with contextlib.suppress(OSError):
-            with open(self.directory(job["id"]) / "output.log", "a", encoding="utf-8",
-                      errors="backslashreplace") as log:
-                log.write(f"runthere: {text}\n")
+            with open(self.directory(job["id"]) / "output.log", "a+b") as log:
+                separator = b""
+                if log.seek(0, os.SEEK_END):
+                    log.seek(-1, os.SEEK_END)
+                    if log.read(1) != b"\n":
+                        separator = b"\n"
+                log.write(separator + f"runthere: {text}\n".encode("utf-8", "backslashreplace"))
 
     def _changes_made(self, job: dict) -> dict | None:
         """The counts of what the job changed; None if they could not be worked out."""

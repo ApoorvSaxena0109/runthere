@@ -112,6 +112,11 @@ class TimeTests(JobCase):
             self.assertEqual(job["state"], "timeout")
             self.assertIn(b"allows a job at most 1 s", log)
 
+    def test_timeout_note_starts_on_a_new_line(self):
+        job, log = self.run_job(["sh", "-c", "printf 'epoch 1'; sleep 30"])
+        self.assertEqual(job["state"], "timeout")
+        self.assertEqual(log, b"epoch 1\nrunthere: stopped: the worker's owner allows a job at most 1 s\n")
+
 
 class ShortTimeoutTests(JobCase):
     server_options = {"limits": Limits(max_timeout=600)}
