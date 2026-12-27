@@ -226,6 +226,27 @@ class CheckCommandTests(ResultCommandCase):
     def check(self, *args, **kwargs):
         return json.loads(self.ok("check", "--json", *args, **kwargs))["data"]
 
+    def test_outdated_agent_skills_are_reported_without_rewriting(self):
+        self.assertNotIn("outdated_skills", self.check())
+        self.ok("agent", "install")
+        self.ok("agent", "install", "--project")
+        self.assertNotIn("outdated_skills", self.check())
+
+        user_skill = self.user_home / ".agents" / "skills" / "runthere" / "SKILL.md"
+        project_skill = self.project / ".agents" / "skills" / "runthere" / "SKILL.md"
+        user_skill.write_text("old user skill")
+        project_skill.write_text("old project skill")
+        result = self.cli("check", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("is out of date; run runthere agent install", result.stderr)
+        self.assertIn("is out of date; run runthere agent install --project", result.stderr)
+        self.assertEqual(json.loads(result.stdout)["data"]["outdated_skills"], [
+            {"path": str(user_skill), "command": "runthere agent install"},
+            {"path": str(project_skill), "command": "runthere agent install --project"},
+        ])
+        self.assertEqual(user_skill.read_text(), "old user skill")
+        self.assertEqual(project_skill.read_text(), "old project skill")
+
     def test_the_report(self):
         self.server.keep_days = 2.5
         (self.project / "data").write_bytes(os.urandom(3 << 20))

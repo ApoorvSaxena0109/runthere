@@ -707,6 +707,14 @@ def cmd_find(args) -> int:
     return 0
 
 
+def report_outdated_skills(data: dict) -> None:
+    outdated = agent.outdated(Path.cwd())
+    if outdated:
+        data["outdated_skills"] = outdated
+        for skill in outdated:
+            say(f"runthere: installed skill at {skill['path']} is out of date; run {skill['command']}")
+
+
 def cmd_check(args) -> int:
     config = load_hosts()
     if several_workers(args, config):
@@ -714,6 +722,7 @@ def cmd_check(args) -> int:
     worker = connect(args)
     name = worker_name(args.host, resolve_token(args.host))
     args.out.data = check.detail(worker, name, Path.cwd())
+    report_outdated_skills(args.out.data)
     if not args.json:
         print("\n".join(check.render(args.out.data)))
     return 0
@@ -723,6 +732,7 @@ def check_all(args, config: dict) -> int:
     workers = [(name, name == config["default"], lambda name=name: saved_worker(config, name))
                for name in config["hosts"]]
     data = args.out.data = check.overview(workers, Path.cwd())
+    report_outdated_skills(data)
     if not args.json:
         print("\n".join(check.render_overview(data)))
     if any(not worker["error"] for worker in data["workers"]):
