@@ -39,6 +39,8 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ### Fixed
 
+- `serve` and `service install` give local pairing instructions for `--bind localhost`.
+
 - A job whose final record could not be saved recovers its finished state after a restart from the matching owner-log event ([#257](https://github.com/ApoorvSaxena0109/runthere/issues/257)). Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#258](https://github.com/ApoorvSaxena0109/runthere/pull/258)).
 - Queued jobs take turns across tokens, so one token cannot hold up the others ([#168](https://github.com/ApoorvSaxena0109/runthere/issues/168)). Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#250](https://github.com/ApoorvSaxena0109/runthere/pull/250)).
 - A successful download removes leftover `.runthere-part` files of the same file ([#155](https://github.com/ApoorvSaxena0109/runthere/issues/155)). Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#254](https://github.com/ApoorvSaxena0109/runthere/pull/254)).

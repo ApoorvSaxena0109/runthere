@@ -211,6 +211,12 @@ class ServeTextTests(unittest.TestCase):
         tunnel = text.index("runthere tunnel user@that-machine --port 7799")
         self.assertLess(tunnel, text.index("runthere pair --ip 127.0.0.1 --port 7799"))
 
+    def test_localhost_has_the_same_hints_as_numeric_loopback(self):
+        self.assertEqual(
+            self.hints("localhost", ["localhost"], 7799),
+            self.hints("127.0.0.1", ["127.0.0.1"], 7799),
+        )
+
     def test_wsl_names_the_address_that_works_from_windows(self):
         from runthere.cli import serve_hints
 

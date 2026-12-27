@@ -297,6 +297,12 @@ class ServiceCase(unittest.TestCase):
 
 
 class LinuxTests(ServiceCase):
+    def test_localhost_install_explains_where_to_pair(self):
+        self.assertEqual(self.install(bind="localhost"), 0)
+        text = "\n".join(self.said)
+        self.assertIn("pair from this computer: runthere pair --ip localhost", text)
+        self.assertNotIn("Then on the other machine", text)
+
     def unit(self, name="runthere.service") -> Path:
         return self.config / "systemd" / "user" / name
 
