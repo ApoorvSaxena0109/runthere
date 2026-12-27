@@ -244,7 +244,7 @@ def open_pairing(auth: WorkerAuth, args) -> None:
 def serve_hints(bind: str, addresses: list, port: int, wsl: bool = False) -> list:
     """What `serve` and `code` say to do next, under the pairing code."""
     option = "" if port == DEFAULT_PORT else f" --port {port}"
-    if bind.startswith("127."):
+    if bind == "localhost" or bind.startswith("127."):
         return ["\n  Only this machine can connect. To let an SSH server in, run here, "
                 "in another terminal:",
                 f"      runthere tunnel user@that-machine{option}",
