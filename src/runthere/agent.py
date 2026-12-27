@@ -83,6 +83,39 @@ def _inside(root: Path, targets: list) -> None:
                                     "usage")
 
 
+def _skill_folders(project: Path | None) -> tuple[Path, Path]:
+    base = project if project is not None else Path.home()
+    claude = base / ".claude"
+    if project is None and os.environ.get("CLAUDE_CONFIG_DIR"):
+        claude = Path(os.environ["CLAUDE_CONFIG_DIR"])
+    return base / ".agents" / "skills" / NAME, claude / "skills" / NAME
+
+
+def outdated(project: Path) -> list[dict[str, str]]:
+    """Installed copies that differ from the package, with their update commands."""
+    # Line endings aside: git may check a project's copy out with CRLF on Windows.
+    expected = SKILL.read_bytes().replace(b"\r\n", b"\n")
+    seen: set[Path] = set()
+    result = []
+    for root in (None, project):
+        command = "runthere agent install" if root is None else "runthere agent install --project"
+        for folder in _skill_folders(root):
+            path = folder / "SKILL.md"
+            try:
+                resolved = path.resolve(strict=True)
+                if root is not None and not resolved.is_relative_to(root.resolve()):
+                    continue
+                if resolved in seen or not resolved.is_file():
+                    continue
+                seen.add(resolved)
+                with resolved.open("rb") as handle:
+                    if handle.read(2 * len(expected) + 1).replace(b"\r\n", b"\n") != expected:
+                        result.append({"path": str(path), "command": command})
+            except (OSError, RuntimeError):
+                continue
+    return result
+
+
 def install(project: Path | None = None, directory: str | None = None) -> list[dict]:
     """Install for every agent of this user, for a project's, or into one skills
     folder. Returns `{"path", "how"}` for each folder."""
@@ -93,11 +126,7 @@ def install(project: Path | None = None, directory: str | None = None) -> list[d
                 raise RunthereError(f"--dir {directory}: {place} is not a folder", "usage")
         _write(folder)
         return [{"path": str(folder), "how": "written"}]
-    base = project or Path.home()
-    claude = base / ".claude"
-    if project is None and os.environ.get("CLAUDE_CONFIG_DIR"):
-        claude = Path(os.environ["CLAUDE_CONFIG_DIR"])
-    shared, linked = base / ".agents" / "skills" / NAME, claude / "skills" / NAME
+    shared, linked = _skill_folders(project)
     if project is not None:
         _inside(project, [shared, linked])
     _write(shared)

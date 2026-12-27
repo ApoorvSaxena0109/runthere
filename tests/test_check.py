@@ -81,6 +81,29 @@ class ToolTests(unittest.TestCase):
         self.assertEqual(system.parse_tools(text), {"gcc": "1.2", "cmake": "[31m3.0"})
 
 
+class WindowsToolTests(unittest.TestCase):
+    def test_python_launcher_is_used_for_all_python_probes(self):
+        def run(command, *, stdout, **kwargs):
+            self.assertEqual(command[:2], ["py.exe", "-3"])
+            if command[2:] == ["--version"]:
+                stdout.write(b"Python 3.12.10\n")
+            elif command[2:] == ["-I", "-c", system._PACKAGES]:
+                stdout.write(b"numpy=2.0.1\n")
+            else:
+                self.assertEqual(command[2:], ["-I", "-c", "import ensurepip, venv"])
+            return subprocess.CompletedProcess(command, 0)
+
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(system.portable, "find_program",
+                                  side_effect=lambda name, path: "py.exe" if name == "py" else None), \
+                mock.patch.object(system.subprocess, "run", side_effect=run) as probe:
+            found, complete = system._windows_tools({"PATH": folder}, folder, 10)
+
+        self.assertTrue(complete)
+        self.assertEqual(found, {"python3": "3.12.10", "venv": "yes", "numpy": "2.0.1"})
+        self.assertEqual(probe.call_count, 3)
+
+
 class MachineTests(unittest.TestCase):
     def test_macos_memory(self):
         text = ("Mach Virtual Memory Statistics: (page size of 16384 bytes)\n"
@@ -226,6 +249,30 @@ class CheckCommandTests(ResultCommandCase):
     def check(self, *args, **kwargs):
         return json.loads(self.ok("check", "--json", *args, **kwargs))["data"]
 
+    def test_outdated_agent_skills_are_reported_without_rewriting(self):
+        self.assertNotIn("outdated_skills", self.check())
+        self.ok("agent", "install")
+        self.ok("agent", "install", "--project")
+        self.assertNotIn("outdated_skills", self.check())
+
+        user_skill = self.user_home / ".agents" / "skills" / "runthere" / "SKILL.md"
+        project_skill = self.project / ".agents" / "skills" / "runthere" / "SKILL.md"
+        project_skill.write_bytes(project_skill.read_bytes().replace(b"\n", b"\r\n"))
+        self.assertNotIn("outdated_skills", self.check())
+
+        user_skill.write_text("old user skill")
+        project_skill.write_text("old project skill")
+        result = self.cli("check", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("is out of date; run runthere agent install", result.stderr)
+        self.assertIn("is out of date; run runthere agent install --project", result.stderr)
+        self.assertEqual(json.loads(result.stdout)["data"]["outdated_skills"], [
+            {"path": str(user_skill), "command": "runthere agent install"},
+            {"path": str(project_skill), "command": "runthere agent install --project"},
+        ])
+        self.assertEqual(user_skill.read_text(), "old user skill")
+        self.assertEqual(project_skill.read_text(), "old project skill")
+
     def test_the_report(self):
         self.server.keep_days = 2.5
         (self.project / "data").write_bytes(os.urandom(3 << 20))
@@ -311,6 +358,14 @@ class OverviewTests(ResultCommandCase):
         config = json.loads(hosts.read_text())
         config["hosts"][name] = {"token": CLOSED_TOKEN}
         hosts.write_text(json.dumps(config))
+
+    def test_shared_auth_failure_keeps_its_kind_in_json(self):
+        for server in (self.server, self.second):
+            for token_id in server.auth.list_tokens():
+                server.auth.revoke(token_id)
+        result = self.cli("check", "--json")
+        self.assertEqual(result.returncode, 125, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["error"]["type"], "auth")
 
     def test_every_worker_and_this_machine(self):
         self.second.keep_days = 0

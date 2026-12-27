@@ -55,8 +55,8 @@ class SyncCase(WorkerCase):
         """Change the project once the client has listed it, before anything is sent."""
         original = manifest.scan
 
-        def scan(*args):
-            result = original(*args)
+        def scan(*args, **kwargs):
+            result = original(*args, **kwargs)
             change()
             return result
 
@@ -64,6 +64,17 @@ class SyncCase(WorkerCase):
 
 
 class IncrementalTests(SyncCase):
+    def test_upload_spool_reports_its_directory_and_remedy(self):
+        for code in (errno.ENOSPC, errno.EFBIG, errno.EDQUOT):
+            with self.subTest(code=code), \
+                    mock.patch.object(upload.tempfile, "TemporaryFile", side_effect=OSError(code, os.strerror(code))), \
+                    self.assertRaises(RunthereError) as caught:
+                upload._send_batch(self.worker(), None, [], False, 1024, None)
+            error = caught.exception
+            self.assertEqual(error.kind, "transfer")
+            self.assertIn(str(upload.tempfile.gettempdir()), str(error))
+            self.assertIn("TMPDIR", str(error))
+
     def test_an_unchanged_rerun_sends_no_file_bytes(self):
         worker = self.worker()
         self.write("main.py", b"print(1)\n")

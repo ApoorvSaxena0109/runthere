@@ -13,8 +13,23 @@ NEWEST_JOBS = 20
 MAX_WAIT = 90  # suggested in `next` when the caller gave none
 TAIL_LINES, TAIL_BYTES = 100, 16 << 10
 RUNNING_LINES, RUNNING_BYTES = 10, 2 << 10
-STATES = ("uploading", "queued", "running", "succeeded", "failed", "cancelled", "timeout", "lost")
+UNFINISHED = ("uploading", "queued", "running")
+STATES = UNFINISHED + ("succeeded", "failed", "cancelled", "timeout", "lost")
 ANSI = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[@-Z\\-_])")
+
+
+def visible_jobs(jobs: list[dict]) -> list[dict]:
+    """Drop the oldest finished jobs first, keeping all active jobs in order."""
+    skip = len(jobs) - NEWEST_JOBS
+    if skip <= 0:
+        return jobs
+    visible = []
+    for job in jobs:
+        if skip and job.get("state") not in UNFINISHED:
+            skip -= 1
+        else:
+            visible.append(job)
+    return visible
 
 
 class Outcome:
@@ -50,7 +65,7 @@ class Outcome:
         for key, value in self.data.items():
             if isinstance(value, list):
                 data[f"{key}_total"] = len(value)
-                value = value[-NEWEST_JOBS:] if key == "jobs" else value[:LIST_CAP]
+                value = visible_jobs(value) if key == "jobs" else value[:LIST_CAP]
             data[key] = value
         return {
             "ok": exit_code == 0, "command": self.command, "state": self.state,

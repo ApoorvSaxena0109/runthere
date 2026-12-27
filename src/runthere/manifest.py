@@ -13,6 +13,7 @@ import stat
 import sys
 import time
 import unicodedata
+from collections.abc import Callable
 from pathlib import Path
 
 from . import OutOfTime, RunthereError, portable
@@ -73,14 +74,18 @@ def _ignore_lines(data: bytes) -> list[str]:
     return text.splitlines()
 
 
-def load_ignores(root: Path) -> list[str]:
+def load_ignores(root: Path, notice: Callable[[str], None] | None = None) -> list[str]:
     """The patterns in force. One with a final slash is for folders only."""
     patterns = list(DEFAULT_IGNORES)
     ignore_file = root / IGNORE_FILE
     if ignore_file.is_file():
         # Whatever its bytes are, read it; an editor's byte order mark is not part of a pattern.
+        warned = False
         for line in _ignore_lines(ignore_file.read_bytes()):
             line = line.strip()
+            if line.startswith("!") and notice is not None and not warned:
+                notice(f"{IGNORE_FILE}: lines starting with ! do not override ignore rules")
+                warned = True
             if line and not line.startswith("#"):
                 line = portable.typed_path(line)  # `data\\` is `data/` on Windows
                 if line.startswith("./"):  # from the top folder
@@ -150,7 +155,9 @@ def check_path(path) -> str:
     try:
         encoded = path.encode("utf-8")
     except UnicodeEncodeError:
-        raise RunthereError(f"file name is not valid UTF-8: {path!r}") from None
+        readable = re.sub(r"[\ud800-\udfff]", "\ufffd", path)
+        raise RunthereError(f"file name is not valid UTF-8: {readable!r}. Rename it, or exclude it "
+                            f"with a pattern in {IGNORE_FILE}.") from None
     parts = path.split("/")
     if "\0" in path or any(part in ("", ".", "..") for part in parts):
         raise RunthereError(f"path must be relative and stay inside the project: {path!r}")
@@ -391,12 +398,13 @@ def _unlistable(error: OSError) -> None:
 
 
 def scan(root: Path, cache: StatCache | None = None, until: float | None = None,
-         left_out: list | None = None) -> tuple[list, list, list[str]]:
+         left_out: list | None = None, *,
+         notice: Callable[[str], None] | None = None) -> tuple[list, list, list[str]]:
     """The files and otherwise empty folders of a project, and the links and special
     files in it. `left_out` receives what the ignore rules excluded, a folder with a
     final slash. Raises OutOfTime at `until` (monotonic)."""
     root = root.resolve()
-    patterns = load_ignores(root)
+    patterns = load_ignores(root, notice)
     of_files = [pattern for pattern in patterns if not pattern.endswith("/")]
     patterns = [pattern.rstrip("/") for pattern in patterns]
     top = portable.extended(str(root))  # or deep files are silently missed on Windows

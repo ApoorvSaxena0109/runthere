@@ -26,7 +26,7 @@ Share this machine. Runs until Ctrl+C, SIGTERM, a closed terminal or `runthere w
 
 | Option | Default | Meaning |
 |---|---|---|
-| `--bind ADDRESS` | `0.0.0.0` | Address to listen on. `127.0.0.1` accepts only local and tunnelled connections |
+| `--bind ADDRESS` | `0.0.0.0` | Address to listen on. `localhost` and `127.0.0.1` accept only local and tunnelled connections |
 | `--port N` | `7722` | TCP port |
 | `--slots N` | `1` | Jobs run at once; others queue. Queues take turns between tokens and stay FIFO within each token |
 | `--docker IMAGE` | off | Run each job in a container from this image. The image's entrypoint applies, as with `docker run` |
@@ -209,6 +209,10 @@ Print the saved token; list saved workers (`*` marks the default, with the addre
 
 ### `runthere check`
 
+If an installed runthere skill in the user or project skills directory differs from the
+packaged version, `check` suggests the corresponding `runthere agent install` command.
+With `--json`, each entry in `data.outdated_skills` has a `path` and an update `command`.
+
 Workers report how many days they keep finished jobs. With `--json`, look for `data.there.keep_days` or each entry's `keep_days` in `data.workers`. Older workers omit this field. When you leave changed files on the worker, `run` and `wait` also show the cleanup policy.
 
 Compare this machine with a worker, to decide where to run something. `runthere status` is the same command.
@@ -230,6 +234,8 @@ The worker finds its tool versions with its own copy of a short shell script, in
 Send a project to the worker, run a command there and stream its output. Only file contents the worker does not already hold are uploaded, and an interrupted upload continues where it can on the next run. Each job starts in a new folder holding exactly the project's files, unless you ask for a [workspace](#keeping-a-workspace).
 
 Symbolic links and special files are not uploaded. Neither are `.git`, `.hg`, `.svn`, `node_modules`, virtual environments (including folders containing `pyvenv.cfg` or a `conda-meta/` directory), tool caches, common secret files or anything matching a line of `.runthereignore`. Each line is a shell-style pattern matched against a name or a path in the project; a leading `/` or `./` limits it to the top folder, and a final `/` limits it to folders. On Windows, `\` works as `/`, and your own patterns ignore letter case (`build/` also matches `Build/`). On Linux and macOS, your own patterns are case-sensitive. Save the file as UTF-8; UTF-16 with a byte order mark is read too. A file that mixes the two, as after `>>` in Windows PowerShell 5.1 adds a line to a UTF-8 file, stops the upload with a message, and nothing is sent. Lines starting with `!` do not bring files back. On macOS, the built-in secret names, such as `.env` or `*.key`, are left out in any capitals. One line after the upload names what these rules left out, up to six paths and a count of the rest. runthere 0.1.0 reads fewer forms: with it, save `.runthereignore` as UTF-8, write paths with `/` and without a leading `./`, know that a final `/` also matches files, and on macOS add a line for each secret file spelled in other capitals.
+
+On the client, an upload needs room in the temporary directory for the current batch and, when compression is used, a compressed copy. A single large file can occupy a batch on its own. If the temporary directory is full, set `TMPDIR` to a folder with more space before running the client.
 
 If an unfinished job of yours has the same command, `--env` values, timeout and files, `run` attaches to it instead of starting a second one. Ctrl+C then only stops watching.
 
@@ -386,7 +392,7 @@ In `run --json`, `data.project.left_out` lists paths excluded by ignore rules an
 | `output_tail` | The end of the output: at most 10 lines and 2 KB while running, and 100 lines and 16 KB when finished (64 KB if `--tail` asks for more than 100 lines). A line cut off where the last 64 KB begin is left out, unless it is the only one. Of a line redrawn with a carriage return only the last drawing is kept; terminal colour codes are removed |
 | `downloaded`, `conflicts`, `skipped` | Paths written; paths left alone, as `{"path", "reason"}`. Each list holds at most 50 and has a `_total` |
 | `unchanged_total` | Files that needed no writing |
-| `data` | What the command looked up: `here`, `there`, `link` and `project`, or `workers` (`check`); `jobs`, the newest 20, and `skipped_workers` (`{"name", "error"}`) when any worker could not be reached (`jobs`); `files`, `deleted` and, when there are any, `links` (`jobs JOB_ID`); `hosts`; `removed` (`rm`); `installed` or `skill` (`agent`); `project` (`dir` and `files`: the folder `run` sent) and `attached` (whether `run` joined an existing unfinished job with the same command and files); `into`, `deleted`, `recased`, `listed`, `unmatched`, `unreadable`, `links` and `no_files` (downloads); `serving`, `paused`, `pairing`, `tokens`, `jobs`, `disk`, `server`, `service` and `notes` among others (`worker status`). `check` puts your access at `there.token` (`expires`, `hard_expires`, `warning`), and `run` puts it at `token` when there is a warning. Lists are capped at 50 and have a `_total` |
+| `data` | What the command looked up: `here`, `there`, `link` and `project`, or `workers` (`check`); `jobs`, all unfinished jobs plus the newest finished jobs that fit within 20 entries, and `skipped_workers` (`{"name", "error"}`) when any worker could not be reached (`jobs`); `files`, `deleted` and, when there are any, `links` (`jobs JOB_ID`); `hosts`; `removed` (`rm`); `installed` or `skill` (`agent`); `project` (`dir` and `files`: the folder `run` sent) and `attached` (whether `run` joined an existing unfinished job with the same command and files); `into`, `deleted`, `recased`, `listed`, `unmatched`, `unreadable`, `links` and `no_files` (downloads); `serving`, `paused`, `pairing`, `tokens`, `jobs`, `disk`, `server`, `service` and `notes` among others (`worker status`). `check` puts your access at `there.token` (`expires`, `hard_expires`, `warning`), and `run` puts it at `token` when there is a warning. Other lists are capped at 50 and have a `_total` |
 | `error` | `{"type", "message"}` or null |
 | `next` | One command to run, or null |
 

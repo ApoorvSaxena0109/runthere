@@ -93,6 +93,14 @@ class ExampleTests(unittest.TestCase):
                              "(sizes.py fixed on the client)", "1 of 2 files", "succeeded",
                              "[exit 0]")
 
+    @unittest.skipUnless(shutil.which("make"), "needs make")
+    def test_incremental_build(self):
+        output = self.run_example("incremental-build")
+        self.assertEqual(output.count("cp heading.txt heading.out"), 1)
+        self.assert_in_order(output, "cp heading.txt heading.out", "cp body.txt body.out",
+                             "[exit 0]", "(body.txt updated on the client)", "cp body.txt body.out",
+                             "[exit 0]", "$ cat result.txt", "Shopping list", "Pears", "[exit 0]")
+
     def test_long_job(self):
         output = self.run_example("long-job")
         self.assert_in_order(output, "step 3/12", "[client gone, exit 129]", "running",
@@ -135,8 +143,8 @@ class ExampleTests(unittest.TestCase):
 
     def test_every_example_is_covered_and_linked(self):
         names = sorted(path.parent.name for path in EXAMPLES.glob("*/run.sh"))
-        self.assertEqual(names, ["container-for-agent-code", "linux-tests-from-laptop",
-                                 "long-analysis", "long-job", "several-workers",
+        self.assertEqual(names, ["container-for-agent-code", "incremental-build", "linux-tests-from-laptop",
+                                 "long-analysis", "long-job", "python-venv-cache", "several-workers",
                                  "uv-project"])
         index = (EXAMPLES / "README.md").read_text(encoding="utf-8")
         for name in names:
@@ -146,6 +154,15 @@ class ExampleTests(unittest.TestCase):
             for link in re.findall(r"\]\(([^)\s#]+)", document.read_text(encoding="utf-8")):
                 if "://" not in link:
                     self.assertTrue((document.parent / link).exists(), f"{document}: {link}")
+
+    def test_python_venv_cache(self):
+        python = shutil.which("python3")
+        if python is None or subprocess.run(
+                [python, "-m", "ensurepip", "--version"], capture_output=True, check=False).returncode:
+            self.skipTest("python3 needs ensurepip (python3-venv on Debian or Ubuntu)")
+        output = self.run_example("python-venv-cache")
+        self.assert_in_order(output, "Created the cached virtual environment", "answer: 42", "[exit 0]",
+                             "Reusing the cached virtual environment", "answer: 42", "[exit 0]")
 
 
 if __name__ == "__main__":

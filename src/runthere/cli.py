@@ -67,9 +67,25 @@ def first_job() -> str:
     return FIRST_JOB_WINDOWS if portable.WINDOWS else FIRST_JOB
 
 
+mid_line = False  # the last job output written did not end its line
+
+
 def say(message: str = "") -> None:
     """Messages from runthere go to stderr, so stdout carries only job output."""
+    global mid_line
+    if mid_line:  # in a terminal or a combined log, do not continue the job's line
+        print(file=sys.stderr)
+        mid_line = False
     print(message, file=sys.stderr, flush=True)
+
+
+def show(data: bytes) -> None:
+    """Write a job's output to stdout, byte for byte."""
+    global mid_line
+    if data:
+        sys.stdout.buffer.write(data)
+        sys.stdout.buffer.flush()
+        mid_line = not data.endswith(b"\n")
 
 
 def ask(prompt: str) -> str:
@@ -94,6 +110,10 @@ def announce(name: str) -> None:
     if default != name:
         say(f"The default is still '{default}'. Switch with: "
             + portable.join_command(["runthere", "use", name]))
+    warn_token_override()
+
+
+def warn_token_override() -> None:
     if os.environ.get("RUNTHERE_TOKEN"):
         say("runthere: note: RUNTHERE_TOKEN is set, so commands without --host still use it, "
             "not a saved worker. Unset it to use the saved ones.")
@@ -244,7 +264,7 @@ def open_pairing(auth: WorkerAuth, args) -> None:
 def serve_hints(bind: str, addresses: list, port: int, wsl: bool = False) -> list:
     """What `serve` and `code` say to do next, under the pairing code."""
     option = "" if port == DEFAULT_PORT else f" --port {port}"
-    if bind.startswith("127."):
+    if bind == "localhost" or bind.startswith("127."):
         return ["\n  Only this machine can connect. To let an SSH server in, run here, "
                 "in another terminal:",
                 f"      runthere tunnel user@that-machine{option}",
@@ -571,6 +591,7 @@ def cmd_token(args) -> int:
 
 def cmd_hosts(args) -> int:
     config = load_hosts()
+    warn_token_override()
     found = []
     for name, entry in config["hosts"].items():
         addresses = reach.saved(entry)
@@ -594,6 +615,7 @@ def cmd_use(args) -> int:
             raise RunthereError(f"no saved worker called {args.name!r} (see `runthere hosts`)", "usage")
         config["default"] = args.name
     say(f"Default worker is now '{args.name}'.")
+    warn_token_override()
     return 0
 
 
@@ -685,6 +707,14 @@ def cmd_find(args) -> int:
     return 0
 
 
+def report_outdated_skills(data: dict) -> None:
+    outdated = agent.outdated(Path.cwd())
+    if outdated:
+        data["outdated_skills"] = outdated
+        for skill in outdated:
+            say(f"runthere: installed skill at {skill['path']} is out of date; run {skill['command']}")
+
+
 def cmd_check(args) -> int:
     config = load_hosts()
     if several_workers(args, config):
@@ -692,6 +722,7 @@ def cmd_check(args) -> int:
     worker = connect(args)
     name = worker_name(args.host, resolve_token(args.host))
     args.out.data = check.detail(worker, name, Path.cwd())
+    report_outdated_skills(args.out.data)
     if not args.json:
         print("\n".join(check.render(args.out.data)))
     return 0
@@ -701,11 +732,13 @@ def check_all(args, config: dict) -> int:
     workers = [(name, name == config["default"], lambda name=name: saved_worker(config, name))
                for name in config["hosts"]]
     data = args.out.data = check.overview(workers, Path.cwd())
+    report_outdated_skills(data)
     if not args.json:
         print("\n".join(check.render_overview(data)))
     if any(not worker["error"] for worker in data["workers"]):
         return 0
-    kind = "internal" if any(w["reachable"] for w in data["workers"]) else "unreachable"
+    kinds = {w["error_type"] for w in data["workers"]}
+    kind = kinds.pop() if len(kinds) == 1 else "internal"
     args.out.fail(kind, "no saved worker could be asked")
     say("runthere: no saved worker could be asked")
     return EXIT_RUNTHERE_ERROR
@@ -797,9 +830,7 @@ def follow(worker: Worker, job_id: str, again: str,
         seen = (seen + data)[-SEEN_BYTES:]
         if state == "queued" and not said:
             said = say_queued(job_id)
-        if data:
-            sys.stdout.buffer.write(data)
-            sys.stdout.buffer.flush()
+        show(data)
         if state in FINISHED:
             # The worker reads the state before the log, so a short chunk is the last one.
             if short:
@@ -1372,8 +1403,7 @@ def print_tail(worker: Worker, job_id: str, lines: int) -> tuple[int, bytes]:
             start = data.rfind(b"\n", 0, start)
             if start < 0:
                 break
-        sys.stdout.buffer.write(data[start + 1:])
-        sys.stdout.buffer.flush()
+        show(data[start + 1:])
     return end, data[-SEEN_BYTES:]
 
 
@@ -1416,7 +1446,7 @@ def print_jobs(jobs: list, width: int = 0) -> None:
 
 def listed_jobs(jobs: list[dict]) -> list[dict]:
     facts = [report.job_facts(job) for job in jobs]
-    visible = facts[-report.NEWEST_JOBS:]
+    visible = report.visible_jobs(facts)
     projects = records.projects({job["id"] for job in visible if job["id"]})
     for job in visible:
         job["project"] = projects.get(job["id"])
@@ -1549,7 +1579,7 @@ def cmd_logs(args) -> int:
         offset = 0
         while True:
             data, offset, state, _ = worker.read_log(args.job_id, offset, wait=0)
-            sys.stdout.buffer.write(data)
+            show(data)
             # A short read means we have caught up with a job that is still writing.
             if len(data) < LOG_CHUNK:
                 return 0

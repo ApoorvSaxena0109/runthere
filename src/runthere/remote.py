@@ -228,7 +228,8 @@ def _pair(args, ssh: Ssh, there: dict, server: dict) -> int:
     addresses = list(dict.fromkeys(a for a in addresses if a))
     if not addresses:
         raise RunthereError("could not tell which address to use; give it with --ip")
-    if server["bind"].startswith("127.") and server["bind"] not in addresses:
+    bind = server["bind"]
+    if (bind == "localhost" or bind.startswith("127.")) and bind not in addresses:
         raise RunthereError(f"the worker on {args.target} listens to that machine only; use "
                             "`runthere tunnel` there, or serve on the network")
     secret = cli.client_secret()

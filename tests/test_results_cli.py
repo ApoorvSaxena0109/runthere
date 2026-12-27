@@ -51,6 +51,24 @@ class ResultCommandCase(WorkerCase):
         return result, found[1]
 
 
+class JobOutputTests(ResultCommandCase):
+    def test_status_starts_on_a_new_line_without_changing_stdout(self):
+        result, job = self.run_job("printf 'no newline'")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "no newline")
+        self.assertIn(f"\n\nrunthere: job {job} succeeded", result.stderr)
+
+        waited = self.cli("wait", job)
+        self.assertEqual(waited.stdout, "no newline")
+        self.assertTrue(waited.stderr.startswith(f"\nrunthere: job {job} succeeded"), waited.stderr)
+
+    def test_a_message_after_the_tail_starts_on_a_new_line(self):
+        result = self.cli("run", "--tail", "5", "--", "sh", "-c", "echo x > made; printf 'no newline'")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "no newline")
+        self.assertIn("succeeded\n\nrunthere: ", result.stderr)
+
+
 class NamedOutputTests(ResultCommandCase):
     def test_named_folder_with_no_files_is_reported(self):
         result, job = self.run_job("mkdir -p outdir/sub; mkdir outdir2; : > outdir2/zero",

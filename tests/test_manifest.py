@@ -100,7 +100,7 @@ class ScanTests(unittest.TestCase):
             if exc.errno != errno.EILSEQ:
                 raise
             self.skipTest("this disk refuses names that are not UTF-8")
-        with self.assertRaisesRegex(RunthereError, "not valid UTF-8.*bad"):
+        with self.assertRaisesRegex(RunthereError, r"not valid UTF-8.*bad\ufffd.*Rename it.*\.runthereignore"):
             manifest.scan(self.project)
 
     @unittest.skipIf(os.geteuid() == 0, "root can read anything")

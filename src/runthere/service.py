@@ -1071,7 +1071,7 @@ def _report(host: Host, backend, plan: Plan, linger: bool) -> None:
         say("\nMachines already paired keep working. To add one, run here: runthere code")
     if plan.tunnel:
         say(f"Then on {plan.tunnel}: runthere pair --ip 127.0.0.1{port}")
-    elif plan.bind.startswith("127."):
+    elif plan.bind == "localhost" or plan.bind.startswith("127."):
         say(f"It listens only here, so pair from this computer: runthere pair --ip {plan.bind}{port}")
     else:
         address = host.addresses()[0] if plan.bind == "0.0.0.0" else plan.bind
