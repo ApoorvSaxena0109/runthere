@@ -138,6 +138,7 @@ print("made on the worker", file=open("result.txt", "w"))
 
 Your command runs on the worker, so write it for Linux or macOS:
 
+- Paste suggested commands into the shell that printed them. When MSYSTEM is set, runthere uses Git Bash quoting for arguments with shell expansions. Otherwise it uses PowerShell quoting for those arguments.
 - Windows PowerShell 5.1 loses double quotes inside a command, as in `-- sh -c 'echo "$HOME dir"'`. Use PowerShell 7 or Git Bash, or put the command in a `.sh` file and run `-- sh that-file.sh`.
 - Git Bash rewrites an argument that starts with `/` into a Windows path, so `-- ls /etc/hostname` arrives as `C:/Program Files/Git/etc/hostname`. Put `MSYS_NO_PATHCONV=1` in front of the command to stop that.
 - Use `/` in paths inside the command: `python3 src/train.py`. In `-o` and `pull`, either slash works.

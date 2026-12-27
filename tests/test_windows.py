@@ -122,6 +122,43 @@ class NameRuleTests(unittest.TestCase):
         self.assertIn("--into C:/me/project",
                       report.wait_command("abc", None, ["a"], "C:\\me\\project"))
 
+    def test_suggestions_preserve_apostrophes_in_both_shells(self):
+        words = ["sh", "-c", "echo 'a b' $HOME"]
+        with mock.patch.dict(os.environ, MSYSTEM="MINGW64"):
+            self.assertEqual(shlex.split(portable.join_command(words)), words)
+            self.assertEqual(portable.join_command(["runthere", "use", "my pc"]),
+                             'runthere use "my pc"')
+        with mock.patch.dict(os.environ, MSYSTEM=""):
+            self.assertEqual(portable.join_command(words), "sh -c 'echo ''a b'' $HOME'")
+
+    def test_suggested_worker_commands_quote_spaces(self):
+        name = "my pc"
+        config = {"hosts": {name: {"token": "unused", "addresses": [["localhost", 7723]]}},
+                  "default": "other"}
+        with mock.patch.object(cli, "Worker") as worker:
+            cli.saved_worker(config, name)
+            hint = worker.call_args.kwargs["hint"]
+            self.assertIn('runthere find "my pc"', hint)
+            self.assertIn('runthere address "my pc" <address>', hint)
+
+        args = mock.Mock(name="pair", ip="localhost", port=7723, code="test")
+        args.name = name
+        with mock.patch.object(cli, "load_hosts", return_value=config), \
+                mock.patch.object(cli, "client_secret", return_value="unused"), \
+                mock.patch.object(cli, "pair_and_save", return_value=(name, "", {"token_id": "1"})), \
+                mock.patch.object(cli, "say") as say:
+            cli.cmd_pair(args)
+            self.assertTrue(any('runthere token --host "my pc"' in call.args[0]
+                                for call in say.call_args_list if call.args))
+
+        args.network = ["127.0.0.0/24"]
+        with mock.patch.object(cli, "load_hosts", return_value=config), \
+                mock.patch.object(cli.security, "decode_token", return_value={"fingerprint": "unused"}), \
+                mock.patch.object(cli.reach, "search", return_value=None), \
+                mock.patch.object(cli, "say"), self.assertRaises(RunthereError) as error:
+            cli.cmd_find(args)
+        self.assertIn('runthere address "my pc" <address>', str(error.exception))
+
     def test_requested_paths_explain_windows_drive_unc_and_wildcard_errors(self):
         for typed in (r"C:\data\x", r"C:x", r"\\server\share\x"):
             with self.subTest(typed=typed), self.assertRaisesRegex(RunthereError, "relative to the project"):

@@ -13,6 +13,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ### Fixed
 
+- On Windows, suggested commands preserve apostrophes in Git Bash and quote worker names with spaces for Command Prompt.
 - A job's message about its state starts on its own line, even when its output did not end one ([#55](https://github.com/ApoorvSaxena0109/runthere/issues/55)). Thanks to [sws168](https://github.com/sws168) ([#291](https://github.com/ApoorvSaxena0109/runthere/pull/291)).
 - `jobs --json` keeps unfinished jobs listed even after 20 newer jobs finish ([#70](https://github.com/ApoorvSaxena0109/runthere/issues/70)). Thanks to [leofratu](https://github.com/leofratu) ([#283](https://github.com/ApoorvSaxena0109/runthere/pull/283)).
 - `serve`, `service install` and `setup` say that a worker bound to `localhost` can only be reached from the same machine ([#111](https://github.com/ApoorvSaxena0109/runthere/issues/111)). Thanks to [sws168](https://github.com/sws168) ([#282](https://github.com/ApoorvSaxena0109/runthere/pull/282)).
