@@ -1446,24 +1446,37 @@ def all_jobs(args, config: dict) -> int:
     """The jobs on every saved worker; one that cannot be asked is noted and left out."""
     def ask_worker(name: str):
         try:
-            return saved_worker(config, name).jobs(), None
+            worker = saved_worker(config, name)
+            return worker.fingerprint, worker.jobs(), None
         except RunthereError as exc:
-            return [], exc
+            return None, [], exc
 
     names = list(config["hosts"])
     with ThreadPoolExecutor(max_workers=min(8, len(names))) as pool:
         answers = list(pool.map(ask_worker, names))
-    for name, (_, error) in zip(names, answers):
+    jobs = []
+    positions = {}
+    for name, (fingerprint, found, error) in zip(names, answers):
         if error:
             say(f"runthere: skipped {name}: {error}")
-    jobs = [{"worker": name, **job} for name, (found, _) in zip(names, answers) for job in found]
+        # Each token may see different jobs, even when it reaches the same worker.
+        for job in found:
+            key = (fingerprint, job["id"])
+            row = {"worker": name, **job}
+            if key in positions:
+                if name == config.get("default"):
+                    jobs[positions[key]] = row
+            else:
+                if job["id"]:
+                    positions[key] = len(jobs)
+                jobs.append(row)
     jobs.sort(key=lambda job: job["created"] or 0)
     if args.json:
         args.out.data["jobs"] = listed_jobs(jobs)
     args.out.data["skipped_workers"] = [{"name": name, "error": str(error)}
-                                        for name, (_, error) in zip(names, answers) if error]
-    if all(error for _, error in answers):
-        args.out.fail(answers[0][1].kind, "no saved worker could be asked")
+                                        for name, (_, _, error) in zip(names, answers) if error]
+    if all(error for _, _, error in answers):
+        args.out.fail(answers[0][2].kind, "no saved worker could be asked")
         return EXIT_RUNTHERE_ERROR
     if args.json:
         return 0
