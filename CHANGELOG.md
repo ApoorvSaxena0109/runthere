@@ -38,6 +38,8 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 - Troubleshooting gives the firewalld commands for opening the worker's port.
 - The uninstall steps say to revoke a client's tokens on each worker.
 - `run --workspace` no longer deletes the worker's copy of a file that you add to `.runthereignore`. This needs the new version on both machines.
+- `wait --into DIR` now asks you to select files with `-o` or `--changed` instead of silently ignoring the destination.
+
 - `service install --docker` carries `DOCKER_HOST` into the background service. Thanks to [MFTTT11](https://github.com/MFTTT11) ([#243](https://github.com/ApoorvSaxena0109/runthere/pull/243)).
 - The worker no longer offers the addresses of Podman, LXD, LXC and Incus bridges. Thanks to [MFTTT11](https://github.com/MFTTT11) ([#240](https://github.com/ApoorvSaxena0109/runthere/pull/240)).
 - The uninstall guide includes Homebrew and Windows commands and the default Windows data folder.
