@@ -321,6 +321,28 @@ class FlagTests(unittest.TestCase):
             self.assertEqual(self.control.report()["server"]["port"], 7722)
         self.assertFalse(self.control.is_serving())
 
+    def test_status_shows_the_running_version_and_warns_on_mismatch(self):
+        path = self.control.running_path
+        path.write_text(json.dumps({"version": "0.0.0-old"}))
+        stopped = owner.render(self.control.report())
+        self.assertNotIn("0.0.0-old", stopped)
+        self.assertNotIn("restart", stopped)
+        with serve_lock(self.directory):
+            text = owner.render(self.control.report())
+            self.assertIn("0.0.0-old", text.splitlines()[0])
+            self.assertIn(owner.__version__, text)
+            self.assertIn("restart the worker", text)
+
+            self.control.mark_running("localhost", 7722)
+            current = owner.render(self.control.report())
+            self.assertIn(owner.__version__, current.splitlines()[0])
+            self.assertNotIn("restart", current)
+
+            path.write_text(json.dumps({"pid": 123}))
+            unknown = owner.render(self.control.report())
+            self.assertNotIn("version", unknown)
+            self.assertNotIn("restart", unknown)
+
     def test_a_probe_does_not_make_serve_think_another_runs(self):
         (self.directory / "serve.lock").touch()
         with open(self.directory / "serve.lock") as probe:
@@ -604,6 +626,15 @@ class LogTests(unittest.TestCase):
         lines = self.control.log_path.read_text().splitlines()
         self.assertEqual([json.loads(line)["event"] for line in lines], ["pause", "resume"])
         self.assertEqual(self.control.log_path.stat().st_mode & 0o777, 0o600)
+
+    def test_finished_jobs_ignores_a_non_string_state(self):
+        job_id = "a" * 12
+        self.control.log("finished", job=job_id, token="token", state="failed", exit_code=7)
+        with open(self.control.log_path, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps({"event": "finished", "job": job_id,
+                                     "state": ["failed"], "exit_code": 0}) + "\n")
+
+        self.assertEqual(self.control.finished_jobs()[job_id]["exit_code"], 7)
 
     def test_rotation_keeps_one_old_file(self):
         with mock.patch.object(owner, "LOG_BYTES", 2000):

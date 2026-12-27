@@ -19,6 +19,7 @@ import json
 import math
 import os
 import re
+import select
 import shlex
 import stat
 import subprocess
@@ -343,6 +344,7 @@ class Control:
         self.stop_path = self.flags / "stop"
         self.cleaned_path = self.flags / "cleaned"
         self.cancel_path = self.flags / "cancel"
+        self.active_jobs_path = self.flags / "active-jobs"
         self.running_path = self.directory / "running.json"
         self.lock_path = self.directory / "serve.lock"
         self.log_path = self.directory / "events.log"
@@ -429,6 +431,42 @@ class Control:
                 continue  # left there, so not acted on twice for ever
             taken.append(job_id)
         return taken
+
+    def active_jobs(self) -> set[str] | None:
+        """Job IDs the current server still owns, including uploads in progress. None if
+        that cannot be told: the server that runs may be an older one that keeps no
+        markers, as after an upgrade without a restart, or it is still starting."""
+        stamp = _load(self.active_jobs_path / "server")[0]
+        running = self.running_info()
+        if not (running and isinstance(stamp, dict) and stamp.get("pid") == running["pid"]):
+            return None
+        try:
+            return {name for name in os.listdir(self.active_jobs_path) if JOB_ID.fullmatch(name)}
+        except OSError:
+            return None
+
+    def clear_active_jobs(self) -> None:
+        """Discard markers left by the server that held the lock before this one, and
+        note which process writes them from now on."""
+        with contextlib.suppress(OSError):
+            for name in os.listdir(self.active_jobs_path):
+                if JOB_ID.fullmatch(name):
+                    with contextlib.suppress(OSError):
+                        (self.active_jobs_path / name).unlink()
+        with contextlib.suppress(OSError):  # without it, `clean` leaves damaged records
+            self._write(self.active_jobs_path / "server", {"pid": os.getpid()})
+
+    def mark_job_active(self, job_id: str, active: bool) -> None:
+        """Keep a per-job marker so cleanup can distinguish a live job from a bad record."""
+        if not isinstance(job_id, str) or not JOB_ID.fullmatch(job_id):
+            return
+        path = self.active_jobs_path / job_id
+        if active:
+            store.private_dir(self.active_jobs_path)
+            store.write_json(path, {"active": True})
+        else:
+            with contextlib.suppress(FileNotFoundError):
+                path.unlink()
 
     def request_stop(self) -> None:
         self._write(self.stop_path, {"requested": time.time()})
@@ -564,7 +602,8 @@ class Control:
         left = data.get("attempts_left")
         return {"expires": data["expires"], "attempts_left": left if type(left) is int else None}
 
-    def job_records(self, notes: list | None = None) -> dict[str, dict]:
+    def job_records(self, notes: list | None = None,
+                    damaged: set[str] | None = None) -> dict[str, dict]:
         notes = [] if notes is None else notes
         found = {}
         try:
@@ -582,8 +621,22 @@ class Control:
                 continue  # being created or removed right now
             if not (isinstance(data, dict) and isinstance(data.get("state"), str)):
                 notes.append(f"skipped the record of job {name}: it {problem or 'is damaged'}")
+                if damaged is not None:
+                    damaged.add(name)
                 continue
             found[name] = data
+        return found
+
+    def finished_jobs(self) -> dict[str, dict]:
+        """The latest finished event for each job, including a result not saved to job.json."""
+        entries, _ = self.read_log(100_000)
+        found = {}
+        for entry in entries:
+            job_id = entry.get("job")
+            state = entry.get("state")
+            if (entry.get("event") == "finished" and isinstance(job_id, str)
+                    and isinstance(state, str) and state in FINISHED):
+                found[job_id] = entry
         return found
 
     def unfinished(self, notes: list | None = None) -> dict[str, dict]:
@@ -647,11 +700,15 @@ class Control:
                 notes.append(f"the size of {name} is a minimum: not everything could be counted")
         disk["jobs"] += disk.pop("workspaces")  # a running job's files may be there
         disk_by_token(self.directory, tokens, deadline, notes)
+        server = self.running_info(notes) if serving else None
+        if server and server["version"] and server["version"] != __version__:
+            notes.append(f"the worker runs version {server['version']} but this command is "
+                         f"version {__version__}; restart the worker to use the installed version")
         notes[:] = dict.fromkeys(notes)  # one folder after another says the same
         service = service_file()
         return {
             "state_dir": str(self.directory), "serving": serving,
-            "server": self.running_info(notes) if serving else None,
+            "server": server,
             "stopping": serving and self.stop_requested(),
             "paused": self.paused(), "pairing": pairing, "tokens": tokens, "jobs": jobs,
             "disk": disk, "service": None if service is None else str(service),
@@ -715,6 +772,8 @@ def render(report: dict) -> str:
         age = f" ({duration(time.time() - since)})" if since else ""
         serving = (f"yes: PID {server['pid']}, since {when(since)}{age}, "
                    f"listening on {server['bind']} port {server['port']}")
+        if server.get("version"):
+            serving += f", version {server['version']}"
     else:
         serving = "yes (no details recorded)"
     if report["stopping"]:
@@ -845,19 +904,48 @@ def apply_flags(control: Control, server) -> None:
         control.log("error", reason=f"could not act on the owner's request: {exc}")
 
 
+def _takes_no_more(stream) -> bool:
+    """Whether a write would wait, as on a terminal stopped with Ctrl+S or a full pipe."""
+    try:
+        return not select.select([], [stream], [], 0)[1]
+    except (OSError, ValueError):
+        return False  # not something that can be asked
+
+
+def _job_event(job: dict, message: str) -> None:
+    # Not on stdout: a process that runs jobs may print a result there for another
+    # program to read. A closed terminal must not prevent recording a state transition,
+    # and the jobs lock is held here, so a stalled one loses the line instead.
+    with contextlib.suppress(OSError, ValueError):
+        if _takes_no_more(sys.stderr):
+            return
+        print(f"[{time.strftime('%H:%M:%S')}] job {job.get('id')} {message}",
+              file=sys.stderr, flush=True)
+
+
 def note_job_state(control: Control, job: dict, changes: dict) -> None:
     """Log the steps in a job's life as its record changes."""
     state = changes.get("state")
+    try:
+        control.mark_job_active(job.get("id"), changes.get("state", job.get("state"))
+                                not in FINISHED)
+    except OSError:
+        pass  # this hint must never stop accepting or finishing a job
     if state == "queued":
         control.log("queued", job=job.get("id"), token=job.get("token_id"),
                     project=job.get("project"), command=job.get("command"))
     elif state == "running":
         control.log("started", job=job.get("id"), token=job.get("token_id"))
+        _job_event(job, "started")
     elif state in FINISHED:
         began, ended = _number(job.get("started")), _number(job.get("finished"))
+        seconds = round(ended - began, 1) if began is not None and ended is not None else None
         control.log("finished", job=job.get("id"), token=job.get("token_id"), state=state,
                     exit_code=job.get("exit_code"),
-                    seconds=round(ended - began, 1) if began and ended else None)
+                    seconds=seconds)
+        code = job.get("exit_code")
+        duration = f"{seconds:.1f}s" if seconds is not None else "unknown"
+        _job_event(job, f"{state} (exit {code if code is not None else 'n/a'}, run time {duration})")
 
 
 # --- commands ---------------------------------------------------------------

@@ -105,8 +105,10 @@ Messages from runthere start with `runthere:`. Find yours below. `runthere check
 | A job shows `cancelled` that nobody cancelled from here | Its output says why: the worker's owner cancelled it, `serve` was stopped while it ran, as at a reboot, or its token was revoked, or expired while it waited. |
 
 If the worker says it could not save the finished job record, the job still reports its exit code
-while that worker is running. After a restart it may show as `lost` because the final record never
-reached disk. Check the worker's free space and permissions before submitting more jobs.
+while that worker is running. After a restart, runthere restores the result from the owner's log
+when the matching finish event is still available. Otherwise it may show as `lost` because the
+final record never reached disk. Check the worker's free space and permissions before submitting
+more jobs.
 
 ## Getting results
 
@@ -127,11 +129,14 @@ A job's own exit code is passed through. These come from runthere:
 
 | Code | Meaning |
 |---|---|
+| `2` | The command line could not be parsed. Check the options and the position of `--`. |
 | `75` | `--max-wait` ran out; run the `wait`, `run` or `pull` command that the message gives to carry on |
 | `124` | The job hit its `--timeout` |
 | `125` | runthere failed or refused the command (usage, network, token, upload), or a download was incomplete |
 | `127` | The command could not be started on the worker |
 | `130` | Cancelled or interrupted |
+| `141` | The output pipe closed, for example when piping into `head`. |
+| `128 + N` | A failed job was killed by signal N. For example, 137 can mean SIGKILL (9). Check whether the worker ran out of memory. |
 
 After `job ... succeeded`, an exit code of 125 means only that a result was not written. Do not run the job again; read the message and use `pull`.
 

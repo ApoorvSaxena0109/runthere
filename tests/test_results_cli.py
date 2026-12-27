@@ -102,11 +102,16 @@ class ChangedTests(ResultCommandCase):
         self.assertIn("--changed", result.stderr)
 
     def test_the_run_says_what_was_left_on_the_worker(self):
+        self.server.keep_days = 1
         result, job = self.run_job("echo r > out")
         self.assertIn(f"runthere pull {job} --changed", result.stderr)
+        waited = self.cli("wait", job)
+        self.assertEqual(waited.returncode, 0, waited.stderr)
+        self.assertIn("after 1 day.", waited.stderr)
         self.assertFalse((self.project / "out").exists())
         result, _ = self.run_job("true")
         self.assertNotIn("--changed", result.stderr)
+        self.assertNotIn("after 1 day.", result.stderr)
 
 
 class ExitCodeTests(ResultCommandCase):
@@ -284,6 +289,42 @@ class SeveralWorkerTests(ResultCommandCase):
         only = self.ok("jobs", "--host", "gpu")
         self.assertIn(second, only)
         self.assertNotIn(first, only)
+
+    def test_jobs_lists_aliases_once_under_the_default_name(self):
+        # Duplicates would fill the 20 places in JSON and hide some real jobs.
+        ids = [self.run_job(f"echo {n}")[1] for n in range(11)]
+        config = json.loads((self.root / "home" / "hosts.json").read_text())
+        self.ok("login", "--name", "alias", stdin=config["hosts"]["box"]["token"])
+        self.ok("use", "alias")
+        # Another token for the very same worker has its own jobs.
+        self.login("other", self.server)
+        _, other = self.run_job("true", "--host", "other")
+        expected = [("alias", job) for job in ids] + [("other", other)]
+
+        with self.subTest(output="table"):
+            rows = self.ok("jobs").splitlines()[1:]
+            self.assertEqual([tuple(row.split()[:2]) for row in rows], expected)
+        with self.subTest(output="json"):
+            payload = json.loads(self.ok("jobs", "--json"))["data"]
+            self.assertEqual(payload["jobs_total"], len(expected))
+            self.assertEqual([(j["worker"], j["id"]) for j in payload["jobs"]], expected)
+
+    def test_jobs_keeps_same_job_id_on_different_workers(self):
+        _, first = self.run_job("echo first")
+        # Deliberately make the second worker generate the same ID as the first.
+        with mock.patch("runthere.jobs.secrets") as generator:
+            generator.token_hex.return_value = first
+            _, second = self.run_job("echo second", "--host", "gpu")
+        self.assertEqual(first, second)
+        self.assertNotEqual(self.server.fingerprint, self.second.fingerprint)
+
+        rows = self.ok("jobs").splitlines()[1:]
+        self.assertEqual([tuple(row.split()[:2]) for row in rows],
+                         [("box", first), ("gpu", second)])
+        payload = json.loads(self.ok("jobs", "--json"))["data"]
+        self.assertEqual(payload["jobs_total"], 2)
+        self.assertEqual([(j["worker"], j["id"]) for j in payload["jobs"]],
+                         [("box", first), ("gpu", second)])
 
     def test_jobs_exits_125_when_no_worker_answers(self):
         port = free_port()  # nobody listens there

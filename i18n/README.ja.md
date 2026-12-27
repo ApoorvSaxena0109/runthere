@@ -1,6 +1,6 @@
-<!-- i18n-source: README.md sha256:bf6d0a8b7f50b78b -->
+<!-- i18n-source: README.md sha256:eaafde05fdc9067f -->
 <!-- i18n-languages:start -->
-[English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-TW.md) · [简体中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-CN.md) · 日本語 · [Español](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.es.md)
+[English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-TW.md) · [简体中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-CN.md) · 日本語 · [Español](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.es.md) · [한국어](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ko.md) · [Português (Brasil)](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.pt-BR.md)
 <!-- i18n-languages:end -->
 
 > これは README の日本語訳です。内容に違いがある場合は、英語版の README が正式なものです。
@@ -147,7 +147,7 @@ Windows PowerShell やコマンド プロンプトでは、このうちいくつ
 | このマシンとワーカーを比較する | `runthere check` |
 | 自分のジョブを一覧する | `runthere jobs` |
 
-- **送られるもの:** 現在のフォルダーです。2 回目以降は変更された分だけが送られます。`.git`、`node_modules`、仮想環境、キャッシュ、`.ssh`、`.aws`、および `.env`、`.env.*`、`*.pem`、`*.key`、`id_rsa*`、`id_ed25519*`、`.netrc`、`.npmrc`、`.pypirc` という名前のファイルは除外されます。そのほかの秘密情報や鍵のファイルは、`.runthereignore` ファイルに書かない限りアップロードされます。
+- **送られるもの:** 現在のフォルダーです。2 回目以降は変更された分だけが送られます。`.git`、`.hg`、`.svn`、`node_modules`、仮想環境（`pyvenv.cfg` または `conda-meta/` ディレクトリを含むフォルダーも対象）、キャッシュ、`.ssh`、`.aws`、および `.env`、`.env.*`、`*.pem`、`*.key`、`id_rsa*`、`id_ed25519*`、`.netrc`、`.npmrc`、`.pypirc` という名前のファイルは除外されます。そのほかの秘密情報や鍵のファイルは、`.runthereignore` ファイルに書かない限りアップロードされます。
 - **戻ってくるもの:** 指定したものだけです。その間に自分で変更したファイルは上書きされません。
 - **ソフトウェア:** ジョブはワーカーにインストールされているものを使います。仮想環境は `runthere serve` の*前に*有効化してください。または [Docker を使う](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#run-jobs-in-docker)こともできます。
 - **Ctrl+C** はジョブをキャンセルします。ワーカーに接続できずキャンセルできない場合は、そのことを知らせます。接続が切れてもジョブはキャンセルされません。

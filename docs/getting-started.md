@@ -88,6 +88,8 @@ brew upgrade runthere
 
 Commands may still change between versions, so install the same code on both machines.
 
+If you installed the agent instructions, run `runthere agent install` again on each machine where you used it. Upgrading the package leaves installed copies unchanged. Repeat `runthere agent install --project` from each project root and `runthere agent install --dir DIR` for each custom skills folder you used.
+
 A worker that is already running keeps the old code until it is restarted. After upgrading the worker:
 
 - If you started `runthere serve` in a terminal, stop it with Ctrl+C and start it again.
@@ -99,7 +101,7 @@ A background service that runthere 0.1.0 set up from a Homebrew install points a
 
 ## Windows
 
-Windows can be the client: `pair`, `login`, `check`, `run`, `jobs`, `wait`, `logs`, `pull` and `agent install` run natively, in PowerShell, Command Prompt or Git Bash. It cannot be the worker. To lend a Windows PC's compute, install runthere inside [WSL2](https://learn.microsoft.com/windows/wsl/install) and start the worker there.
+All client commands run natively on Windows in PowerShell, Command Prompt or Git Bash, including `cancel` to stop a job and `rm` to remove one. Windows itself cannot be the worker. To lend a Windows PC's compute, install runthere inside [WSL2](https://learn.microsoft.com/windows/wsl/install) and start the worker there.
 
 For a worker inside WSL2:
 
@@ -211,7 +213,8 @@ The token contains the worker's address. `new-token` uses the address of the wor
 
 Never sent:
 
-- `.git`, `.DS_Store`, `node_modules`, `.venv`, `venv`
+- `.git`, `.hg`, `.svn`, `.DS_Store`, `node_modules`, `.venv`, `venv`
+- Any subfolder containing a `pyvenv.cfg` file or a `conda-meta/` directory, whatever the environment is called
 - caches: `__pycache__`, `*.pyc`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`
 - files that usually hold secrets: `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`, `.ssh`, `.aws`, `.netrc`, `.npmrc`, `.pypirc`
 - runthere's own `.runthere` folder and partial downloads
@@ -268,6 +271,7 @@ Other things to know:
 - A dropped connection does not stop a job. Ctrl+C in `runthere run` does.
 - Running the same command on the same files while a job is unfinished attaches to it. `--new` starts another.
 - One job runs at a time and others wait in a queue. `runthere serve --slots 2` runs two; `--no-queue` fails instead of waiting.
+  Queues take turns between tokens and stay in submission order within each token.
 - `--timeout SECONDS` stops a job that runs too long.
 - `--tail N` shows only the last N lines of output, at the end.
 - `--workspace` keeps the project's folder on the worker, so that a build continues from the last one. See [Keeping a workspace](reference.md#keeping-a-workspace).
@@ -437,8 +441,8 @@ Revoking refuses new requests and cancels that token's jobs. `runthere revoke --
 Uninstalling on a client does not end its access: the tokens it was given stay valid on the workers until they expire, and one made with `--token-days 0` never does. So before you uninstall a client, on each worker it was paired with, run `runthere tokens`, find that computer's tokens and end each with `runthere revoke <token-id>`. See [Take access back](#take-access-back).
 
 1. If you installed the background service, run `runthere service remove` first: once runthere is gone, the command that removes it is gone too. Otherwise stop `runthere serve` with Ctrl+C. Uninstalling stops neither.
-2. Remove the program: `uv tool uninstall runthere` or `pipx uninstall runthere`.
-3. Delete `~/.runthere` (or your `RUNTHERE_HOME` folder). It holds the keys, tokens, job files and caches.
+2. Remove the program with the tool you installed it with: `uv tool uninstall runthere`, `pipx uninstall runthere`, `brew uninstall runthere` for Homebrew, or `py -m pipx uninstall runthere` for pipx on Windows.
+3. Delete `~/.runthere` on Linux or macOS, or `%USERPROFILE%\.runthere` on Windows. If you set `RUNTHERE_HOME`, delete that folder instead. It holds the keys, tokens, job files and caches.
 4. If you installed the agent skill, delete `~/.agents/skills/runthere` and `~/.claude/skills/runthere` (under `CLAUDE_CONFIG_DIR` if you set it), and the same two folders in any project where you used `--project`.
 
 ## Why not just SSH?

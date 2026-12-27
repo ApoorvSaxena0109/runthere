@@ -350,6 +350,7 @@ class Handler(BaseHTTPRequestHandler):
                 **system.describe(jobs.root),
                 "version": __version__,
                 "slots": jobs.slots,
+                "keep_days": self.server.keep_days,
                 "active_jobs": queued + running,
                 "running": running,
                 "queued": queued,
@@ -384,7 +385,7 @@ class Handler(BaseHTTPRequestHandler):
         query = parse_qs(url.query)
 
         if method == "GET" and action is None:
-            return self._json(_public(job))
+            return self._json({**_public(job), "keep_days": self.server.keep_days})
         if method == "GET" and action == "log":
             return self._log(job, query)
         if method == "POST" and action in ("files", "fetch"):

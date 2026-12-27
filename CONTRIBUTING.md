@@ -105,10 +105,19 @@ When you are done, press Ctrl+C in the first terminal, close both, and remove th
 | In `src/runthere/` | What is in it |
 |---|---|
 | `cli.py` | Commands, options, messages and exit codes |
+| `hosts.py`, `reach.py` | Saved workers, pairing identity and finding a worker after an address change |
+| `remote.py` | Setting up a worker over SSH |
 | `client.py` | Pairing and requests to a worker over a certificate-pinned connection |
 | `server.py` | The HTTPS API that `runthere serve` provides |
 | `jobs.py`, `processes.py` | The job queue on the worker, and finding and stopping a job's processes |
 | `auth.py`, `security.py` | Pairing codes, tokens and TLS certificates |
+| `access.py` | Token lifetimes and renewal |
+| `awake.py` | Keeping the worker awake while jobs run |
+| `limits.py` | Owner-defined limits on jobs |
+| `owner.py` | Local worker status, logs and queue controls |
+| `cleanup.py` | Freeing worker storage and resetting a worker |
+| `service.py` | Installing, checking and removing the background service |
+| `workspace.py` | Reusing a project directory between jobs |
 | `manifest.py` | What a project consists of: ignore rules, path checks, scanning |
 | `upload.py`, `blobs.py` | Sending a project to the worker, and the worker's store of file contents |
 | `results.py`, `download.py` | What a job changed, and writing results on the client safely |
@@ -118,6 +127,8 @@ When you are done, press Ctrl+C in the first terminal, close both, and remove th
 | `agent.py`, `SKILL.md` | Installing the instructions for AI agents, and the instructions |
 | `store.py` | Files under `RUNTHERE_HOME` |
 | `portable.py` | What differs between Windows and the other systems |
+
+The instructions for AI agents exist twice. Edit `src/runthere/SKILL.md`, then copy it over `skills/runthere/SKILL.md`: a test in `tests/test_docs.py` fails if the two differ.
 
 Tests are in `tests/`. User documentation is in `README.md` and `docs/`; translations of `README.md` are in `i18n/`.
 

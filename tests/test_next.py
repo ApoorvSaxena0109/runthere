@@ -305,6 +305,19 @@ class BudgetTests(JsonCase):
 
 
 class EnvelopeTests(JsonCase):
+    def test_wait_into_requires_a_download(self):
+        _, job = self.run_job("echo result > res.txt")
+        args = ("wait", job, "--into", "out")
+        plain = self.cli(*args)
+        reply = self.json(*args, "--json")
+        self.assertEqual(plain.returncode, 125)
+        self.assertEqual(reply["exit_code"], plain.returncode)
+        self.assertEqual(reply["error"]["type"], "usage")
+        for message in (plain.stderr, reply["error"]["message"]):
+            self.assertIn("-o", message)
+            self.assertIn("--changed", message)
+        self.assertFalse((self.project / "out").exists())
+
     def test_every_command(self):
         self.old("data")
         done = self.json("run", "--json", "--changed", "--", "sh", "-c", "echo r > out")
@@ -492,7 +505,10 @@ class AgentTests(JsonCase):
     def test_run_says_which_folder_was_sent(self):
         self.old("data")
         reply = self.json("run", "--json", "--", "true")
-        self.assertEqual(reply["data"]["project"], {"dir": str(self.project), "files": 1})
+        self.assertEqual(reply["data"]["project"], {
+            "dir": str(self.project), "files": 1,
+            "left_out": [], "left_out_total": 0, "skipped": [], "skipped_total": 0,
+        })
 
     def test_one_quoted_line_is_told_about_sh(self):
         reply = self.json("run", "--json", "--", "echo a && echo b")

@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -78,6 +79,25 @@ class ChangeListTests(JobCase):
         )
         _, reply = self.files(worker, job["id"], changed=True)
         self.assertEqual([f["path"] for f in reply["files"]], ["run.log"])
+
+    def test_a_virtual_environment_the_job_made_is_left_out_of_the_changes(self):
+        self.put("env/keep", b"before\n")
+        worker, job = self.job(
+            "echo 'home = /usr' > env/pyvenv.cfg; mkdir -p env/lib; echo x > env/lib/a; "
+            "mkdir tools; echo 'home = /usr' > tools/pyvenv.cfg; echo x > tools/b; "
+            "echo 0.93 > metrics.txt"
+        )
+        _, reply = self.files(worker, job["id"], changed=True)
+        self.assertEqual([f["path"] for f in reply["files"]], ["metrics.txt"], reply)
+        self.assertEqual(reply["deleted"], [], reply)
+
+    def test_what_an_older_client_uploaded_and_is_now_left_out_is_not_called_deleted(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            (directory / "work").mkdir()
+            (directory / results.RECORD).write_text(json.dumps(
+                [[path, 1, sha(b"x"), 0] for path in (".hg/store/data", "sub/.svn/entries", "gone")]))
+            self.assertEqual(results.scan(directory)["deleted"], ["gone"])
 
     @unittest.skipIf(os.getuid() == 0, "root can read anything")
     def test_a_file_that_cannot_be_read_is_not_called_deleted(self):
@@ -686,6 +706,31 @@ class ResumeTests(JobCase):
         self.assertEqual(asked, [[["big", kept]]])
         self.assertEqual((self.project / "big").read_bytes(), data)
         self.assertEqual(self.parts(), [])
+
+    def test_a_successful_download_removes_old_partials_of_the_same_file(self):
+        worker, job, data = self.big_job()
+        stale = self.project / download.partial_name("big", sha(b"old contents"))
+        unrelated = self.project / download.partial_name("other", sha(b"old contents"))
+        stale.write_bytes(b"old partial")
+        unrelated.write_bytes(b"unrelated partial")
+
+        report = self.get(worker, job, ["big"])
+
+        self.assertEqual(report.written, ["big"])
+        self.assertEqual((self.project / "big").read_bytes(), data)
+        self.assertFalse(stale.exists())
+        self.assertEqual(unrelated.read_bytes(), b"unrelated partial")
+
+    def test_a_successful_download_does_not_remove_a_locked_old_partial(self):
+        worker, job, data = self.big_job()
+        stale = self.project / download.partial_name("big", sha(b"old contents"))
+        stale.write_bytes(b"old partial")
+        with open(stale, "r+b") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            report = self.get(worker, job, ["big"])
+            self.assertTrue(stale.exists())
+        self.assertEqual(report.written, ["big"])
+        self.assertEqual((self.project / "big").read_bytes(), data)
 
     def test_a_small_file_leaves_no_partial_file(self):
         worker, job = self.job("head -c 500000 /dev/urandom > mid")

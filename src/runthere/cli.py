@@ -24,7 +24,7 @@ from . import (DEFAULT_PORT, OutOfTime, RunthereError, __version__, access, agen
                download, limits, owner, portable, reach, records, report, security, service, system)
 from .auth import WorkerAuth
 from .awake import Keeper
-from .client import ADDRESS_REPLACED, Unreachable, Worker, pair
+from .client import ADDRESS_REPLACED, Unreachable, Worker, pair, split_address
 from .jobs import (DOCKER_NETWORKS, FINISHED, SECRET_NAME, docker_notes, find_docker,
                    job_environment)
 from .hosts import (changing_hosts, client_secret, load_hosts, plain_name, put_first, require_host,
@@ -474,17 +474,6 @@ def warn_visible(advice: str) -> None:
         + advice)
 
 
-def split_address(text: str, port: int) -> tuple[str, int]:
-    """`serve` shows an address and a port; people also paste them as one, or as a URL."""
-    text = re.sub(r"^https?://", "", text.strip()).rstrip("/")
-    found = re.fullmatch(r"([^:]+):([0-9]+)", text)  # not an IPv6 address
-    if not found:
-        return text, port
-    if not 0 < int(found[2]) < 65536:
-        raise RunthereError(f"there is no port {found[2]}; a port is 1 to 65535", "usage")
-    return found[1], int(found[2])
-
-
 def pair_and_save(ip: str, port: int, code: str, label: str, secret: str,
                   wanted: str | None) -> tuple[str, str, dict]:
     """Trade a code for a token and save it: (saved name, token, the worker's answer)."""
@@ -640,12 +629,7 @@ def cmd_address(args) -> int:
         for address in reach.saved(entry):
             print(reach.text(address))
         return 0
-    wanted = []
-    for given in args.addresses:
-        address = split_address(given, details["port"])
-        if not address[0] or not address[0].isprintable() or set(address[0]) & set(" /@"):
-            raise RunthereError(f"not an address: {given!r}", "usage")
-        wanted.append(address)
+    wanted = [split_address(given, details["port"]) for given in args.addresses]
     wanted = list(dict.fromkeys(wanted)) or reach.defaults(entry["token"], entry.get("hostname"))
     # Asked before anything is written; only the certificate is looked at.
     answers = [(address, reach.probe(address, details["fingerprint"], timeout=5))
@@ -885,11 +869,21 @@ def set_job(args, job: dict, **more) -> None:
     args.out.state = args.out.job["state"]
 
 
+# The job ran on the worker, but `signal.Signals` knows only this computer's: Windows
+# lacks SIGKILL, and macOS numbers some differently from Linux. These agree on both.
+SIGNAL_NAMES = {1: "SIGHUP", 2: "SIGINT", 3: "SIGQUIT", 4: "SIGILL", 5: "SIGTRAP",
+                6: "SIGABRT", 8: "SIGFPE", 9: "SIGKILL", 11: "SIGSEGV", 13: "SIGPIPE",
+                14: "SIGALRM", 15: "SIGTERM"}
+
+
 def outcome(state: str, code: int | None) -> str:
     """How a job ended, as a person reads it: a failure with its exit code."""
     if state == "lost":  # the one state whose name does not say what happened
         return ("lost (`serve` stopped or the worker restarted before it finished; run it again "
                 "if that is safe)")
+    if state == "failed" and type(code) is int and code < 0:
+        name = SIGNAL_NAMES.get(-code, f"signal {-code}")
+        return f"failed (killed by {name}, exit {exit_status(state, code)})"
     return f"{state} (exit {code})" if state == "failed" and type(code) is int else state
 
 
@@ -1076,6 +1070,8 @@ def mention_changes(worker: Worker, job_id: str, host: str | None) -> None:
         if job.get("state") != "succeeded":  # --changed writes nothing then
             fetch = f"{report.pull_command(job_id, host, [])} PATH"
         again = f" Download: {fetch}" if added or modified else ""
+        if note := check.retention(job):
+            say(f"runthere: {note}")
         say(f"runthere: on the worker the job added {added}, changed {modified} and deleted "
             f"{deleted} file(s). See them: runthere jobs {job_id}.{again}")
 
@@ -1209,7 +1205,7 @@ def cmd_run(args) -> int:
     job_id = download.check_job_id(job["id"])
     try:
         # Which folder went, for a caller that reads only the reply: the wrong one is easy to miss.
-        out.data["project"] = {"dir": str(directory), "files": sent.files}
+        out.data["project"] = report.upload_facts(str(directory), sent.files, sent.left_out, sent.skipped)
         out.data["attached"] = sent.existing
         set_job(args, job, worker=known)
         out.into = str(directory)
@@ -1322,9 +1318,11 @@ def cmd_wait(args) -> int:
     """Block until a job ends, then show the end of its output and fetch results."""
     out = args.out
     outputs = [download.requested(path) for path in args.output]
+    wanted = bool(outputs or args.changed)
+    if args.into is not None and not wanted:
+        raise RunthereError("wait --into needs -o PATH or --changed to select files", "usage")
     worker, record = connect_for(args, args.job_id)
     out.host = hint_host(args, record)
-    wanted = bool(outputs or args.changed)
     into = destination(args, record) if wanted else None
     if wanted:
         out.into = str(into.resolve())
@@ -1446,24 +1444,37 @@ def all_jobs(args, config: dict) -> int:
     """The jobs on every saved worker; one that cannot be asked is noted and left out."""
     def ask_worker(name: str):
         try:
-            return saved_worker(config, name).jobs(), None
+            worker = saved_worker(config, name)
+            return worker.fingerprint, worker.jobs(), None
         except RunthereError as exc:
-            return [], exc
+            return None, [], exc
 
     names = list(config["hosts"])
     with ThreadPoolExecutor(max_workers=min(8, len(names))) as pool:
         answers = list(pool.map(ask_worker, names))
-    for name, (_, error) in zip(names, answers):
+    jobs = []
+    positions = {}
+    for name, (fingerprint, found, error) in zip(names, answers):
         if error:
             say(f"runthere: skipped {name}: {error}")
-    jobs = [{"worker": name, **job} for name, (found, _) in zip(names, answers) for job in found]
+        # Each token may see different jobs, even when it reaches the same worker.
+        for job in found:
+            key = (fingerprint, job["id"])
+            row = {"worker": name, **job}
+            if key in positions:
+                if name == config.get("default"):
+                    jobs[positions[key]] = row
+            else:
+                if job["id"]:
+                    positions[key] = len(jobs)
+                jobs.append(row)
     jobs.sort(key=lambda job: job["created"] or 0)
     if args.json:
         args.out.data["jobs"] = listed_jobs(jobs)
     args.out.data["skipped_workers"] = [{"name": name, "error": str(error)}
-                                        for name, (_, error) in zip(names, answers) if error]
-    if all(error for _, error in answers):
-        args.out.fail(answers[0][1].kind, "no saved worker could be asked")
+                                        for name, (_, _, error) in zip(names, answers) if error]
+    if all(error for _, _, error in answers):
+        args.out.fail(answers[0][2].kind, "no saved worker could be asked")
         return EXIT_RUNTHERE_ERROR
     if args.json:
         return 0
@@ -1659,6 +1670,12 @@ class Parser(argparse.ArgumentParser):
         raise UsageExit(message)
 
 
+def nonempty(text: str) -> str:
+    if not text:
+        raise argparse.ArgumentTypeError("give a non-empty value")
+    return text
+
+
 def number(kind: type, low: float, high: float, wanted: str):
     """An argparse type that accepts only numbers that can work."""
     def parse_number(text: str):
@@ -1724,7 +1741,7 @@ def build_parser() -> Parser:
         if examples:
             sub.formatter_class = argparse.RawDescriptionHelpFormatter
             sub.epilog = "Examples:\n  " + "\n  ".join(examples)
-        sub.add_argument("--host", help="saved worker to use instead of the default")
+        sub.add_argument("--host", type=nonempty, help="saved worker to use instead of the default")
         return sub
 
     sub = command("serve", cmd_serve, "[worker] share this machine's compute")
@@ -1880,7 +1897,7 @@ def build_parser() -> Parser:
                      help="file or folder to download; repeatable")
     sub.add_argument("--changed", action="store_true",
                      help="download everything the job added or modified, if it succeeded")
-    sub.add_argument("--into", metavar="DIR",
+    sub.add_argument("--into", type=nonempty, metavar="DIR",
                      help="where to download to (default: the project the job came from)")
     sub = remote("logs", cmd_logs, "print a job's output")
     sub.add_argument("job_id", help=JOB_ID)
@@ -1897,7 +1914,7 @@ def build_parser() -> Parser:
                      help="file or folder to download (omit with --changed)")
     sub.add_argument("--changed", action="store_true",
                      help="download everything the job added or modified, if it succeeded")
-    sub.add_argument("--into", metavar="DIR",
+    sub.add_argument("--into", type=nonempty, metavar="DIR",
                      help="where to download to (default: the project the job came from)")
     sub.add_argument("--max-wait", type=seconds, metavar="SECONDS",
                      help="return after this long in all with exit 75; pull again for the rest")

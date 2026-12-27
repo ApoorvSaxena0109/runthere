@@ -1,6 +1,6 @@
-<!-- i18n-source: README.md sha256:bf6d0a8b7f50b78b -->
+<!-- i18n-source: README.md sha256:eaafde05fdc9067f -->
 <!-- i18n-languages:start -->
-[English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-TW.md) · 简体中文 · [日本語](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ja.md) · [Español](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.es.md)
+[English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-TW.md) · 简体中文 · [日本語](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ja.md) · [Español](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.es.md) · [한국어](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ko.md) · [Português (Brasil)](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.pt-BR.md)
 <!-- i18n-languages:end -->
 
 <picture>
@@ -147,7 +147,7 @@ cat result.txt
 | 比较本机与工作机 | `runthere check` |
 | 查看你的任务 | `runthere jobs` |
 
-- **发送什么**：当前文件夹；第一次之后只发送有变化的部分。`.git`、`node_modules`、虚拟环境、缓存、`.ssh`、`.aws`，以及名为 `.env`、`.env.*`、`*.pem`、`*.key`、`id_rsa*`、`id_ed25519*`、`.netrc`、`.npmrc` 或 `.pypirc` 的文件不会发送。其他机密文件或密钥文件会照常上传，除非列在 `.runthereignore` 文件中。
+- **发送什么**：当前文件夹；第一次之后只发送有变化的部分。`.git`、`.hg`、`.svn`、`node_modules`、虚拟环境（包括含有 `pyvenv.cfg` 或 `conda-meta/` 目录的文件夹）、缓存、`.ssh`、`.aws`，以及名为 `.env`、`.env.*`、`*.pem`、`*.key`、`id_rsa*`、`id_ed25519*`、`.netrc`、`.npmrc` 或 `.pypirc` 的文件不会发送。其他机密文件或密钥文件会照常上传，除非列在 `.runthereignore` 文件中。
 - **取回什么**：只取回你要求的内容。如果某个文件在此期间被你自己修改过，它不会被覆盖。
 - **软件环境**：任务使用工作机上已安装的软件。请在运行 `runthere serve` *之前*激活虚拟环境，或者[使用 Docker](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#run-jobs-in-docker)。
 - **Ctrl+C** 会取消任务，如果连不上工作机而无法取消，也会告诉你。连接中断则不会取消任务。
