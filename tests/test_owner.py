@@ -175,6 +175,23 @@ class LiveTests(Live):
         self.until(lambda: self.state(second) == "succeeded")
         self.assertEqual(self.submit(client, ["true"])[0], 201)
 
+    def test_timed_pause_releases_pending_work(self):
+        client = self.worker()
+        first = self.start(client)
+        second = self.start(client, ["true"], state="queued")
+        code, _, said = invoke("pause", "--for", "2h")
+        self.assertEqual(code, 0, said)
+        report = json.loads(invoke("status", "--json")[1])["data"]["paused"]
+        self.assertEqual(report["until"] - report["since"], 7200)
+        self.assertIn("automatically resumes at", invoke("status")[1])
+        self.assertEqual(self.submit(client, ["echo", "blocked"])[0], 503)
+        self.assertEqual(invoke("cancel", first)[0], 0)
+
+        store.write_json(self.control.pause_path, {"since": report["since"] - 7200,
+                                                   "until": time.time() - 1})
+        self.until(lambda: self.state(second) == "succeeded")
+        self.assertEqual(self.submit(client, ["echo", "accepted"])[0], 201)
+
     def test_pause_now_cancels_what_runs_and_nothing_else(self):
         client = self.worker()
         first = self.start(client)
@@ -301,6 +318,40 @@ class FlagTests(unittest.TestCase):
                 self.control.request_cancel(bad)
         self.assertEqual(invoke("cancel", "../x")[0], 125)
         self.assertFalse(self.control.cancel_path.exists())
+
+    def test_timed_pause_is_loaded_from_disk_and_can_end_early(self):
+        code, _, said = invoke("pause", "--for", "15m")
+        self.assertEqual(code, 0, said)
+        restarted = owner.Control(self.directory)
+        pause = restarted.paused()
+        self.assertEqual(pause["until"] - pause["since"], 900)
+        self.assertEqual(invoke("resume")[0], 0)
+        self.assertIsNone(restarted.paused())
+
+        self.assertEqual(invoke("pause", "--for", "0s")[0], 2)
+        self.assertFalse(self.control.pause_path.exists())
+
+    def test_pause_now_keeps_an_existing_timer(self):
+        self.assertEqual(invoke("pause", "--for", "15m")[0], 0)
+        pause = self.control.paused()
+        self.assertEqual(invoke("pause", "--now")[0], 0)
+        self.assertEqual(self.control.paused(), pause)
+
+    def test_plain_pause_can_replace_a_timed_pause(self):
+        self.assertEqual(invoke("pause", "--for", "15m")[0], 0)
+        self.assertEqual(invoke("pause")[0], 0)
+        self.assertNotIn("until", self.control.paused())
+
+    def test_cleanup_has_its_own_pause_when_the_owners_timer_expires(self):
+        self.assertEqual(invoke("pause", "--for", "15m")[0], 0)
+        pause = self.control.paused()
+        self.assertTrue(self.control.pause_for_cleaning())
+        self.assertEqual(self.control.paused(), pause)
+        store.write_json(self.control.pause_path, {"since": pause["since"] - 900,
+                                                   "until": time.time() - 1})
+        self.assertIsNotNone(self.control.paused())
+        self.control.resume_after_cleaning()
+        self.assertIsNone(self.control.paused())
 
     def test_a_damaged_pause_flag_still_pauses(self):
         self.control.pause()
