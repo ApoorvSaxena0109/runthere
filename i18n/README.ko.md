@@ -1,0 +1,232 @@
+<!-- i18n-source: README.md sha256:bf6d0a8b7f50b78b -->
+<!-- i18n-languages:start -->
+[English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-TW.md) · [简体中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-CN.md) · [日本語](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ja.md) · [Español](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.es.md) · 한국어
+<!-- i18n-languages:end -->
+
+> 이 문서는 README의 한국어 번역본입니다. 내용에 차이가 있을 경우 영어 README가 공식 문서입니다.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ApoorvSaxena0109/runthere/main/docs/assets/logo-dark.svg">
+  <img alt="runthere" src="https://raw.githubusercontent.com/ApoorvSaxena0109/runthere/main/docs/assets/logo-light.svg" width="320">
+</picture>
+
+[![CI](https://github.com/ApoorvSaxena0109/runthere/actions/workflows/ci.yml/badge.svg)](https://github.com/ApoorvSaxena0109/runthere/actions/workflows/ci.yml)
+[![릴리스](https://img.shields.io/github/v/release/ApoorvSaxena0109/runthere)](https://github.com/ApoorvSaxena0109/runthere/releases/latest)
+[![PyPI](https://img.shields.io/pypi/v/runthere?cacheSeconds=3600)](https://pypi.org/project/runthere/)
+[![라이선스: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](https://github.com/ApoorvSaxena0109/runthere/blob/main/LICENSE)
+[![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://github.com/ApoorvSaxena0109/runthere/blob/main/pyproject.toml)
+[![지원 환경: Linux, macOS, Windows 클라이언트](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows%20client-blue.svg)](https://github.com/ApoorvSaxena0109/runthere#readme)
+
+### 코딩 에이전트에게 두 번째 컴퓨터를
+
+**에이전트의 테스트 때문에 노트북이 느려진다면, 다른 컴퓨터에서 실행하세요.**
+
+runthere는 코딩 에이전트가 여러분이 소유한 다른 컴퓨터를 사용할 수 있게 해주는 명령줄 도구입니다. Claude Code는 자신이 실행되는 컴퓨터에서 작업하지만, runthere가 있으면 GPU 데스크톱이나 여분의 Linux 서버, Mac 같은 다른 컴퓨터도 함께 쓸 수 있습니다. 한 번만 페어링하고, 그냥 이렇게 요청하면 됩니다.
+
+> 이걸 내 데스크톱에서 학습시키고 모델 파일을 가져와 줘.
+
+에이전트는 상대 컴퓨터의 사양을 확인하고, 프로젝트를 보내고, 작업이 끝날 때까지 기다린 뒤 결과를 가져옵니다. 상대 컴퓨터에서는 언제든 작업을 지켜보거나, 멈추거나, 연결을 끊을 수 있습니다. Docker 없이는 샌드박스가 아니므로, 작업은 해당 컴퓨터에서 여러분의 사용자 계정이 할 수 있는 모든 일을 수행할 수 있습니다.
+
+직접 명령어를 입력해서 쓸 수도 있습니다. 두 컴퓨터는 계정이나 호스팅 서비스 없이 TLS로 직접 통신합니다.
+
+```bash
+runthere run -o model/ -- python3 train.py
+```
+
+> **상태:** 버전 0.1.2입니다. 명령어는 앞으로 바뀔 수 있습니다. Linux와 macOS에서 실행되며, Windows 클라이언트를 지원합니다.
+
+![두 개의 터미널: 데스크톱의 runthere serve가 페어링 코드를 표시하고, 노트북에서 runthere pair로 코드를 입력한 뒤 runthere run으로 데스크톱에서 테스트를 실행하고 리포트를 가져옵니다.](https://raw.githubusercontent.com/ApoorvSaxena0109/runthere/main/docs/assets/demo.svg)
+
+*한 컴퓨터 위의 laptop과 desktop이라는 두 컨테이너 사이에서 기록한 실제 출력입니다. 긴 줄은 "..."로 줄였고, 입력과 대기 시간은 읽기 편하게 조정했습니다.*
+
+## 목차
+
+- [설치](#설치)
+- [빠른 시작](#빠른-시작)
+- [일상적인 사용](#일상적인-사용)
+- [여러 컴퓨터](#여러-컴퓨터)
+- [AI 에이전트에서 사용하기](#ai-에이전트에서-사용하기)
+- [보안](#보안)
+- [문서](#문서)
+- [기여 및 라이선스](#기여-및-라이선스)
+
+## 설치
+
+**두 컴퓨터 모두**에 설치하세요. Python 3.9 이상이 필요합니다. 워커는 Linux 또는 macOS여야 하며, 클라이언트는 [Windows](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#windows)도 됩니다. [uv](https://docs.astral.sh/uv/):
+
+```bash
+uv tool install runthere
+```
+
+또는 [pipx](https://pipx.pypa.io/):
+
+```bash
+pipx install runthere
+```
+
+또는 [Homebrew](https://brew.sh/)로 설치하세요:
+
+```bash
+brew install ApoorvSaxena0109/tap/runthere
+```
+
+`runthere --version`으로 확인하세요. 명령어를 찾을 수 없다면 `uv tool update-shell` 또는 `pipx ensurepath`를 실행한 뒤 새 터미널을 여세요. 위 명령들은 [PyPI](https://pypi.org/project/runthere/) 또는 Homebrew 탭에서 최신 릴리스를 설치합니다. 각 버전의 wheel과 체크섬은 [릴리스 페이지](https://github.com/ApoorvSaxena0109/runthere/releases)에도 있습니다. [다른 설치 방법](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#install).
+
+## 빠른 시작
+
+**워커**는 실제 작업을 수행하는 컴퓨터이고, **클라이언트**는 여러분이 명령어를 입력하는 컴퓨터입니다. 클라이언트가 워커에 접속할 수 있어야 합니다(같은 네트워크 또는 VPN). (직접 접속할 수 없지만 워커에서 클라이언트로 SSH 접속이 가능하다면 [SSH 터널](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#when-the-client-cannot-reach-the-worker)을 사용하세요.)
+
+### 1. 워커에서: 공유 시작하기
+
+```bash
+runthere serve
+```
+
+주소와 일회용 페어링 코드가 출력됩니다.
+
+```text
+runthere 0.1.2 is sharing this machine (laptop)
+  address      192.168.1.42   port 7722
+  isolation    none: jobs run as you
+  fingerprint  0e0f51542e74c985...
+  sleep        not held now; held while jobs run on mains power (sleep and idle)
+  limits       output 100 MB a job, nice 10, jobs stop under 1024 MB of free disk, no new jobs on battery
+
+    Pairing code:  DTWJ-KXTH
+
+    Works once, for 10 minutes. Get another with `runthere code`.
+    Whoever pairs with it gets access that ends after 30 days without use, at the latest 2027-06-22 08:02.
+
+  On the other machine (install runthere there first):  runthere pair --ip 192.168.1.42
+  If it cannot connect at all, allow TCP port 7722 through this machine's firewall.
+```
+
+그대로 켜 두거나, 나중에 [백그라운드 서비스로 한 번만 설정](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#keep-the-worker-running)할 수 있습니다.
+
+### 2. 클라이언트에서: 페어링하기
+
+워커에 출력된 주소를 입력하고, 코드 입력 요청이 뜨면 페어링 코드를 입력하세요.
+
+```bash
+runthere pair --ip 192.168.1.42
+```
+
+`Paired.`라는 메시지와 함께 접근 권한이 언제까지 유지되는지 표시됩니다. 토큰은 자동으로 저장되며 화면에 표시되지 않습니다. 다른 곳에서 필요할 때는 `runthere token`으로 출력할 수 있으며, 비밀번호처럼 다뤄야 합니다.
+
+이미 워커에 SSH로 접속할 수 있다면, 클라이언트에서 `runthere setup user@host`를 실행해 할 일을 미리 확인하고 승인한 뒤 1단계와 2단계를 한 번에 진행할 수 있습니다. 이 기능은 [실험적 기능](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#both-ends-at-once-over-ssh-experimental)입니다.
+
+### 3. 클라이언트에서: 첫 작업 실행하기
+
+```bash
+mkdir -p ~/runthere-test && cd ~/runthere-test
+runthere run -- uname -n
+```
+
+출력되는 이름은 현재 컴퓨터가 아니라 워커의 이름입니다. 이제 파일을 보내서 워커에서 실행하고 결과를 가져와 보세요.
+
+```bash
+echo 'print("made on the worker", file=open("result.txt", "w"))' > job.py
+runthere run -o result.txt -- python3 job.py
+cat result.txt
+```
+
+Windows PowerShell이나 명령 프롬프트에서는 일부 명령어가 그대로 동작하지 않습니다. [Windows용 명령어](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#windows)를 참고하세요.
+
+## 일상적인 사용
+
+클라이언트의 프로젝트 폴더 안에서 아래 명령어들을 실행하세요.
+
+| 하려는 작업 | 입력할 명령어 |
+|---|---|
+| 명령어를 실행하고 파일이나 폴더 가져오기 | `runthere run -o dist/ -- make release` |
+| 작업이 추가하거나 바꾼 모든 파일 가져오기 | `runthere run --changed -- make` |
+| `&&`나 파이프 같은 셸 문법 사용하기 | `runthere run -- sh -c 'make && make test'` |
+| 지난 실행이 멈춘 지점부터 다시 빌드하기 | `runthere run --workspace --tail 30 -- make` |
+| 오래 걸리는 작업을 시작하고 나가기 | `runthere run --detach -- python3 train.py` |
+| 작업 결과 받으러 돌아오기(작업 ID가 출력됨) | `runthere wait <job-id> -o checkpoints/` |
+| 현재 컴퓨터와 워커 비교하기 | `runthere check` |
+| 작업 목록 보기 | `runthere jobs` |
+
+- **전송되는 파일:** 현재 폴더가 전송되며, 첫 실행 이후에는 바뀐 파일만 보냅니다. `.git`, `node_modules`, 가상 환경, 캐시, `.ssh`, `.aws`와 이름이 `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`, `.netrc`, `.npmrc`, `.pypirc`인 파일은 제외됩니다. 그 외의 비밀 파일이나 키 파일은 `.runthereignore`에 적어 두지 않으면 업로드됩니다.
+- **돌아오는 파일:** 요청한 파일만 가져옵니다. 그사이에 직접 수정한 파일은 덮어쓰지 않습니다.
+- **소프트웨어:** 작업은 워커에 설치된 프로그램을 사용합니다. `runthere serve`를 실행하기 *전에* 가상 환경을 활성화하거나, [Docker를 사용](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#run-jobs-in-docker)하세요.
+- **Ctrl+C**를 누르면 작업이 취소되며, 워커에 닿지 않아 취소할 수 없으면 그 사실을 알려줍니다. 단순히 연결이 끊겼다고 작업이 취소되지는 않습니다.
+- **워커를 계속 쓸 수 있게 유지:** 작업은 낮은 우선순위로 실행되고 출력량이 제한되며, 배터리로 동작 중인 노트북은 새 작업을 받지 않습니다(`serve --allow-battery`로 바꿀 수 있습니다). [시간, 디스크, 메모리, CPU도 제한](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/reference.md#limits-on-jobs)할 수 있습니다.
+- **IP 주소가 바뀌어도** 다시 페어링할 필요가 없습니다. `runthere find`가 인증서로 로컬 네트워크에서 워커를 찾고, `runthere address NAME new-ip`로 주소를 갱신합니다.
+
+## 여러 컴퓨터
+
+작업을 수행할 각 컴퓨터에서 `runthere serve`를 실행한 뒤, 클라이언트에서 이름을 붙여 각각 페어링하세요.
+
+```bash
+runthere pair --ip 192.168.1.42 --name laptop
+runthere pair --ip 192.168.1.50 --name desktop
+```
+
+페어링 정보는 컴퓨터별로 저장되므로, 작업을 보내는 각 컴퓨터(예: 에이전트가 실행되는 각 컴퓨터)가 `--name`을 지정해 워커마다 직접 페어링해야 합니다. 페어링 코드는 한 번만 쓸 수 있으며, 워커에서 `runthere code`를 실행하면 새 코드를 받을 수 있습니다.
+
+이제 `runthere check`를 실행하면 컴퓨터마다 한 줄씩 표시되어 고를 수 있습니다. (이 예시는 테스트 컴퓨터 한 대의 워커 두 개로 기록해 수치가 같습니다.)
+
+```text
+* laptop   free (0 running, 0 queued)  Linux x86_64  8 CPUs, load 0.95  memory 3.5 GB free of 9.6 GB  GPU none detected
+  desktop  free (0 running, 0 queued)  Linux x86_64  8 CPUs, load 0.95  memory 3.5 GB free of 9.6 GB  GPU none detected
+  here                                 Linux x86_64  8 CPUs, load 0.95  memory 3.5 GB free of 9.6 GB  GPU none detected
+```
+
+```bash
+runthere run --host desktop -- uname -n
+```
+
+`--host`를 생략하면 기본 워커를 사용합니다(`*` 표시; `runthere use desktop`으로 변경). runthere는 컴퓨터를 임의로 선택하지 않습니다. 한 컴퓨터가 워커이면서 동시에 클라이언트일 수도 있습니다.
+
+## AI 에이전트에서 사용하기
+
+1. 에이전트가 실행되는 모든 컴퓨터를 위 방법대로 각 워커와 직접 페어링하세요(`--name`으로 각 워커에 이름을 붙입니다). 에이전트가 페어링 코드나 토큰을 다루게 해서는 안 됩니다.
+2. 에이전트가 실행되는 각 컴퓨터에 내장 지침("스킬")을 설치하세요.
+
+```bash
+runthere agent install
+```
+
+3. 예를 들어 아래 문구를 붙여 넣어 워커에서 작업을 실행하라고 요청하세요.
+
+```text
+Run `runthere check`. Then run this project's tests on another machine with runthere and tell me the result.
+If this computer is not paired yet, stop and tell me. I will pair it myself.
+```
+
+스킬은 Claude Code, Codex, Cursor, Gemini CLI가 스킬을 찾는 위치에 설치되며, 다른 에이전트에서는 `runthere agent show`로 내용을 출력할 수 있습니다. 프로그램이 읽기 쉽게 `--json`은 결과와 다음에 실행할 명령어를 담은 단일 객체를 반환하고, `--max-wait`는 에이전트 자체 명령 시간제한보다 먼저 반환되도록 합니다. [에이전트 가이드](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/agents.md).
+
+## 보안
+
+- **토큰을 가진 사람은 워커에서 여러분의 사용자 계정으로 어떤 명령어든 실행할 수 있습니다.** 이는 SSH 로그인과 같은 권한입니다. 그런 권한을 줄 수 있는 사람과 에이전트에게만 토큰을 주세요.
+- `runthere serve --docker IMAGE`로 워커를 시작하지 않는 한 **샌드박스가 없습니다.** 컨테이너도 완벽한 보장은 아닙니다.
+- **신뢰하는 네트워크, VPN 또는 SSH 터널 안에서만 워커를 사용하세요.** 워커의 포트를 인터넷에 열지 마세요.
+- **결과물은 다른 컴퓨터에서 온 코드입니다.** 작업이 바꾼 파일을 실행하기 전에 먼저 확인하세요.
+- 워커에서 **접근 권한 회수하기:** `runthere tokens`로 토큰 목록을 보고 `runthere revoke <token-id>`로 회수할 수 있습니다. 페어링으로 부여된 권한은 30일 동안 사용하지 않거나, 늦어도 페어링 후 180일이 지나면 자동으로 만료됩니다(`serve --no-renew`를 쓰면 30일로 고정).
+- 워커에서 **실행 중인 작업 확인 및 제어:** `runthere worker status`로 누가 접근 권한을 가졌고 무엇이 실행 중인지 보고, `runthere worker pause`로 새 작업을 보류하며, `cancel`로 작업을 멈추고 `log`로 기록을 확인합니다. `worker clean`은 디스크 공간을 비우고 `worker reset`은 모든 권한을 회수하고 작업 데이터를 모두 삭제합니다. 두 명령 모두 먼저 확인을 받습니다.
+- **공유 중지하기:** `runthere serve`가 실행 중인 터미널에서 Ctrl+C를 누르거나 `runthere worker stop`을 실행하세요.
+- **요청하지 않은 작업은 백그라운드에서 실행되지 않습니다.** `runthere service install`은 여러분의 확인을 받은 뒤 터미널 없이도 워커를 계속 실행하게 해주며, `runthere service remove`로 제거합니다.
+
+[보호되는 것과 보호되지 않는 것](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/security.md). 보안 취약점은 [SECURITY.md](https://github.com/ApoorvSaxena0109/runthere/blob/main/SECURITY.md)의 안내에 따라 제보해 주세요.
+
+## 문서
+
+| 페이지 | 다루는 내용 |
+|---|---|
+| [시작하기](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md) | 설치, 페어링, 결과 가져오기, 긴 작업, Docker, 터널, 제거 |
+| [문제 해결](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/troubleshooting.md) | 오류 메시지와 대처 방법 |
+| [명령어 레퍼런스](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/reference.md) | 모든 명령어, 옵션, 종료 코드, 환경 변수 |
+| [AI 에이전트](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/agents.md) | 에이전트 설정과 권한 제한 방법 |
+| [보안 모델](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/security.md) | 보호 범위, 한계, 각 파일이 저장되는 위치 |
+| [예제](https://github.com/ApoorvSaxena0109/runthere/tree/main/examples) | 직접 실행할 수 있는 스크립트: 노트북에서 테스트 실행, 긴 작업, 네트워크 없는 컨테이너에서 에이전트 코드 실행 |
+
+왜 그냥 SSH를 쓰지 않는지 궁금하신가요? [runthere가 더해주는 것](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#why-not-just-ssh).
+
+## 기여 및 라이선스
+
+버그 제보와 수정은 언제든 환영합니다. [CONTRIBUTING.md](https://github.com/ApoorvSaxena0109/runthere/blob/main/CONTRIBUTING.md)와 [행동 강령](https://github.com/ApoorvSaxena0109/runthere/blob/main/CODE_OF_CONDUCT.md)을 참고해 주세요. 변경 사항은 [CHANGELOG.md](https://github.com/ApoorvSaxena0109/runthere/blob/main/CHANGELOG.md)에 정리되어 있습니다.
+
+[![기여자](https://contrib.rocks/image?repo=ApoorvSaxena0109/runthere)](https://github.com/ApoorvSaxena0109/runthere/graphs/contributors)
+
+runthere는 [Apache License 2.0](https://github.com/ApoorvSaxena0109/runthere/blob/main/LICENSE)으로 배포됩니다. 유일한 직접 의존성은 [cryptography](https://github.com/pyca/cryptography)이며 패키지 관리자가 함께 설치합니다.

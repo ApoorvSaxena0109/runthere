@@ -25,7 +25,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 MAIN = "https://github.com/ApoorvSaxena0109/runthere/blob/main/"
-LANGUAGES = (("zh-TW", "繁體中文"), ("zh-CN", "简体中文"), ("ja", "日本語"), ("es", "Español"))
+LANGUAGES = (("zh-TW", "繁體中文"), ("zh-CN", "简体中文"), ("ja", "日本語"), ("es", "Español"), ("ko", "한국어"))
 BAR_START, BAR_END = "<!-- i18n-languages:start -->", "<!-- i18n-languages:end -->"
 BAR = re.compile(re.escape(BAR_START) + r".*?" + re.escape(BAR_END) + r"\n?", re.S)
 HEADER = re.compile(r"<!-- i18n-source: README\.md (?:sha256:([0-9a-f]{16})|(pending)) -->")
