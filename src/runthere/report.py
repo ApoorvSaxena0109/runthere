@@ -63,6 +63,15 @@ class Outcome:
         }
 
 
+def upload_facts(directory: str, files: int, left_out: list, skipped: list) -> dict:
+    """Bound nested lists here, since envelope only caps lists directly under data."""
+    return {
+        "dir": directory, "files": files,
+        "left_out": left_out[:LIST_CAP], "left_out_total": len(left_out),
+        "skipped": skipped[:LIST_CAP], "skipped_total": len(skipped),
+    }
+
+
 def job_facts(job: dict) -> dict:
     """The parts of a worker's job record that are passed on."""
     keys = ("id", "command", "state", "exit_code", "changes", "created", "started", "finished")
