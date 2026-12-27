@@ -312,6 +312,14 @@ class OverviewTests(ResultCommandCase):
         config["hosts"][name] = {"token": CLOSED_TOKEN}
         hosts.write_text(json.dumps(config))
 
+    def test_shared_auth_failure_keeps_its_kind_in_json(self):
+        for server in (self.server, self.second):
+            for token_id in server.auth.list_tokens():
+                server.auth.revoke(token_id)
+        result = self.cli("check", "--json")
+        self.assertEqual(result.returncode, 125, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["error"]["type"], "auth")
+
     def test_every_worker_and_this_machine(self):
         self.second.keep_days = 0
         self.sleeper()

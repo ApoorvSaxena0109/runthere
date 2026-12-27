@@ -128,9 +128,10 @@ def overview(workers: list, directory: Path) -> dict:
             found["limits"] = limits if isinstance(limits, dict) else None
             found["token"] = access.token_report(status, time.time())
         except RunthereError as exc:
-            found.update(reachable=not isinstance(exc, Unreachable), error=str(exc))
+            found.update(reachable=not isinstance(exc, Unreachable), error=str(exc), error_type=exc.kind)
         except (KeyError, TypeError, ValueError, AttributeError):
             found["error"] = NONSENSE
+            found["error_type"] = "internal"
         return found
 
     with ThreadPoolExecutor(max_workers=min(8, len(workers))) as pool:

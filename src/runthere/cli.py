@@ -721,7 +721,8 @@ def check_all(args, config: dict) -> int:
         print("\n".join(check.render_overview(data)))
     if any(not worker["error"] for worker in data["workers"]):
         return 0
-    kind = "internal" if any(w["reachable"] for w in data["workers"]) else "unreachable"
+    kinds = {w["error_type"] for w in data["workers"]}
+    kind = kinds.pop() if len(kinds) == 1 else "internal"
     args.out.fail(kind, "no saved worker could be asked")
     say("runthere: no saved worker could be asked")
     return EXIT_RUNTHERE_ERROR
