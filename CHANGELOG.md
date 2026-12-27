@@ -4,9 +4,25 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Added
+
+- `runthere check` says when an installed copy of the agent skill is out of date, and how to update it ([#95](https://github.com/ApoorvSaxena0109/runthere/issues/95)). Thanks to [sws168](https://github.com/sws168) ([#287](https://github.com/ApoorvSaxena0109/runthere/pull/287)).
+- Examples of an incremental `make` build in a retained workspace ([#69](https://github.com/ApoorvSaxena0109/runthere/issues/69)). Thanks to [leofratu](https://github.com/leofratu) ([#292](https://github.com/ApoorvSaxena0109/runthere/pull/292)).
+- An example of reusing an offline Python environment on the worker ([#94](https://github.com/ApoorvSaxena0109/runthere/issues/94)). Thanks to [sws168](https://github.com/sws168) ([#289](https://github.com/ApoorvSaxena0109/runthere/pull/289)).
+- A short checklist for lending a machine to someone else and taking access back. Thanks to [zaiduuxd](https://github.com/zaiduuxd) ([#277](https://github.com/ApoorvSaxena0109/runthere/pull/277)).
+
 ### Fixed
 
-- `jobs --json` keeps unfinished jobs visible even after 20 newer jobs finish.
+- A job's message about its state starts on its own line, even when its output did not end one ([#55](https://github.com/ApoorvSaxena0109/runthere/issues/55)). Thanks to [sws168](https://github.com/sws168) ([#291](https://github.com/ApoorvSaxena0109/runthere/pull/291)).
+- `jobs --json` keeps unfinished jobs listed even after 20 newer jobs finish ([#70](https://github.com/ApoorvSaxena0109/runthere/issues/70)). Thanks to [leofratu](https://github.com/leofratu) ([#283](https://github.com/ApoorvSaxena0109/runthere/pull/283)).
+- `serve`, `service install` and `setup` say that a worker bound to `localhost` can only be reached from the same machine ([#111](https://github.com/ApoorvSaxena0109/runthere/issues/111)). Thanks to [sws168](https://github.com/sws168) ([#282](https://github.com/ApoorvSaxena0109/runthere/pull/282)).
+- `check --json` keeps the error type when all saved workers fail for the same reason ([#58](https://github.com/ApoorvSaxena0109/runthere/issues/58)). Thanks to [sws168](https://github.com/sws168) ([#281](https://github.com/ApoorvSaxena0109/runthere/pull/281)).
+- `use` and `hosts` remind you when `RUNTHERE_TOKEN` overrides the saved worker ([#60](https://github.com/ApoorvSaxena0109/runthere/issues/60)). Thanks to [sws168](https://github.com/sws168) ([#280](https://github.com/ApoorvSaxena0109/runthere/pull/280)).
+- A full temporary folder or disk quota during upload says so and what to do ([#98](https://github.com/ApoorvSaxena0109/runthere/issues/98)). Thanks to [sws168](https://github.com/sws168) ([#290](https://github.com/ApoorvSaxena0109/runthere/pull/290)).
+- A file name that is not UTF-8 is shown readably, with how to get past it ([#99](https://github.com/ApoorvSaxena0109/runthere/issues/99)). Thanks to [sws168](https://github.com/sws168) ([#288](https://github.com/ApoorvSaxena0109/runthere/pull/288)).
+- On Windows, a drive path or wildcard given to `-o` or `pull` gets a message that says what to give instead ([#108](https://github.com/ApoorvSaxena0109/runthere/issues/108)). Thanks to [sws168](https://github.com/sws168) ([#286](https://github.com/ApoorvSaxena0109/runthere/pull/286)).
+- `run` warns that `!` lines in `.runthereignore` do nothing ([#100](https://github.com/ApoorvSaxena0109/runthere/issues/100)). Thanks to [sws168](https://github.com/sws168) ([#285](https://github.com/ApoorvSaxena0109/runthere/pull/285)).
+- On Windows, `check` finds Python that is only reachable through the `py` launcher ([#109](https://github.com/ApoorvSaxena0109/runthere/issues/109)). Thanks to [sws168](https://github.com/sws168) ([#284](https://github.com/ApoorvSaxena0109/runthere/pull/284)).
 
 ## [0.1.3] - 2026-12-27
 
@@ -38,10 +54,6 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 - `pull --max-wait SECONDS` returns within that time with exit 75 and the files written so far; running the same `pull` again gets the rest.
 
 ### Fixed
-
-- `serve` and `service install` give local pairing instructions for `--bind localhost`.
-- `check --json` preserves the error type when all saved workers fail for the same reason.
-- `use` and `hosts` remind you when `RUNTHERE_TOKEN` overrides the default saved worker.
 
 - A job whose final record could not be saved recovers its finished state after a restart from the matching owner-log event ([#257](https://github.com/ApoorvSaxena0109/runthere/issues/257)). Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#258](https://github.com/ApoorvSaxena0109/runthere/pull/258)).
 - Queued jobs take turns across tokens, so one token cannot hold up the others ([#168](https://github.com/ApoorvSaxena0109/runthere/issues/168)). Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#250](https://github.com/ApoorvSaxena0109/runthere/pull/250)).
