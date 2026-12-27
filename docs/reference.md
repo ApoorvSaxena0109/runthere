@@ -134,7 +134,11 @@ When the service is already installed, a setting that is not given stays as it i
 
 ### `runthere service status`, `runthere service remove`
 
-`status` says whether the service is installed and running, what it listens on and whether it survives a logout; `--json` prints that in the [usual envelope](#output-for-programs). `remove` stops it, deletes its files and turns lingering off if runthere turned it on. Tokens and job files are kept.
+`status` says whether the service is installed and running, what it listens on and whether it survives a logout. It also shows the number of concurrent jobs, the job limits and, for Docker jobs, the image, network setting and GPU access recorded at installation.
+
+`--json` includes `slots`, `limits`, `docker`, `docker_network` and `docker_gpus` in the [usual envelope](#output-for-programs). Missing settings are `null`. With an image set, a `null` network uses Docker's default.
+
+`remove` stops the service, deletes its files and turns lingering off if runthere turned it on. Tokens and job files are kept.
 
 ### `runthere tunnel user@server`
 
