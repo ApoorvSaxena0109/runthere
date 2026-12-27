@@ -13,6 +13,10 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ### Fixed
 
+- `run --workspace` removes empty uploaded folders that are gone from the project, while keeping folders made or populated by jobs ([#153](https://github.com/ApoorvSaxena0109/runthere/issues/153)). Thanks to [SimplyMar](https://github.com/SimplyMar) ([#293](https://github.com/ApoorvSaxena0109/runthere/pull/293)).
+- On Windows, suggested commands preserve apostrophes in Git Bash and quote worker names with spaces for Command Prompt ([#151](https://github.com/ApoorvSaxena0109/runthere/issues/151)). Thanks to [lord7a7](https://github.com/lord7a7) ([#295](https://github.com/ApoorvSaxena0109/runthere/pull/295)).
+- `serve --max-memory-mb` says when the kernel does not offer the memory controller, and how it may be enabled ([#136](https://github.com/ApoorvSaxena0109/runthere/issues/136)). Thanks to [AtharvKhanna](https://github.com/AtharvKhanna) ([#296](https://github.com/ApoorvSaxena0109/runthere/pull/296)).
+- `wait`, `logs`, `pull`, `cancel`, `rm` and `jobs ID` say when a job was sent to a worker that is no longer saved, and which ([#59](https://github.com/ApoorvSaxena0109/runthere/issues/59)). Thanks to [AtharvKhanna](https://github.com/AtharvKhanna) ([#297](https://github.com/ApoorvSaxena0109/runthere/pull/297)).
 - A job's message about its state starts on its own line, even when its output did not end one ([#55](https://github.com/ApoorvSaxena0109/runthere/issues/55)). Thanks to [sws168](https://github.com/sws168) ([#291](https://github.com/ApoorvSaxena0109/runthere/pull/291)).
 - `jobs --json` keeps unfinished jobs listed even after 20 newer jobs finish ([#70](https://github.com/ApoorvSaxena0109/runthere/issues/70)). Thanks to [leofratu](https://github.com/leofratu) ([#283](https://github.com/ApoorvSaxena0109/runthere/pull/283)).
 - `serve`, `service install` and `setup` say that a worker bound to `localhost` can only be reached from the same machine ([#111](https://github.com/ApoorvSaxena0109/runthere/issues/111)). Thanks to [sws168](https://github.com/sws168) ([#282](https://github.com/ApoorvSaxena0109/runthere/pull/282)).
