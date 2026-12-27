@@ -22,9 +22,9 @@ $ runthere hosts
 [exit 0]
 
 $ runthere check
-* alpha  free (0 running, 0 queued)    Linux x86_64  4 CPUs, load 0.23  memory 14.7 GB free of 15.6 GB  GPU none detected  runthere 0.1.2
-  beta   free (0 running, 0 queued)    Linux x86_64  4 CPUs, load 0.23  memory 14.7 GB free of 15.6 GB  GPU none detected  runthere 0.1.2
-  here                                 Linux x86_64  4 CPUs, load 0.23  memory 14.7 GB free of 15.6 GB  GPU none detected  runthere 0.1.2
+* alpha  free (0 running, 0 queued)    Linux x86_64  4 CPUs, load 0.23  memory 14.7 GB free of 15.6 GB  GPU none detected  runthere 0.1.3
+  beta   free (0 running, 0 queued)    Linux x86_64  4 CPUs, load 0.23  memory 14.7 GB free of 15.6 GB  GPU none detected  runthere 0.1.3
+  here                                 Linux x86_64  4 CPUs, load 0.23  memory 14.7 GB free of 15.6 GB  GPU none detected  runthere 0.1.3
 For the link speed, tools and upload size of one: runthere check --host NAME
 [exit 0]
 
