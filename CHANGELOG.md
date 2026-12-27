@@ -6,6 +6,8 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ### Added
 
+- The getting-started guide now says what a job sees inside the Docker container: the `/work` and `/cache` mounts, the worker uid/gid, dropped capabilities, `HOME=/tmp`, and which variables are set ([#63](https://github.com/ApoorvSaxena0109/runthere/issues/63)).
+
 - `runthere check` says when an installed copy of the agent skill is out of date, and how to update it ([#95](https://github.com/ApoorvSaxena0109/runthere/issues/95)). Thanks to [sws168](https://github.com/sws168) ([#287](https://github.com/ApoorvSaxena0109/runthere/pull/287)).
 - Examples of an incremental `make` build in a retained workspace ([#69](https://github.com/ApoorvSaxena0109/runthere/issues/69)). Thanks to [leofratu](https://github.com/leofratu) ([#292](https://github.com/ApoorvSaxena0109/runthere/pull/292)).
 - An example of reusing an offline Python environment on the worker ([#94](https://github.com/ApoorvSaxena0109/runthere/issues/94)). Thanks to [sws168](https://github.com/sws168) ([#289](https://github.com/ApoorvSaxena0109/runthere/pull/289)).
@@ -33,6 +35,8 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 **Upgrade both machines.** Several fixes, among them the one that keeps `run --workspace` from deleting a file you add to `.runthereignore`, need the new version on the computer you work on and on the worker. Upgrade with `pipx upgrade runthere`, `uv tool upgrade runthere` or `brew upgrade runthere`, then restart `runthere serve`.
 
 ### Added
+
+- The getting-started guide now says what a job sees inside the Docker container: the `/work` and `/cache` mounts, the worker uid/gid, dropped capabilities, `HOME=/tmp`, and which variables are set ([#63](https://github.com/ApoorvSaxena0109/runthere/issues/63)).
 
 - The README is now also in Korean and Brazilian Portuguese. Thanks to [Song-d-s](https://github.com/Song-d-s) ([#253](https://github.com/ApoorvSaxena0109/runthere/pull/253)) and [0lucasf](https://github.com/0lucasf) ([#260](https://github.com/ApoorvSaxena0109/runthere/pull/260)).
 - A support page, `SUPPORT.md`, says where to ask and what to include. Thanks to [zaiduuxd](https://github.com/zaiduuxd) ([#274](https://github.com/ApoorvSaxena0109/runthere/pull/274)).
