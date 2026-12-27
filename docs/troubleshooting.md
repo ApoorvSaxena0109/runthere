@@ -66,6 +66,7 @@ Messages from runthere start with `runthere:`. Find yours below. `runthere check
 | Message | What to do |
 |---|---|
 | `this computer has no private network address to search from` | Connect this computer to the worker's network, or give the network explicitly with `runthere find NAME --network NETWORK`. |
+| `a different certificate answers at saved address` | If the worker was reset, pair again with `runthere pair --name NAME` to replace the saved entry. |
 | `'NAME' was not found` | Check that `runthere serve` is running and listens on the network rather than only `127.0.0.1`, and that the worker's firewall allows the port. If the worker is on another network, give `--network`, or set its address with `runthere address NAME ADDRESS`. |
 | `the worker's certificate does not match the token` | Another worker now answers at that address, its owner ran `runthere worker reset` (then pair again), or someone is intercepting the connection. Nothing was sent. Find out which before you pair again. |
 | `token is invalid, expired or revoked` | A token from pairing ends after 30 days without use, and at the latest 180 days after pairing; one from `new-token` ends on its date. Pair again, or create a new token on the worker. If the message says the token is from `RUNTHERE_TOKEN`, unset that variable to use a saved worker, or set a new token in it: `pair`, `login` and `setup` do not replace it. |
