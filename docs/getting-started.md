@@ -432,6 +432,8 @@ runthere revoke <token-id>
 
 Revoking refuses new requests and cancels that token's jobs. `runthere revoke --all` withdraws every token and cancels a pairing code that has not been used.
 
+Handing the worker to someone else? See the [worker handover checklist](worker-handover-checklist.md).
+
 ## Uninstall
 
 Uninstalling on a client does not end its access: the tokens it was given stay valid on the workers until they expire, and one made with `--token-days 0` never does. So before you uninstall a client, on each worker it was paired with, run `runthere tokens`, find that computer's tokens and end each with `runthere revoke <token-id>`. See [Take access back](#take-access-back).
