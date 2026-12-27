@@ -242,19 +242,19 @@ def _windows_tools(env: dict, folder: str, timeout: float) -> tuple[dict, bool]:
             output.seek(0)
             return code, output.read(64 << 10).decode("utf-8", "replace")
 
-    def report(name: str, program: str, argument: str) -> bool:
-        version = _VERSION.search(ask(program, argument)[1])
+    def report(name: str, program: str, *arguments: str) -> bool:
+        version = _VERSION.search(ask(program, *arguments)[1])
         if version:
             found[name] = version[0][:40]
         return bool(version)
 
     try:
         # `python3` may be the stand-in that only points at the Microsoft Store.
-        for name in ("python3", "python"):
+        for name, prefix in (("python3", ()), ("python", ()), ("py", ("-3",))):
             python = portable.find_program(name, env.get("PATH"))
-            if python and report("python3", python, "--version"):
-                found["venv"] = "no" if ask(python, "-I", "-c", "import ensurepip, venv")[0] else "yes"
-                packages = ask(python, "-I", "-c", _PACKAGES)[1].splitlines()
+            if python and report("python3", python, *prefix, "--version"):
+                found["venv"] = "no" if ask(python, *prefix, "-I", "-c", "import ensurepip, venv")[0] else "yes"
+                packages = ask(python, *prefix, "-I", "-c", _PACKAGES)[1].splitlines()
                 found.update(parse_tools("".join(line.strip() + "\n" for line in packages).encode()))
                 break
         for name, argument in _WINDOWS_TOOLS:
