@@ -19,7 +19,6 @@ import runthere
 from runthere import RunthereError, cli, store
 from runthere.auth import WorkerAuth
 from runthere.jobs import FINISHED, JobManager
-from runthere.server import WorkerServer
 from helpers import free_port
 from test_cli import environment
 from workercase import WorkerCase
