@@ -81,6 +81,29 @@ class ToolTests(unittest.TestCase):
         self.assertEqual(system.parse_tools(text), {"gcc": "1.2", "cmake": "[31m3.0"})
 
 
+class WindowsToolTests(unittest.TestCase):
+    def test_python_launcher_is_used_for_all_python_probes(self):
+        def run(command, *, stdout, **kwargs):
+            self.assertEqual(command[:2], ["py.exe", "-3"])
+            if command[2:] == ["--version"]:
+                stdout.write(b"Python 3.12.10\n")
+            elif command[2:] == ["-I", "-c", system._PACKAGES]:
+                stdout.write(b"numpy=2.0.1\n")
+            else:
+                self.assertEqual(command[2:], ["-I", "-c", "import ensurepip, venv"])
+            return subprocess.CompletedProcess(command, 0)
+
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(system.portable, "find_program",
+                                  side_effect=lambda name, path: "py.exe" if name == "py" else None), \
+                mock.patch.object(system.subprocess, "run", side_effect=run) as probe:
+            found, complete = system._windows_tools({"PATH": folder}, folder, 10)
+
+        self.assertTrue(complete)
+        self.assertEqual(found, {"python3": "3.12.10", "venv": "yes", "numpy": "2.0.1"})
+        self.assertEqual(probe.call_count, 3)
+
+
 class MachineTests(unittest.TestCase):
     def test_macos_memory(self):
         text = ("Mach Virtual Memory Statistics: (page size of 16384 bytes)\n"
