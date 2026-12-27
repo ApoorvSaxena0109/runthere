@@ -17,12 +17,31 @@ from test_check import CLOSED_TOKEN
 from test_cli import environment
 from test_results_cli import ResultCommandCase
 
-from runthere import results, security
+from runthere import cli, report, results, security
 from runthere.client import Worker
 
 KEYS = {"ok", "command", "state", "exit_code", "job", "output_tail", "downloaded",
         "downloaded_total", "conflicts", "conflicts_total", "skipped", "skipped_total",
         "unchanged_total", "data", "error", "next"}
+
+
+class JobListTests(unittest.TestCase):
+    def test_old_unfinished_jobs_keep_their_project_and_position(self):
+        states = ["running", "succeeded", "queued"] + ["failed"] * 20
+        jobs = [{"id": str(i), "state": state} for i, state in enumerate(states)]
+        out = report.Outcome("jobs")
+        with mock.patch.object(cli.records, "projects", side_effect=lambda ids: dict.fromkeys(ids, "app")):
+            out.data["jobs"] = cli.listed_jobs(jobs)
+        data = out.envelope(0)["data"]
+        self.assertEqual(data["jobs_total"], 23)
+        self.assertEqual([job["id"] for job in data["jobs"]], ["0", "2", *map(str, range(5, 23))])
+        self.assertTrue(all(job["project"] == "app" for job in data["jobs"]))
+
+    def test_unfinished_jobs_across_workers_can_exceed_twenty(self):
+        out = report.Outcome("jobs")
+        active = [{"id": str(i), "state": "uploading"} for i in range(21)]
+        out.data["jobs"] = active + [{"id": "last", "state": "succeeded"}]
+        self.assertEqual(out.envelope(0)["data"]["jobs"], active)
 
 
 class JsonCase(ResultCommandCase):

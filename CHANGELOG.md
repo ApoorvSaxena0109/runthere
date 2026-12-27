@@ -4,6 +4,10 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Fixed
+
+- `jobs --json` keeps unfinished jobs visible even after 20 newer jobs finish.
+
 ## [0.1.3] - 2026-12-27
 
 **Upgrade both machines.** Several fixes, among them the one that keeps `run --workspace` from deleting a file you add to `.runthereignore`, need the new version on the computer you work on and on the worker. Upgrade with `pipx upgrade runthere`, `uv tool upgrade runthere` or `brew upgrade runthere`, then restart `runthere serve`.

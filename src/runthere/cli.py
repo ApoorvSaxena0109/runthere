@@ -1429,7 +1429,7 @@ def print_jobs(jobs: list, width: int = 0) -> None:
 
 def listed_jobs(jobs: list[dict]) -> list[dict]:
     facts = [report.job_facts(job) for job in jobs]
-    visible = facts[-report.NEWEST_JOBS:]
+    visible = report.visible_jobs(facts)
     projects = records.projects({job["id"] for job in visible if job["id"]})
     for job in visible:
         job["project"] = projects.get(job["id"])
