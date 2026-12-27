@@ -282,6 +282,20 @@ class SeveralWorkerTests(ResultCommandCase):
             self.assertIn("--host", result.stderr, command)
             self.assertIn("gpu", result.stderr, command)
 
+    def test_a_job_of_a_forgotten_worker_names_that_worker(self):
+        _, job = self.run_job("true", "--host", "gpu")
+        self.ok("forget", "gpu")
+        for command, *options in (["wait"], ["logs"], ["pull", "--changed"], ["cancel"], ["rm"],
+                                  ["jobs"]):
+            result = self.cli(command, job, *options)
+            self.assertEqual(result.returncode, 125, result.stderr)
+            self.assertIn("was sent to 'gpu', which is no longer saved", result.stderr, command)
+            self.assertIn("Pair with that worker again", result.stderr, command)
+        self.login("renamed", self.second)
+        self.assertIn("--host NAME (renamed)", self.cli("wait", job).stderr)
+        # A worker the user names is the one to ask, whatever the record says.
+        self.assertNotIn("was sent to", self.cli("wait", job, "--host", "box").stderr)
+
     def test_jobs_lists_every_worker(self):
         _, first = self.run_job("true")
         _, second = self.run_job("true", "--host", "gpu")

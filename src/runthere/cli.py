@@ -224,17 +224,28 @@ def hint_host(args, record: dict | None = None) -> str | None:
 
 @contextlib.contextmanager
 def known_job(args, job_id: str):
-    """When a job is not found and nothing says where it is, name the other machines."""
+    """When a job is not found, say what is known of where it is and name the other machines."""
     try:
         yield
     except RunthereError as exc:
+        if getattr(exc, "status", None) != 404 or args.host:
+            raise
         config = load_hosts()
         others = [name for name in config["hosts"] if name != config["default"]]
-        if getattr(exc, "status", None) == 404 and others and not args.host \
-                and not records.find(job_id):
+        choices = f"add --host NAME ({', '.join(others)})"
+        record = records.find(job_id)
+        if not record and others:
             raise RunthereError(
                 f"{exc}. This machine has no record of the job; if it is on another worker, "
-                f"add --host NAME ({', '.join(others)})", "not_found"
+                f"{choices}", "not_found"
+            ) from None
+        # "@..." stands for a token from the environment, which was never saved.
+        if record and record["host"] not in config["hosts"] and not record["host"].startswith("@"):
+            advice = (f"If you saved that worker under another name, {choices}; otherwise pair "
+                      "with it again" if others else "Pair with that worker again to reach it")
+            raise RunthereError(
+                f"{exc}. The job was sent to '{record['host']}', which is no longer saved here. "
+                f"{advice}", "not_found"
             ) from None
         raise
 
