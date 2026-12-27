@@ -93,7 +93,7 @@ Messages from runthere start with `runthere:`. Find yours below. `runthere check
 | `the worker is on battery power` | Plug the worker in. Its owner can start it with `--allow-battery`. |
 | `stopped: the worker's ...` or `killed (SIGKILL)` with a memory note | A [limit of the worker's owner](reference.md#limits-on-jobs) ended the job. |
 | `serve` says it `does not apply it` or cannot hold a job to a limit | This system cannot enforce that limit without Docker. Leave the option out, or use `--docker`. |
-| `the kernel does not offer the memory controller` | The kernel started with it turned off, as on some Raspberry Pi systems. It may need enabling on the boot command line, for example with `cgroup_enable=memory`, then a restart. Or leave out `--max-memory-mb`, or use `--docker`. |
+| `the kernel does not offer the memory controller` | The kernel started with it turned off, as on some Raspberry Pi systems. It may need enabling on the boot command line, for example with `cgroup_enable=memory`, then a restart. In a container, the host may not have passed it down. Or leave out `--max-memory-mb`, or use `--docker`. |
 | `the worker is busy` | You used `--no-queue`. Without it, the job waits its turn. |
 | `the owner of this machine has paused it` | Nothing new is accepted until `runthere worker resume` is run on the worker. If it is not your machine, ask its owner. |
 | `you already have 20 unfinished jobs` | Wait for some, or cancel them with `runthere cancel <job-id>`. |

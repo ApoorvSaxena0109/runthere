@@ -177,10 +177,15 @@ def cannot_enforce(limits: Limits, docker_image: str | None, env: dict,
     controllers = CGROUP_ROOT / "cgroup.controllers"
     if not program or not controllers.exists():
         return f"{names} needs systemd and cgroup v2, which this system does not have. {instead}"
-    if limits.memory_mb and "memory" not in controllers.read_text().split():
-        return ("the kernel does not offer the memory controller that --max-memory-mb needs. It may "
-                "need enabling on the boot command line (for example `cgroup_enable=memory`), then "
-                "a restart. Use --docker IMAGE, or leave out --max-memory-mb.")
+    try:
+        offered = controllers.read_text().split()
+    except OSError:
+        offered = None  # the probe below still tells whether the limit holds
+    if limits.memory_mb and offered is not None and "memory" not in offered:
+        return ("the kernel does not offer the memory controller that --max-memory-mb needs here. It "
+                "may need enabling on the boot command line (for example `cgroup_enable=memory`), then "
+                "a restart; in a container, the host may not have passed it down. Use --docker IMAGE, "
+                "or leave out --max-memory-mb.")
     try:
         done = subprocess.run([*scope(limits, program), "/bin/sh", "-c", PROBE], env=env,
                               stdin=subprocess.DEVNULL, capture_output=True, text=True,
