@@ -14,6 +14,7 @@ import tempfile
 import threading
 import time
 import zlib
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -43,14 +44,15 @@ class Submitted:
 class Project:
     """The listing of a directory, kept true to what is actually sent."""
 
-    def __init__(self, root: Path, deadline: float | None = None):
+    def __init__(self, root: Path, deadline: float | None = None, *,
+                 notice: Callable[[str], None] | None = None):
         self.root = root.resolve()
         self.cache = manifest.StatCache(self.root)
         until = None if deadline is None else max(deadline, time.monotonic() + GRACE_SECONDS)
         try:
             self.left_out: list = []
             files, self.dirs, self.skipped = manifest.scan(self.root, self.cache, until,
-                                                           self.left_out)
+                                                           self.left_out, notice=notice)
             saved = self.cache.save()
             manifest.validate(files, self.dirs)
         except PermissionError as exc:
@@ -123,7 +125,7 @@ def submit(worker, directory: Path, command: list[str], env: dict | None = None,
     """Create a job from `directory`, uploading whatever the worker lacks."""
     status = worker.status()
     limit = status["max_upload_bytes"]
-    project = Project(directory, worker.deadline)
+    project = Project(directory, worker.deadline, notice=worker.notice)
     spec = {
         "command": command, "env": env or {}, "timeout": timeout, "no_queue": no_queue,
         "dry_run": False, "new": new, "submit_id": secrets.token_hex(16),
