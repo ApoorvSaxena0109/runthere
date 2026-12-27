@@ -234,6 +234,9 @@ class CheckCommandTests(ResultCommandCase):
 
         user_skill = self.user_home / ".agents" / "skills" / "runthere" / "SKILL.md"
         project_skill = self.project / ".agents" / "skills" / "runthere" / "SKILL.md"
+        project_skill.write_bytes(project_skill.read_bytes().replace(b"\n", b"\r\n"))
+        self.assertNotIn("outdated_skills", self.check())
+
         user_skill.write_text("old user skill")
         project_skill.write_text("old project skill")
         result = self.cli("check", "--json")

@@ -93,7 +93,8 @@ def _skill_folders(project: Path | None) -> tuple[Path, Path]:
 
 def outdated(project: Path) -> list[dict[str, str]]:
     """Installed copies that differ from the package, with their update commands."""
-    expected = SKILL.read_bytes()
+    # Line endings aside: git may check a project's copy out with CRLF on Windows.
+    expected = SKILL.read_bytes().replace(b"\r\n", b"\n")
     seen: set[Path] = set()
     result = []
     for root in (None, project):
@@ -108,7 +109,7 @@ def outdated(project: Path) -> list[dict[str, str]]:
                     continue
                 seen.add(resolved)
                 with resolved.open("rb") as handle:
-                    if handle.read(len(expected) + 1) != expected:
+                    if handle.read(2 * len(expected) + 1).replace(b"\r\n", b"\n") != expected:
                         result.append({"path": str(path), "command": command})
             except (OSError, RuntimeError):
                 continue
