@@ -885,16 +885,20 @@ def set_job(args, job: dict, **more) -> None:
     args.out.state = args.out.job["state"]
 
 
+# The job ran on the worker, but `signal.Signals` knows only this computer's: Windows
+# lacks SIGKILL, and macOS numbers some differently from Linux. These agree on both.
+SIGNAL_NAMES = {1: "SIGHUP", 2: "SIGINT", 3: "SIGQUIT", 4: "SIGILL", 5: "SIGTRAP",
+                6: "SIGABRT", 8: "SIGFPE", 9: "SIGKILL", 11: "SIGSEGV", 13: "SIGPIPE",
+                14: "SIGALRM", 15: "SIGTERM"}
+
+
 def outcome(state: str, code: int | None) -> str:
     """How a job ended, as a person reads it: a failure with its exit code."""
     if state == "lost":  # the one state whose name does not say what happened
         return ("lost (`serve` stopped or the worker restarted before it finished; run it again "
                 "if that is safe)")
     if state == "failed" and type(code) is int and code < 0:
-        try:
-            name = signal.Signals(-code).name
-        except ValueError:
-            name = f"signal {-code}"
+        name = SIGNAL_NAMES.get(-code, f"signal {-code}")
         return f"failed (killed by {name}, exit {exit_status(state, code)})"
     return f"{state} (exit {code})" if state == "failed" and type(code) is int else state
 
