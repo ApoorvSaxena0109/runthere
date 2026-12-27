@@ -136,7 +136,7 @@ class ExampleTests(unittest.TestCase):
     def test_every_example_is_covered_and_linked(self):
         names = sorted(path.parent.name for path in EXAMPLES.glob("*/run.sh"))
         self.assertEqual(names, ["container-for-agent-code", "linux-tests-from-laptop",
-                                 "long-analysis", "long-job", "several-workers",
+                                 "long-analysis", "long-job", "python-venv-cache", "several-workers",
                                  "uv-project"])
         index = (EXAMPLES / "README.md").read_text(encoding="utf-8")
         for name in names:
@@ -146,6 +146,15 @@ class ExampleTests(unittest.TestCase):
             for link in re.findall(r"\]\(([^)\s#]+)", document.read_text(encoding="utf-8")):
                 if "://" not in link:
                     self.assertTrue((document.parent / link).exists(), f"{document}: {link}")
+
+    def test_python_venv_cache(self):
+        python = shutil.which("python3")
+        if python is None or subprocess.run(
+                [python, "-m", "ensurepip", "--version"], capture_output=True, check=False).returncode:
+            self.skipTest("python3 needs ensurepip (python3-venv on Debian or Ubuntu)")
+        output = self.run_example("python-venv-cache")
+        self.assert_in_order(output, "Created the cached virtual environment", "answer: 42", "[exit 0]",
+                             "Reusing the cached virtual environment", "answer: 42", "[exit 0]")
 
 
 if __name__ == "__main__":
