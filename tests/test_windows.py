@@ -624,6 +624,12 @@ class ClientCommandTests(unittest.TestCase):
         self.ok("address", "box", "localhost")
         self.assertEqual(self.ok("address", "box").stdout.strip(), f"localhost:{self.port}")
 
+    def test_a_bare_ipv6_address_still_takes_the_default_port(self):
+        self.assertEqual(cli.split_address("fd00::5", 7722), ("fd00::5", 7722))
+        for bad in ("[::1]", "[::1]:7722", "not:an:address"):
+            with self.assertRaisesRegex(RunthereError, "host:port"):
+                cli.split_address(bad, 7722)
+
     def test_pair_rejects_a_username_before_connecting(self):
         result = self.cli("pair", "--ip", "user@127.0.0.1", "--code", "AAAA-AAAA")
         self.assertNotEqual(result.returncode, 0)

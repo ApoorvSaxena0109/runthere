@@ -6,6 +6,7 @@ import contextlib
 import gzip
 import hmac
 import http.client
+import ipaddress
 import json
 import re
 import secrets
@@ -229,14 +230,18 @@ def _plain_job(job):
 
 def split_address(text: str, port: int | None = None) -> tuple[str, int]:
     """Read a worker address, requiring an explicit port for RUNTHERE_ADDRESS."""
-    text = re.sub(r"^https?://", "", text.strip(), flags=re.I).rstrip("/")
+    given, text = text, re.sub(r"^https?://", "", text.strip(), flags=re.I).rstrip("/")
+    if port is not None and text.count(":") > 1:  # a bare IPv6 address, such as a forwarder's
+        with contextlib.suppress(ValueError):
+            ipaddress.IPv6Address(text)
+            return text, port
     host, separator, number = text.partition(":")
     if "@" in text:
         raise RunthereError("leave out user@ from the worker address", "usage")
     if "[" in text or "]" in text or ":" in number:
         raise RunthereError("use a hostname or IPv4 address for host:port", "usage")
     if not host or not host.isprintable() or re.search(r"[\s/\\?#]", host):
-        raise RunthereError("not an address: use host:port without a path", "usage")
+        raise RunthereError(f"not an address: {given!r}; use host:port without a path", "usage")
     if not separator and port is not None:
         return host, port
     if not re.fullmatch(r"[0-9]{1,5}", number) or not 0 < int(number) < 65536:
