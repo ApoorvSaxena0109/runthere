@@ -534,7 +534,7 @@ def open_folder(root, relative: str = "") -> int:
     return os.open(os.devnull, os.O_RDONLY)
 
 
-def walk(work, top, ignores, problem, skip, cancelled=None):
+def walk(work, top, ignores, problem, skip, cancelled=None, venvs=None):
     for current, _, names in os.walk(os.path.join(work, top)):
         for name in names:
             path = os.path.join(current, name)
