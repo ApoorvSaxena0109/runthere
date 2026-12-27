@@ -53,7 +53,9 @@ Messages from runthere start with `runthere:`. Find yours below. `runthere check
 
 ## Connecting
 
-**`cannot reach 192.168.1.42:7722`.** Check in this order:
+**`cannot reach 192.168.1.42:7722`.** If the name lookup failed, check the worker's name or use its IP address. If the connection was refused, check that `runthere serve` is listening on that port. If the connection timed out, check the firewall and network.
+
+For other errors, check in this order:
 
 1. Is `runthere serve` still running on the worker? Is the worker awake?
 2. Does the worker's firewall allow the port? With ufw: `sudo ufw allow 7722/tcp`. With firewalld, as on Fedora and RHEL: `sudo firewall-cmd --permanent --add-port=7722/tcp`, then `sudo firewall-cmd --reload`.

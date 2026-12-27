@@ -126,11 +126,18 @@ ADDRESS_REPLACED = "The saved address was replaced by RUNTHERE_ADDRESS."
 
 
 def _unreachable(host: str, port: int, exc: Exception) -> Unreachable:
-    return Unreachable(
-        f"cannot reach {host}:{port} ({_reason(exc)}). Check that `runthere serve` is running there, "
-        f"that its firewall allows TCP port {port} and that the two machines can see each other "
-        "(same network, VPN or `runthere tunnel`)."
-    )
+    if isinstance(exc, socket.gaierror):
+        advice = "Check the worker's name or use its IP address."
+    elif isinstance(exc, ConnectionRefusedError):
+        advice = f"Nothing is listening on TCP port {port}. Check that `runthere serve` is running there."
+    else:
+        network = (f"firewall allows TCP port {port} and that the two machines can see each other "
+                   "(same network, VPN or `runthere tunnel`).")
+        if isinstance(exc, (socket.timeout, TimeoutError)):
+            advice = f"Check that the worker's {network}"
+        else:
+            advice = f"Check that `runthere serve` is running there, that its {network}"
+    return Unreachable(f"cannot reach {host}:{port} ({_reason(exc)}). {advice}")
 
 
 def _body(response: http.client.HTTPResponse, limit: int) -> bytes:

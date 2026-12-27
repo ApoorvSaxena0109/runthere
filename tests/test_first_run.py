@@ -164,10 +164,10 @@ class StartingOutTests(Command):
         self.assertEqual(code, 125)
         self.assertIn(f"runthere serve --port {port + 1}", err)
 
-    def test_an_unreachable_worker_mentions_its_firewall(self):
+    def test_a_refused_connection_says_nothing_is_listening(self):
         port = unused_port()
         worker = Worker(security.encode_token("127.0.0.1", port, "0" * 64, "s"))
-        with self.assertRaisesRegex(RunthereError, f"firewall allows TCP port {port}"):
+        with self.assertRaisesRegex(RunthereError, f"Nothing is listening on TCP port {port}"):
             worker.status()
 
     def test_errors_say_where_to_look_next(self):
