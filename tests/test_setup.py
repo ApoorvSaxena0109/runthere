@@ -188,6 +188,13 @@ class SetupTests(unittest.TestCase):
         there["version"] = f"runthere {remote.__version__}"
         self.assertNotIn("older", "\n".join(remote._summary(there, args)))
 
+    def test_a_worker_bound_to_localhost_is_not_paired_over_the_network(self):
+        args = argparse.Namespace(target="me@box", ip="192.0.2.1", name=None, boot=False)
+        ssh = mock.Mock()
+        ssh.script.return_value = "Pairing code: 1234-5678\n"
+        with self.assertRaisesRegex(remote.RunthereError, "listens to that machine only"):
+            remote._pair(args, ssh, {"runthere": "/r"}, {"bind": "localhost", "port": self.port})
+
     def test_options_a_serve_in_a_terminal_cannot_take_are_refused(self):
         code, _, err = self.setup_()
         self.assertEqual(code, 0, err + self.read("serve.out"))
