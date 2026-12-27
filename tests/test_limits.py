@@ -261,11 +261,12 @@ class ScopeTests(JobCase):
 class EnforceTests(unittest.TestCase):
     both = Limits(memory_mb=100, cpus=2)
 
-    def problem(self, script: str, wanted: Limits = both, platform: str = "linux"):
+    def problem(self, script: str, wanted: Limits = both, platform: str = "linux",
+                controllers: str = "memory cpu\n"):
         stand_in(self, script)
         cgroup = tempfile.TemporaryDirectory()
         self.addCleanup(cgroup.cleanup)
-        (Path(cgroup.name) / "cgroup.controllers").write_text("memory cpu\n")
+        (Path(cgroup.name) / "cgroup.controllers").write_text(controllers)
         with mock.patch.object(limits, "CGROUP_ROOT", Path(cgroup.name)):
             return limits.cannot_enforce(wanted, None, dict(os.environ), platform)
 
@@ -279,6 +280,14 @@ class EnforceTests(unittest.TestCase):
         self.assertNotIn("--max-memory-mb", said)
         self.assertIn("--max-memory-mb", self.problem("echo memory=max\n",
                                                       Limits(memory_mb=100)))
+
+    def test_a_memory_controller_that_the_kernel_has_turned_off(self):
+        said = self.problem("echo memory=; echo 'cpu=200000 100000'\n", controllers="cpu io\n")
+        self.assertIn("kernel does not offer", said)
+        self.assertIn("cgroup_enable=memory", said)
+        self.assertNotIn("Delegate", said)
+        self.assertIsNone(self.problem("echo memory=max; echo 'cpu=200000 100000'\n",
+                                       Limits(cpus=2), controllers="cpu io\n"))
 
     def test_systemd_that_does_not_answer(self):
         said = self.problem("echo 'Failed to connect to bus' >&2; exit 1\n")
