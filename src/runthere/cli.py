@@ -231,7 +231,8 @@ def known_job(args, job_id: str):
         if getattr(exc, "status", None) != 404 or args.host:
             raise
         config = load_hosts()
-        others = [name for name in config["hosts"] if name != config["default"]]
+        asked = None if os.environ.get("RUNTHERE_TOKEN") else config["default"]
+        others = [name for name in config["hosts"] if name != asked]
         choices = f"add --host NAME ({', '.join(others)})"
         record = records.find(job_id)
         if not record and others:

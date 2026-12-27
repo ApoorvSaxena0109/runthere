@@ -296,6 +296,16 @@ class SeveralWorkerTests(ResultCommandCase):
         # A worker the user names is the one to ask, whatever the record says.
         self.assertNotIn("was sent to", self.cli("wait", job, "--host", "box").stderr)
 
+    def test_with_a_token_in_the_environment_every_saved_worker_is_a_choice(self):
+        _, job = self.run_job("true", "--host", "gpu")
+        self.ok("forget", "gpu")
+        self.login("renamed", self.second)
+        self.ok("use", "renamed")
+        token = security.encode_token("127.0.0.1", self.server.server_address[1],
+                                      self.server.fingerprint, self.server.auth.issue("env")[1])
+        said = self.cli("wait", job, env={"RUNTHERE_TOKEN": token}).stderr
+        self.assertIn("renamed", said)
+
     def test_jobs_lists_every_worker(self):
         _, first = self.run_job("true")
         _, second = self.run_job("true", "--host", "gpu")
