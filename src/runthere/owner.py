@@ -19,6 +19,7 @@ import json
 import math
 import os
 import re
+import select
 import shlex
 import stat
 import subprocess
@@ -851,10 +852,21 @@ def apply_flags(control: Control, server) -> None:
         control.log("error", reason=f"could not act on the owner's request: {exc}")
 
 
+def _takes_no_more(stream) -> bool:
+    """Whether a write would wait, as on a terminal stopped with Ctrl+S or a full pipe."""
+    try:
+        return not select.select([], [stream], [], 0)[1]
+    except (OSError, ValueError):
+        return False  # not something that can be asked
+
+
 def _job_event(job: dict, message: str) -> None:
     # Not on stdout: a process that runs jobs may print a result there for another
-    # program to read. A closed terminal must not prevent recording a state transition.
+    # program to read. A closed terminal must not prevent recording a state transition,
+    # and the jobs lock is held here, so a stalled one loses the line instead.
     with contextlib.suppress(OSError, ValueError):
+        if _takes_no_more(sys.stderr):
+            return
         print(f"[{time.strftime('%H:%M:%S')}] job {job.get('id')} {message}",
               file=sys.stderr, flush=True)
 

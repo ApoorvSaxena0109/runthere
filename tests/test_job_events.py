@@ -1,5 +1,6 @@
 import contextlib
 import io
+import os
 import sys
 import unittest
 from unittest.mock import Mock, patch
@@ -34,3 +35,19 @@ class JobEventTests(unittest.TestCase):
             note_job_state(control, {"id": "abc"}, {"state": "cancelled"})
         control.log.assert_called_once_with("finished", job="abc", token=None, state="cancelled",
                                             exit_code=None, seconds=None)
+
+    @unittest.skipIf(os.name == "nt", "select() takes only sockets on Windows")
+    def test_a_terminal_that_takes_no_output_does_not_stall_the_job(self):
+        read, write = os.pipe()
+        self.addCleanup(os.close, read)
+        self.addCleanup(os.close, write)
+        os.set_blocking(write, False)
+        for size in (4096, 1):
+            with contextlib.suppress(BlockingIOError):
+                while True:
+                    os.write(write, b"x" * size)
+        os.set_blocking(write, True)
+        control = Mock()
+        with open(write, "w", closefd=False) as full, contextlib.redirect_stderr(full):
+            note_job_state(control, {"id": "abc"}, {"state": "running"})
+        control.log.assert_called_once()
