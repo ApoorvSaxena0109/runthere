@@ -23,6 +23,9 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 - On Windows, a drive path or wildcard given to `-o` or `pull` gets a message that says what to give instead ([#108](https://github.com/ApoorvSaxena0109/runthere/issues/108)). Thanks to [sws168](https://github.com/sws168) ([#286](https://github.com/ApoorvSaxena0109/runthere/pull/286)).
 - `run` warns that `!` lines in `.runthereignore` do nothing ([#100](https://github.com/ApoorvSaxena0109/runthere/issues/100)). Thanks to [sws168](https://github.com/sws168) ([#285](https://github.com/ApoorvSaxena0109/runthere/pull/285)).
 - On Windows, `check` finds Python that is only reachable through the `py` launcher ([#109](https://github.com/ApoorvSaxena0109/runthere/issues/109)). Thanks to [sws168](https://github.com/sws168) ([#284](https://github.com/ApoorvSaxena0109/runthere/pull/284)).
+### Fixed
+
+- `run --workspace` removes empty uploaded folders that are gone from the project, while keeping folders made or populated by jobs.
 
 ## [0.1.3] - 2026-12-27
 
