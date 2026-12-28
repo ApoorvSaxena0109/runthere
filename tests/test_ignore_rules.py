@@ -90,7 +90,7 @@ class NotUtf8Tests(Project):
         with mock.patch.object(portable, "WINDOWS", False), \
                 mock.patch.object(sys, "platform", "linux"):
             patterns = manifest.load_ignores(self.root, notes.append)
-        self.assertTrue(manifest.ignored(os.fsdecode(b"donn\xe9es.csv"), patterns))
+        self.assertTrue(manifest.ignored(b"donn\xe9es.csv".decode("utf-8", "surrogateescape"), patterns))
         self.assertEqual(len(notes), 1, notes)
         self.assertIn("line 4 is not valid UTF-8", notes[0])
 
