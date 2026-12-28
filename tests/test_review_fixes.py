@@ -12,6 +12,7 @@ import tempfile
 import threading
 import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import test_windows as windows
@@ -136,7 +137,7 @@ class SuggestionTests(unittest.TestCase):
                                       env_file=path)
             suggestion = report._run_command(args, None)
             expected = portable.join_command([
-                "--env-file", portable.typed_path(os.path.abspath(path))])
+                "--env-file", portable.typed_path(str(Path(path).resolve()))])
             self.assertIn(expected, suggestion)
 
 
