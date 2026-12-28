@@ -25,7 +25,7 @@ from unittest import mock
 
 import runthere
 from runthere import (RunthereError, agent, blobs, cli, download, jobs, limits, manifest, portable,
-                      processes, remote, report, results, store, system)
+                      processes, remote, report, results, security, store, system)
 from runthere import report as report_module
 from runthere.server import WorkerServer
 
@@ -688,6 +688,8 @@ class SetupAddressTests(unittest.TestCase):
         self.answer = "yes"
 
     def setup_(self, bind, *options):
+        token = security.encode_token("box.example", 7723, "0" * 64, "test-secret")
+        config = {"default": "box", "hosts": {"box": {"token": token}}}
         status = {"data": {"serving": True, "server": {"bind": bind, "port": 7723}}}
         self.ssh.script.side_effect = [
             f"os=Linux\nrunthere=/r\nstatus={json.dumps(status)}\nserver_ip=192.0.2.1",
@@ -696,7 +698,7 @@ class SetupAddressTests(unittest.TestCase):
         with mock.patch.object(remote, "Ssh", return_value=self.ssh), \
                 mock.patch.object(remote, "_interactive", return_value=True), \
                 mock.patch.object(remote, "_ask", return_value=self.answer), \
-                mock.patch.object(cli, "load_hosts", return_value={"default": "box"}), \
+                mock.patch.object(cli, "load_hosts", return_value=config), \
                 mock.patch.object(cli, "client_secret", return_value="test-secret"), \
                 mock.patch.object(cli, "pair_and_save", self.pair), \
                 mock.patch.dict(os.environ, {"RUNTHERE_JOB_ID": ""}), \
