@@ -32,7 +32,7 @@ runthere run -o model/ -- python3 train.py
 
 **Why not `ssh` and `rsync`?** With them, you or your agent write the exclude list, keep the job alive if the connection drops and work out what to copy back. `runthere run` leaves out common secret files by default, queues the job and keeps it running without the connection, and does not overwrite files you edited meanwhile. The worker needs no SSH server.
 
-> **Status:** version 0.1.3; commands may still change. Runs on Linux and macOS, with a Windows client.
+> **Status:** version 0.1.4; commands may still change. Runs on Linux and macOS, with a Windows client.
 
 ![Two terminals: runthere serve on the desktop shows a pairing code; on the laptop, runthere pair takes it and runthere run runs the tests on the desktop and brings the report back.](https://raw.githubusercontent.com/ApoorvSaxena0109/runthere/main/docs/assets/demo.svg)
 
@@ -86,7 +86,7 @@ runthere serve
 It prints its address and a one-time pairing code:
 
 ```text
-runthere 0.1.3 is sharing this machine (laptop)
+runthere 0.1.4 is sharing this machine (laptop)
   address      192.168.1.42   port 7722
   isolation    none: jobs run as you
   fingerprint  0e0f51542e74c985...

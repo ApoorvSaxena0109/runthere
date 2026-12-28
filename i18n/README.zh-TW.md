@@ -33,7 +33,7 @@ runthere 是一個命令列工具，所以你也可以自己輸入指令。兩�
 runthere run -o model/ -- python3 train.py
 ```
 
-> **目前狀態：** 版本 0.1.3；指令之後仍可能變動。可在 Linux 與 macOS 上執行，另有 Windows 用戶端。
+> **目前狀態：** 版本 0.1.4；指令之後仍可能變動。可在 Linux 與 macOS 上執行，另有 Windows 用戶端。
 
 ![兩個終端機：桌機上的 runthere serve 顯示配對碼；筆電上的 runthere pair 輸入配對碼，接著 runthere run 在桌機上執行測試，並把報告帶回來。](https://raw.githubusercontent.com/ApoorvSaxena0109/runthere/main/docs/assets/demo.svg)
 
@@ -85,7 +85,7 @@ runthere serve
 它會印出自己的位址和一組一次性配對碼：
 
 ```text
-runthere 0.1.3 is sharing this machine (laptop)
+runthere 0.1.4 is sharing this machine (laptop)
   address      192.168.1.42   port 7722
   isolation    none: jobs run as you
   fingerprint  0e0f51542e74c985...

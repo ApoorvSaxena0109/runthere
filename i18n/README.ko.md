@@ -85,7 +85,7 @@ runthere serve
 주소와 일회용 페어링 코드가 출력됩니다.
 
 ```text
-runthere 0.1.3 is sharing this machine (laptop)
+runthere 0.1.4 is sharing this machine (laptop)
   address      192.168.1.42   port 7722
   isolation    none: jobs run as you
   fingerprint  0e0f51542e74c985...
