@@ -85,6 +85,27 @@ jobs:
         env:
           RUNTHERE_DOCKER_TESTS: "1"
 
+  # pyproject.toml allows cryptography>=3.4, but every other job installs the
+  # newest release. This one pins the oldest allowed line, on a Python that
+  # has wheels for it, so the lower bound is actually tested.
+  oldest-cryptography:
+    name: test (cryptography 3.4, Python 3.9)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.9"
+      - run: python -m pip install "cryptography==3.4.*"
+      # The pin above already satisfies cryptography>=3.4, so installing the
+      # package keeps it instead of upgrading to the newest release.
+      - run: python -m pip install .
+      - run: python -c "import cryptography; print(cryptography.__version__)"
+      - run: python tools/run_tests.py
+
   # Only the client runs on Windows: the worker's tests need Linux or macOS.
   windows-client:
     name: client (windows-latest, Python ${{ matrix.python }})
