@@ -13,7 +13,6 @@ from unittest import mock
 from workercase import WorkerCase
 
 from runthere import RunthereError, check, cli, jobs, limits, service
-from runthere.client import Worker
 from runthere.limits import Limits
 
 PYTHON = sys.executable

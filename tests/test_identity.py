@@ -9,7 +9,7 @@ from unittest import mock
 
 from workercase import WorkerCase
 
-from runthere import RunthereError, auth, cli, security, store
+from runthere import RunthereError, cli, security, store
 from runthere.client import Worker, pair
 
 DAY = 86400

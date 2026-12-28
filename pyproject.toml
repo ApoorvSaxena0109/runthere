@@ -55,3 +55,6 @@ runthere = ["SKILL.md", "tools.sh"]
 python_version = "3.9"
 follow_imports = "silent"
 check_untyped_defs = true
+
+[tool.ruff.lint]
+select = ["F"]
