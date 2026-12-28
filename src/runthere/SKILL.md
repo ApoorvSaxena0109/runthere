@@ -80,5 +80,5 @@ Windows PowerShell 5.1 (not PowerShell 7 or Git Bash) loses the double quotes in
 - If it says its owner has paused it, tell the user and do not keep retrying. Pausing, resuming and stopping the worker (`runthere worker resume`) are for its owner: do not run them unless the user asks.
 - Never run `runthere serve`, `tunnel`, `setup user@host`, `worker clean` or `worker reset`: sharing a machine, setting it up and deleting are for the owner.
 - Never run `runthere service install` or `service remove`. Keeping a worker running in the background is the owner's decision, made on that machine. If the worker cannot be reached, say so and suggest it to them.
-- Do not send secrets with `--env` unless the user asks; then write `--env KEY`, which copies the variable from your shell, never `KEY=VALUE`.
+- Do not send secrets with `--env` or `--env-file` unless the user asks; then write `--env KEY`, which copies the variable from your shell, never `KEY=VALUE`.
 - After an interruption, `runthere jobs --json` shows what is still running. The same command on unchanged files attaches to its unfinished job.

@@ -4,6 +4,10 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Added
+
+- `run --env-file FILE` reads job variables from a local `KEY=VALUE` file; values given with `--env` take precedence ([#64](https://github.com/ApoorvSaxena0109/runthere/issues/64)). Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#315](https://github.com/ApoorvSaxena0109/runthere/pull/315)).
+
 ## [0.1.4] - 2026-12-28
 
 **Upgrade both machines** to get all of this: several changes are on the worker. Upgrade with `pipx upgrade runthere`, `uv tool upgrade runthere` or `brew upgrade runthere`, then restart `runthere serve`.
