@@ -22,6 +22,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ### Fixed
 
+- A resumed `run` keeps the absolute `--env-file` path; repeated or empty `--env-file` values are rejected, and a missing shell variable no longer appears in the error message.
 - `runthere find` says when a saved address answers with a different certificate, and what to check before pairing again ([#112](https://github.com/ApoorvSaxena0109/runthere/issues/112)). Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#312](https://github.com/ApoorvSaxena0109/runthere/pull/312)).
 - Uploads no longer report the skill link made by `agent install --project` as skipped when the original skill file is included ([#74](https://github.com/ApoorvSaxena0109/runthere/issues/74)). Thanks to [Pyara-Singh](https://github.com/Pyara-Singh) ([#301](https://github.com/ApoorvSaxena0109/runthere/pull/301)).
 - `run --workspace` removes empty uploaded folders that are gone from the project, while keeping folders made or populated by jobs ([#153](https://github.com/ApoorvSaxena0109/runthere/issues/153)). Thanks to [SimplyMar](https://github.com/SimplyMar) ([#293](https://github.com/ApoorvSaxena0109/runthere/pull/293)).

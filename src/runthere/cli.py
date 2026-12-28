@@ -1187,8 +1187,8 @@ def parse_env_file(path: str) -> dict:
                                 "usage")
         if not separator:
             if key not in os.environ:
-                raise RunthereError(f"--env-file {path!r}: variable {key} on line {number} "
-                                    "is not set in this shell", "usage")
+                raise RunthereError(f"--env-file {path!r}: line {number} names a variable "
+                                    "that is not set in this shell", "usage")
             value = os.environ[key]
         env[key] = value
     return env
@@ -1823,6 +1823,15 @@ class Parser(argparse.ArgumentParser):
         raise UsageExit(message)
 
 
+class StoreOnce(argparse.Action):
+    """Store an option once and reject repeats instead of silently losing values."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        if getattr(namespace, self.dest, None) is not None:
+            parser.error(f"{option_string or self.dest} may only be specified once")
+        setattr(namespace, self.dest, values)
+
+
 def nonempty(text: str) -> str:
     if not text:
         raise argparse.ArgumentTypeError("give a non-empty value")
@@ -2015,8 +2024,9 @@ def build_parser() -> Parser:
     sub.add_argument("--env", action="append", default=[], metavar="KEY[=VALUE]",
                      help="set a variable for the job; repeatable. KEY=VALUE is visible to "
                           "other users of this machine, so use KEY alone for secrets")
-    sub.add_argument("--env-file", metavar="FILE",
-                     help="read job variables from this local KEY=VALUE file; repeatable values "
+    sub.add_argument("--env-file", metavar="FILE", action=StoreOnce, type=nonempty,
+                     help="read job variables from this local KEY=VALUE file; specify once, "
+                          "repeatable values "
                           "in --env take precedence")
     sub.add_argument("--changed", action="store_true",
                      help="download everything the job added or modified, if it succeeds")

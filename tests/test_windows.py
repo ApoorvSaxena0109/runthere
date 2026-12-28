@@ -75,10 +75,11 @@ class EnvironmentFileTests(unittest.TestCase):
 
     def test_missing_env_file_shell_variable_names_its_line(self):
         path = temporary_directory(self) / "local.env"
-        path.write_text("# comment\nNOT_SET_HERE\n", encoding="utf-8")
+        path.write_text("# comment\nghp_private-canary\n", encoding="utf-8")
         with mock.patch.dict(os.environ, {}, clear=True):
-            with self.assertRaisesRegex(RunthereError, "line 2"):
+            with self.assertRaisesRegex(RunthereError, "line 2") as raised:
                 cli.parse_env_file(str(path))
+        self.assertNotIn("ghp_private-canary", str(raised.exception))
 
 
 class FakeWorker:
@@ -823,6 +824,17 @@ class ClientCommandTests(unittest.TestCase):
         self.assertIn("line 2", result.stderr)
         self.assertNotIn("private-canary", result.stderr)
         self.assertEqual(list((self.root / "server" / "jobs").glob("*")), [])
+
+    def test_an_empty_env_file_path_is_rejected(self):
+        result = self.cli("run", "--env-file", "", "--", "echo", "never")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("non-empty value", result.stderr)
+
+    def test_a_second_env_file_is_rejected_instead_of_replacing_the_first(self):
+        result = self.cli("run", "--env-file", "first.env", "--env-file", "second.env",
+                          "--", "echo", "never")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("may only be specified once", result.stderr)
 
     def test_run_downloads_results_and_reuses_uploads(self):
         self.pair()
