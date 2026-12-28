@@ -251,6 +251,7 @@ Otherwise Ctrl+C cancels the job. If it comes while the worker is still taking t
 | `-o`, `--output PATH` | File or folder to download when the job ends, relative to the project. Repeatable |
 | `--changed` | Download everything the job added or modified, if it succeeds. See [Getting results](#getting-results) |
 | `--env KEY=VALUE` | Set a variable for the job. `--env KEY` copies it from your shell, which keeps the value off the command line: use that for secrets. With `KEY=VALUE`, a note points out that other users can see the value if the name looks like that of a secret or the value is a URL with a password. With `serve --docker`, a value cannot contain a line break or exceed 64 KB. Repeatable |
+| `--env-file FILE` | Read `KEY=VALUE` lines and bare `KEY` names from this local file; blank lines and lines starting with `#` are skipped. Bare names copy the value from your shell. Explicit `--env` values override the file. The file is read on the client and is not uploaded because of this option; normal project upload rules still apply (for example, `.env` files are ignored) |
 | `--timeout SECONDS` | Stop the job after this long |
 | `-d`, `--detach` | Submit, print the job ID and return. Fetch results later with `wait` or `pull` |
 | `--no-queue` | Fail if the worker is busy instead of queueing. Checked before anything is uploaded |

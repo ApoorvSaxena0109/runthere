@@ -50,6 +50,37 @@ def digest_of(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+class EnvironmentFileTests(unittest.TestCase):
+    def test_env_file_reads_values_copies_shell_variables_and_skips_comments(self):
+        path = temporary_directory(self) / "local.env"
+        path.write_text("# local settings\n\nBATCH=32\nURL=https://host/a=b\nFROM_SHELL\n",
+                        encoding="utf-8")
+        with mock.patch.dict(os.environ, {"FROM_SHELL": "copied"}):
+            self.assertEqual(cli.parse_env_file(str(path)), {
+                "BATCH": "32", "URL": "https://host/a=b", "FROM_SHELL": "copied"})
+
+    def test_explicit_env_values_override_env_file_values(self):
+        path = temporary_directory(self) / "local.env"
+        path.write_text("BATCH=from-file\nFILE_ONLY=yes\n", encoding="utf-8")
+        self.assertEqual(cli.run_environment(str(path), ["BATCH=from-cli", "CLI_ONLY=yes"]), {
+            "BATCH": "from-cli", "FILE_ONLY": "yes", "CLI_ONLY": "yes"})
+
+    def test_malformed_env_file_reports_line_without_echoing_value(self):
+        path = temporary_directory(self) / "local.env"
+        path.write_text("OK=yes\nBAD KEY=private-canary\n", encoding="utf-8")
+        with self.assertRaises(RunthereError) as raised:
+            cli.parse_env_file(str(path))
+        self.assertIn("line 2", str(raised.exception))
+        self.assertNotIn("private-canary", str(raised.exception))
+
+    def test_missing_env_file_shell_variable_names_its_line(self):
+        path = temporary_directory(self) / "local.env"
+        path.write_text("# comment\nNOT_SET_HERE\n", encoding="utf-8")
+        with mock.patch.dict(os.environ, {}, clear=True):
+            with self.assertRaisesRegex(RunthereError, "line 2"):
+                cli.parse_env_file(str(path))
+
+
 class FakeWorker:
     """Answers the two requests of a download from a dictionary of files."""
 
@@ -771,6 +802,27 @@ class ClientCommandTests(unittest.TestCase):
         self.ok("login", stdin=token + "\n", home=other)
         reply = json.loads(self.ok("status", "--json", home=other).stdout)
         self.assertEqual(reply["data"]["there"]["slots"], 1)
+
+    def test_run_uses_local_env_file_and_explicit_env_wins(self):
+        self.pair()
+        env_file = self.project / ".env"
+        env_file.write_text("FROM_FILE=file\nPICK=file\nCOPY_ME\n", encoding="utf-8")
+        with mock.patch.dict(os.environ, {"COPY_ME": "shell"}):
+            result = self.ok("run", "--env-file", ".env", "--env", "PICK=explicit",
+                             *python("import os; from pathlib import Path; "
+                                     "print(os.getenv('FROM_FILE'), os.getenv('PICK'), "
+                                     "os.getenv('COPY_ME'), Path('.env').exists())"))
+        self.assertIn("file explicit shell False", result.stdout)
+
+    def test_a_malformed_env_file_refuses_before_submitting(self):
+        self.pair()
+        env_file = self.project / "local.env"
+        env_file.write_text("OK=yes\nBAD KEY=private-canary\n", encoding="utf-8")
+        result = self.cli("run", "--env-file", str(env_file), "--", "echo", "never")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("line 2", result.stderr)
+        self.assertNotIn("private-canary", result.stderr)
+        self.assertEqual(list((self.root / "server" / "jobs").glob("*")), [])
 
     def test_run_downloads_results_and_reuses_uploads(self):
         self.pair()

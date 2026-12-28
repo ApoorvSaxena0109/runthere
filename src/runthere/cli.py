@@ -1169,6 +1169,37 @@ def parse_env(items: list[str]) -> dict:
     return env
 
 
+def parse_env_file(path: str) -> dict:
+    """Read job variables from a local KEY=VALUE file without echoing its contents."""
+    try:
+        lines = Path(path).read_text(encoding="utf-8-sig").splitlines()
+    except (OSError, UnicodeError) as exc:
+        raise RunthereError(f"--env-file {path!r}: could not read the environment file",
+                            "usage") from exc
+    env = {}
+    for number, line in enumerate(lines, 1):
+        item = line.strip()
+        if not item or item.startswith("#"):
+            continue
+        key, separator, value = item.partition("=")
+        if not re.fullmatch(r"[A-Za-z_]\w*", key):
+            raise RunthereError(f"--env-file {path!r}: invalid variable name on line {number}",
+                                "usage")
+        if not separator:
+            if key not in os.environ:
+                raise RunthereError(f"--env-file {path!r}: variable {key} on line {number} "
+                                    "is not set in this shell", "usage")
+            value = os.environ[key]
+        env[key] = value
+    return env
+
+
+def run_environment(env_file: str | None, items: list[str]) -> dict:
+    env = parse_env_file(env_file) if env_file else {}
+    env.update(parse_env(items))
+    return env
+
+
 def note_windows_habits(directory: Path, command: list[str]) -> None:
     """Point out what will not work once a Windows project runs on Linux or macOS."""
     for word in command:
@@ -1268,7 +1299,7 @@ def cmd_run(args) -> int:
         note_windows_habits(directory, command)
 
     out.host = args.host
-    env = parse_env(args.env)
+    env = run_environment(args.env_file, args.env)
     worker = connect(args)
     name = worker_name(args.host, resolve_token(args.host))
     known = saved_name(args)
@@ -1984,6 +2015,9 @@ def build_parser() -> Parser:
     sub.add_argument("--env", action="append", default=[], metavar="KEY[=VALUE]",
                      help="set a variable for the job; repeatable. KEY=VALUE is visible to "
                           "other users of this machine, so use KEY alone for secrets")
+    sub.add_argument("--env-file", metavar="FILE",
+                     help="read job variables from this local KEY=VALUE file; repeatable values "
+                          "in --env take precedence")
     sub.add_argument("--changed", action="store_true",
                      help="download everything the job added or modified, if it succeeds")
     sub.add_argument("--timeout", type=number(int, 1, LARGEST, "a number of seconds, 1 or more"),
