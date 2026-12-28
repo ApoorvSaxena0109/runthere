@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_check import CLOSED_TOKEN
-from test_cli import environment
+from helpers import environment
 from test_results_cli import ResultCommandCase
 
 from runthere import cli, report, results, security
