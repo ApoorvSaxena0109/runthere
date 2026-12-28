@@ -339,11 +339,13 @@ A local file that is already there keeps its own permissions. A change that a jo
 
 The client remembers, for each job, the saved worker and the project folder it came from (in `~/.runthere/jobs/`), and for up to 90 days without use the SHA-256 of each file it uploaded, to check the worker's account of what a file held before the job. Records and uploaded hashes are pruned after 90 days without use; looking up a job refreshes its retention. `wait`, `logs`, `pull`, `cancel`, `rm` and `jobs JOB_ID` use that worker unless you give `--host`, and `wait` and `pull` download into that folder unless you give `--into`. For a job this machine has no record of, they use the default worker and the current directory, and `--changed` requires `--into`.
 
-### `runthere cancel JOB_ID`, `runthere rm JOB_ID`
+### `runthere cancel JOB_ID`, `runthere rm JOB_ID...`
 
 Stop a job; delete a finished job and its files from the worker. `cancel` waits up to 10 seconds to see the job stop. If some files cannot be deleted, `rm` says so and keeps the job.
 
 Give `rm` several IDs to remove multiple finished jobs. For example, `runthere rm ID1 ID2 ID3` tries all three and exits with an error if any removal fails. With multiple IDs, `--json` reports a list of removed IDs in `data.removed` and a list of failures with `id` and `message` in `data.failed`. With one ID, `data.removed` stays a string.
+
+Use `runthere rm --finished` to remove every finished job on the chosen worker. Queued and running jobs are left alone. It reports the number removed; with `--json`, `data.removed` is the list of removed IDs and `data.failed` lists any failures.
 
 ### `runthere agent install`, `runthere agent show`
 

@@ -1692,6 +1692,34 @@ def remove_job(args, job_id: str) -> None:
 
 
 def cmd_rm(args) -> int:
+    if args.finished:
+        if args.job_ids:
+            raise RunthereError("name job IDs or use --finished, not both", "usage")
+        worker = connect(args)
+        jobs = worker.jobs()
+        finished = [job["id"] for job in jobs if job["state"] in FINISHED]
+        removed = []
+        failed = []
+        for job_id in finished:
+            try:
+                remove_job(args, job_id)
+            except (RunthereError, OSError) as exc:
+                if isinstance(exc, OSError) and portable.closed_pipe(exc):
+                    raise
+                failed.append({"id": job_id, "message": str(exc)})
+                say(f"runthere: {job_id}: {exc}")
+            else:
+                removed.append(job_id)
+        args.out.data.update(removed=removed, failed=failed)
+        say(f"Removed {len(removed)} finished job(s).")
+        if failed:
+            raise RunthereError(f"Could not remove {len(failed)} of {len(finished)} finished jobs.",
+                                "conflict")
+        return 0
+
+    if not args.job_ids:
+        raise RunthereError("name one or more job IDs, or use --finished", "usage")
+
     if len(args.job_ids) == 1:
         remove_job(args, args.job_ids[0])
         args.out.data["removed"] = args.job_ids[0]
@@ -2001,7 +2029,9 @@ def build_parser() -> Parser:
                                      ("rm", cmd_rm, "delete finished jobs from the worker")):
         sub = remote(name, handler, help_text)
         if name == "rm":
-            sub.add_argument("job_ids", metavar="JOB_ID", nargs="+", help=JOB_ID)
+            sub.add_argument("job_ids", metavar="JOB_ID", nargs="*", help=JOB_ID)
+            sub.add_argument("--finished", action="store_true",
+                             help="remove every finished job on the chosen worker")
         else:
             sub.add_argument("job_id", help=JOB_ID)
         json_option(sub)
