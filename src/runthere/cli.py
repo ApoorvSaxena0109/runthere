@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import codecs
 import contextlib
 import datetime
 import difflib
@@ -372,8 +373,11 @@ def cmd_serve(args) -> int:
             say(f"  warning      {note_}")
     if server.jobs.holding_for_power():
         say("  power        on battery: no new jobs until it is plugged in (--allow-battery)")
-    if control.paused() is not None:  # the pause outlasts `serve`, and may be forgotten
-        say("  paused       no new jobs until you run `runthere worker resume`")
+    paused = control.paused()
+    if paused is not None:  # the pause outlasts `serve`, and may be forgotten
+        ends = (f"{when(paused['until'])}, or until" if "until" in paused else "")
+        say(f"  paused       no new jobs until {ends + ' ' if ends else ''}you run "
+            "`runthere worker resume`")
     if not args.no_code:
         open_pairing(server.auth, args)
         for line in serve_hints(args.bind, addresses, args.port, on_wsl()):
@@ -696,21 +700,41 @@ def cmd_find(args) -> int:
     addresses = reach.saved(entry)
     given = [reach.network(text) for text in args.network]
     found = None
+    other_certificate = None
     if not given:  # a network that was asked for is searched, whatever else answers
-        found = next((address for address in addresses
-                      if reach.probe(address, fingerprint, timeout=5) == "yes"), None)
+        for address in addresses:
+            answer = reach.probe(address, fingerprint, timeout=5)
+            if answer == "yes":
+                found = address
+                break
+            if answer == "other" and other_certificate is None:
+                other_certificate = address
+    certificate_error = None
+    if other_certificate:
+        pair_command = portable.join_command(["runthere", "pair", "--name", name])
+        certificate_error = (
+            f"a different certificate answers at saved address "
+            f"{reach.text(other_certificate)}. If '{name}' was reset, pair again with "
+            f"`{pair_command}` to replace the saved entry. Find out why the certificate differs "
+            "first: another machine may now have that address, or someone is intercepting the "
+            "connection. If the worker only moved, set its new address with "
+            f"`{portable.join_command(['runthere', 'address', name])} <address>`.")
     if not found:
         ports = [args.port] if args.port else list(dict.fromkeys(p for _, p in addresses))[:2]
         # Not every interface: nobody asked to have a VPN or a second network searched.
         networks = given or reach.nearby(system.local_addresses(every_interface=False)
                                          + [h for h, _ in addresses])
         if not networks:
+            if certificate_error:
+                raise RunthereError(certificate_error, "certificate")
             raise RunthereError("this computer has no private network address to search from; "
                                 "connect to the network, or give --network", "unreachable")
         say(f"runthere: looking for '{name}' on {', '.join(map(str, networks))}, port "
             f"{', '.join(map(str, ports))}. Each address gets a TLS greeting and nothing else.")
         found = reach.search(fingerprint, ports, networks)
     if not found:
+        if certificate_error:
+            raise RunthereError(certificate_error, "certificate")
         change = portable.join_command(["runthere", "address", name])
         raise RunthereError(
             f"'{name}' was not found. Check that `runthere serve` is running there and listens "
@@ -1159,7 +1183,25 @@ def note_windows_habits(directory: Path, command: list[str]) -> None:
         if "\\" in word:
             say(f"runthere: note: the worker does not read \\ as a folder separator; "
                 f"write {portable.typed_path(word)}")
-        if (word.endswith(".sh") or head.startswith(b"#!")) and b"\r\n" in head:
+        # PowerShell 5.1 can write UTF-16 or put a byte order mark before the shebang.
+        # Decode only the preview. The worker receives the original file.
+        encoding = None
+        if head.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+            encoding = "utf-16"
+        elif head.startswith(codecs.BOM_UTF8):
+            encoding = "utf-8-sig"
+        elif head.startswith(b"#\x00!\x00"):
+            encoding = "utf-16-le"
+        elif head.startswith(b"\x00#\x00!"):
+            encoding = "utf-16-be"
+        if encoding:
+            head = head.decode(encoding, errors="replace").encode("utf-8")
+        if not (word.lower().endswith(".sh") or head.startswith(b"#!")):
+            continue
+        if encoding:
+            say(f"runthere: note: the worker may not read {word} as a script; "
+                "save it as UTF-8 without a byte order mark")
+        if b"\r\n" in head:
             say(f"runthere: note: {word} has Windows line endings, which shells on the worker "
                 "read as part of each line; save it with LF line endings")
 
@@ -1459,10 +1501,12 @@ def print_jobs(jobs: list, width: int = 0) -> None:
               f"{code if code is not None else '':<7}{elapsed:<9}{command_text(job)[:60]}")
 
 
-def listed_jobs(jobs: list[dict]) -> list[dict]:
+def listed_jobs(jobs: list[dict], newest: int | None = None,
+                projects: dict[str, str] | None = None) -> list[dict]:
     facts = [report.job_facts(job) for job in jobs]
-    visible = report.visible_jobs(facts)
-    projects = records.projects({job["id"] for job in visible if job["id"]})
+    visible = report.visible_jobs(facts, newest)
+    if projects is None:
+        projects = records.projects({job["id"] for job in visible if job["id"]})
     for job in visible:
         job["project"] = projects.get(job["id"])
     return facts
@@ -1474,14 +1518,26 @@ def cmd_jobs(args) -> int:
     config = load_hosts()
     if several_workers(args, config):
         return all_jobs(args, config)
-    jobs = connect(args).jobs()
+    return show_jobs(args, connect(args).jobs())
+
+
+def show_jobs(args, jobs: list[dict], width: int = 0) -> int:
+    """Filter the combined history before applying the display limit."""
+    if args.state:
+        jobs = [job for job in jobs if job["state"] in args.state]
+    projects = None
+    if args.here:
+        projects = records.projects({job["id"] for job in jobs if job["id"]})
+        here = str(Path.cwd().resolve())
+        jobs = [job for job in jobs if projects.get(job["id"]) == here]
     if args.json:
-        args.out.data["jobs"] = listed_jobs(jobs)
+        args.out.newest_jobs = args.newest
+        args.out.data["jobs"] = listed_jobs(jobs, args.newest, projects)
         return 0
     if not jobs:
         say("No jobs.")
         return 0
-    print_jobs(jobs)
+    print_jobs(jobs[-args.newest:] if args.newest else jobs, width)
     return 0
 
 
@@ -1514,21 +1570,15 @@ def all_jobs(args, config: dict) -> int:
                     positions[key] = len(jobs)
                 jobs.append(row)
     jobs.sort(key=lambda job: job["created"] or 0)
-    if args.json:
-        args.out.data["jobs"] = listed_jobs(jobs)
     args.out.data["skipped_workers"] = [{"name": name, "error": str(error)}
                                         for name, (_, _, error) in zip(names, answers) if error]
     if all(error for _, _, error in answers):
+        if args.json:
+            args.out.data["jobs"] = []
         args.out.fail(answers[0][2].kind, "no saved worker could be asked")
         return EXIT_RUNTHERE_ERROR
-    if args.json:
-        return 0
-    if not jobs:
-        say("No jobs.")
-        return 0
     width = max(8, *(len(name) + 2 for name in names))
-    print_jobs(jobs, width)
-    return 0
+    return show_jobs(args, jobs, width)
 
 
 def show_job(args) -> int:
@@ -1665,6 +1715,33 @@ def remove_job(args, job_id: str) -> None:
 
 
 def cmd_rm(args) -> int:
+    if args.finished:
+        worker = connect(args)
+        jobs = worker.jobs()
+        finished = [job["id"] for job in jobs if job["state"] in FINISHED]
+        removed = []
+        failed = []
+        for job_id in finished:
+            try:
+                # On the worker that was listed, whatever the local record of the job says.
+                with known_job(args, job_id):
+                    worker.remove(job_id)
+                records.forget(job_id)
+            except (RunthereError, OSError) as exc:
+                if isinstance(exc, OSError) and portable.closed_pipe(exc):
+                    raise
+                failed.append({"id": job_id, "message": str(exc)})
+                say(f"runthere: {job_id}: {exc}")
+            else:
+                removed.append(job_id)
+                say(f"Removed {job_id} from the worker.")
+        args.out.data.update(removed=removed, failed=failed)
+        say(f"Removed {len(removed)} finished job(s).")
+        if failed:
+            raise RunthereError(f"Could not remove {len(failed)} of {len(finished)} finished jobs.",
+                                "conflict")
+        return 0
+
     if len(args.job_ids) == 1:
         remove_job(args, args.job_ids[0])
         args.out.data["removed"] = args.job_ids[0]
@@ -1927,6 +2004,12 @@ def build_parser() -> Parser:
 
     sub = remote("jobs", cmd_jobs, "list your jobs, or show one and what it changed")
     sub.add_argument("job_id", nargs="?", help="one job (default: list them)")
+    sub.add_argument("--state", choices=report.STATES, action="append",
+                     help="show jobs in this state (repeat for several states)")
+    sub.add_argument("-n", dest="newest", metavar="N", type=number(int, 1, LARGEST, "a positive job count"),
+                     help="show only the newest N matching jobs")
+    sub.add_argument("--here", action="store_true",
+                     help="only jobs recorded on this computer for the current folder")
     json_option(sub)
     sub = remote("wait", cmd_wait, "wait for a detached job and fetch its results", examples=(
         "runthere wait JOB_ID",
@@ -1968,7 +2051,9 @@ def build_parser() -> Parser:
                                      ("rm", cmd_rm, "delete finished jobs from the worker")):
         sub = remote(name, handler, help_text)
         if name == "rm":
-            sub.add_argument("job_ids", metavar="JOB_ID", nargs="+", help=JOB_ID)
+            sub.add_argument("job_ids", metavar="JOB_ID", nargs="*", help=JOB_ID)
+            sub.add_argument("--finished", action="store_true",
+                             help="remove every finished job on the chosen worker")
         else:
             sub.add_argument("job_id", help=JOB_ID)
         json_option(sub)
@@ -2013,6 +2098,13 @@ def parse(argv: list[str]) -> argparse.Namespace:
         parser.error(f"unrecognized arguments: {' '.join(extra)}")
     if args.command_name == "logs" and args.follow and args.json:
         parser.error("--json prints one object at the end; leave out --follow")
+    if args.command_name == "jobs" and args.job_id and (args.state or args.newest or args.here):
+        parser.error("--state, -n and --here filter a list; leave out the job ID")
+    if args.command_name == "rm":
+        if args.finished and args.job_ids:
+            parser.error("name job IDs or use --finished, not both")
+        if not args.finished and not args.job_ids:
+            parser.error("name one or more job IDs, or use --finished")
     return args
 
 

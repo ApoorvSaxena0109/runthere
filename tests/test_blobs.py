@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from runthere import RunthereError, blobs, manifest
+from runthere import blobs, manifest
 
 LIMIT = 1 << 20
 

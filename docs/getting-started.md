@@ -142,7 +142,7 @@ Your command runs on the worker, so write it for Linux or macOS:
 - Windows PowerShell 5.1 loses double quotes inside a command, as in `-- sh -c 'echo "$HOME dir"'`. Use PowerShell 7 or Git Bash, or put the command in a `.sh` file and run `-- sh that-file.sh`.
 - Git Bash rewrites an argument that starts with `/` into a Windows path, so `-- ls /etc/hostname` arrives as `C:/Program Files/Git/etc/hostname`. Put `MSYS_NO_PATHCONV=1` in front of the command to stop that.
 - Use `/` in paths inside the command: `python3 src/train.py`. In `-o` and `pull`, either slash works.
-- Save shell scripts with LF line endings. With git, add `*.sh text eol=lf` to `.gitattributes`.
+- Save shell scripts as UTF-8 without a byte order mark, with LF line endings. Windows PowerShell 5.1 can write UTF-16 with `>`, which hides the first `#!` from the worker. With git, add `*.sh text eol=lf` to `.gitattributes`.
 - Windows records no execute permission, so files that start with `#!` are uploaded as executable and other files are not.
 - Your own `.runthereignore` patterns ignore letter case on Windows: `build/` also leaves out `Build/`.
 - runthere 0.1.0 does not read a `.runthereignore` as Windows PowerShell 5.1 writes it with `>` or `>>`, and uploads what it lists. With that version, write the file with `Set-Content -Encoding ascii .runthereignore 'data/','secret.txt'` or in an editor saved as UTF-8.
@@ -217,7 +217,7 @@ Never sent:
 - `.git`, `.hg`, `.svn`, `.DS_Store`, `node_modules`, `.venv`, `venv`
 - Any subfolder containing a `pyvenv.cfg` file or a `conda-meta/` directory, whatever the environment is called
 - caches: `__pycache__`, `*.pyc`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`
-- files that usually hold secrets: `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`, `.ssh`, `.aws`, `.netrc`, `.npmrc`, `.pypirc`
+- files that usually hold secrets: `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`, `*.p12`, `*.pfx`, `*.ppk`, `.ssh`, `.aws`, `.netrc`, `.npmrc`, `.pypirc`
 - runthere's own `.runthere` folder and partial downloads
 - symbolic links and special files
 
@@ -413,7 +413,7 @@ runthere worker stop            # shut down without finding the window it runs i
 runthere worker log             # pairings, jobs, cancellations, pauses
 ```
 
-A pause lasts until you resume, also across restarts. Jobs that are waiting stay waiting while `serve` runs; if it stops, they are marked lost. A client that asks for new work meanwhile is told that the owner has paused the worker.
+A pause lasts until you resume, also across restarts. With `runthere worker pause --for 2h` it also ends by itself after two hours. Jobs that are waiting stay waiting while `serve` runs; if it stops, they are marked lost. A client that asks for new work meanwhile is told that the owner has paused the worker.
 
 These commands are for you, not a fence against the jobs. Without `--docker` a job runs as you and can undo a pause or edit the log.
 

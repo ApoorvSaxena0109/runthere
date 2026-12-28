@@ -77,6 +77,13 @@ jobs:
       # Not an editable install: the tests run against what a user would get.
       - run: python -m pip install .
       - run: python tools/run_tests.py
+      - name: Run the container example test
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.14'
+        run: |
+          docker pull node:20-alpine
+          python -m unittest discover -s tests -p 'test_examples.py' -k container_for_agent_code -v
+        env:
+          RUNTHERE_DOCKER_TESTS: "1"
 
   # Only the client runs on Windows: the worker's tests need Linux or macOS.
   windows-client:
@@ -116,6 +123,10 @@ jobs:
       # Fails only on a broken translation; one that is behind the English shows as a warning.
       - name: Report the state of the translations
         run: python i18n/check_translations.py
+      - name: Lint Python
+        run: |
+          python -m pip install ruff==0.15.7
+          python -m ruff check
       - name: Lint shell scripts
         run: |
           shellcheck -s sh src/runthere/tools.sh

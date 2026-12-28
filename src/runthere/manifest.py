@@ -21,7 +21,8 @@ from .store import home, private_dir, write_json
 
 # Files that usually hold secrets.
 SECRETS = (
-    ".env", ".env.*", "*.pem", "*.key", "id_rsa*", "id_ed25519*",
+    ".env", ".env.*", "*.pem", "*.key", "id_rsa*", "id_dsa*", "id_ecdsa*", "id_ed25519*",
+    "*.p12", "*.pfx", "*.ppk",
     ".ssh", ".aws", ".netrc", ".npmrc", ".pypirc", ".runthere",
 )
 # Version control, local environments, caches and secrets.
@@ -450,6 +451,16 @@ def scan(root: Path, cache: StatCache | None = None, until: float | None = None,
                 files.append(file_entry(path, relative, info, cache))
             except FileNotFoundError:  # deleted while we were looking
                 continue
+    # agent install --project creates this redundant alias. Only omit the warning
+    # when the link has the exact target the installer writes and the real skill
+    # file is included in the upload. Neither this nor any other link is followed.
+    alias = ".claude/skills/runthere"
+    if alias in skipped and any(entry[0] == ".agents/skills/runthere/SKILL.md" for entry in files):
+        try:
+            if Path(os.readlink(root / alias)).as_posix() == "../../.agents/skills/runthere":
+                skipped.remove(alias)
+        except OSError:
+            pass  # the link changed during the scan: keep the warning
     occupied: set[str] = set()
     for entry in files:
         parent = entry[0].rpartition("/")[0]

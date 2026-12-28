@@ -464,11 +464,17 @@ class EnvelopeTests(JsonCase):
         worker = Worker(token)
         ids = []
         for n in range(22):
-            ids.append(worker.submit(self.project, ["true", str(n)]).job["id"])
+            ids.append(worker.submit(self.project, ["true" if n else "false", str(n)]).job["id"])
             self.wait(worker, ids[-1])
         reply = self.json("jobs", "--json")["data"]
         self.assertEqual(reply["jobs_total"], 22)
         self.assertEqual([job["id"] for job in reply["jobs"]], ids[-20:])
+        failed = self.json("jobs", "--state", "failed", "--json")["data"]
+        self.assertEqual([job["id"] for job in failed["jobs"]], ids[:1])
+        newest = self.json("jobs", "-n", "21", "--json")["data"]
+        self.assertEqual(newest["jobs_total"], 22)
+        self.assertEqual([job["id"] for job in newest["jobs"]], ids[-21:])
+        self.assertEqual(self.json("jobs", "--here", "--json")["data"]["jobs"], [])
 
     def test_the_tail_is_cleaned_and_bounded(self):
         script = (r"printf 'one\rtwo\n\033[31mred\033[0m\r\n\377\n'; "

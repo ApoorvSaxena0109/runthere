@@ -551,7 +551,8 @@ class ProtectedPathTests(ClientCase):
         ".git/config", "a/.GIT/hooks/pre-commit", "b/.Hg/x", ".svn/x",
         ".github/workflows/ci.yml", "src/.env", "CLAUDE.md", "docs/claude.MD",
         "x/CLAUDE.local.md", "Agents.md", "AGENTS.override.md", "gemini.md",
-        "certs/server.PEM", "k/deploy.Key", "id_rsa", "home/ID_ED25519.pub",
+        "certs/server.PEM", "k/deploy.Key", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519.pub", "home/ID_ED25519.pub",
+        "bundle.p12", "bundle.pfx", "deploy.ppk",
     ]
 
     def worker(self, *paths):

@@ -84,6 +84,50 @@ class NameRuleTests(unittest.TestCase):
     def setUp(self):
         as_windows(self)
 
+    def test_find_explains_a_different_certificate_at_a_saved_address(self):
+        config = {"hosts": {"box": {"token": "unused",
+                                     "addresses": [["192.168.1.8", 7722]]}},
+                  "default": "box"}
+        args = mock.Mock()
+        args.name, args.network, args.port = "box", [], None
+        with mock.patch.object(cli, "load_hosts", return_value=config), \
+                mock.patch.object(cli.security, "decode_token",
+                                  return_value={"fingerprint": "expected"}), \
+                mock.patch.object(cli.reach, "saved", return_value=[("192.168.1.8", 7722)]), \
+                mock.patch.object(cli.reach, "probe", return_value="other"), \
+                mock.patch.object(cli.reach, "nearby", return_value=["192.168.1.0/24"]), \
+                mock.patch.object(cli.system, "local_addresses", return_value=[]), \
+                mock.patch.object(cli.reach, "search", return_value=None), \
+                mock.patch.object(cli, "say"), self.assertRaises(RunthereError) as error:
+            cli.cmd_find(args)
+        self.assertEqual(error.exception.kind, "certificate")
+        self.assertIn("a different certificate answers at saved address 192.168.1.8:7722",
+                      str(error.exception))
+        self.assertIn("If 'box' was reset, pair again with `runthere pair --name box`",
+                      str(error.exception))
+
+    def test_find_still_accepts_the_worker_at_a_new_address(self):
+        config = {"hosts": {"box": {"token": "unused",
+                                     "addresses": [["192.168.1.8", 7722]]}},
+                  "default": "box"}
+        args = mock.Mock()
+        args.name, args.network, args.port = "box", [], None
+        new_address = ("192.168.1.9", 7722)
+        with mock.patch.object(cli, "load_hosts", return_value=config), \
+                mock.patch.object(cli.security, "decode_token",
+                                  return_value={"fingerprint": "expected"}), \
+                mock.patch.object(cli.reach, "saved", return_value=[("192.168.1.8", 7722)]), \
+                mock.patch.object(cli.reach, "probe", return_value="other"), \
+                mock.patch.object(cli.reach, "nearby", return_value=["192.168.1.0/24"]), \
+                mock.patch.object(cli.system, "local_addresses", return_value=[]), \
+                mock.patch.object(cli.reach, "search", return_value=new_address), \
+                mock.patch.object(cli, "put_first") as put_first, \
+                mock.patch.object(cli, "say") as say:
+            self.assertEqual(cli.cmd_find(args), 0)
+        put_first.assert_called_once_with("box", new_address)
+        self.assertTrue(any("192.168.1.9:7722; saved." in call.args[0]
+                            for call in say.call_args_list if call.args))
+
     def test_names_windows_cannot_hold(self):
         for name in ("a\\b", "..\\..\\evil", "C:", "C:x", "notes.txt:hidden", "a<b", "a|b", "a?",
                      "a*", 'a"b', "tab\there", "end.", "end ", "CLAUDE.md.", ".git ",
@@ -105,6 +149,32 @@ class NameRuleTests(unittest.TestCase):
     def test_case_is_folded_as_windows_does(self):
         self.assertEqual(portable.name_key("Results/Caf\u00e9"), portable.name_key("RESULTS/CAF\u00c9"))
         self.assertNotEqual(portable.name_key("stra\u00dfe"), portable.name_key("strasse"))
+
+    def test_script_encoding_note_names_the_file_and_leaves_it_alone(self):
+        folder = temporary_directory(self)
+        for name, data in (
+            ("start.sh", "echo hi\n".encode("utf-16")),
+            ("build", b"\xfe\xff" + "#!/bin/sh\n".encode("utf-16-be")),
+            ("deploy", b"\xef\xbb\xbf#!/bin/sh\n"),
+            ("tool", "#!/bin/sh\n".encode("utf-16-le")),
+        ):
+            with self.subTest(name=name):
+                path = folder / name
+                path.write_bytes(data)
+                with mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+                    cli.note_windows_habits(folder, ["sh", name])
+                self.assertIn(name, err.getvalue())
+                self.assertIn("UTF-8 without a byte order mark", err.getvalue())
+                self.assertEqual(path.read_bytes(), data)
+
+    def test_script_encoding_note_ignores_data_and_plain_utf8(self):
+        folder = temporary_directory(self)
+        (folder / "notes.txt").write_bytes("hello".encode("utf-16"))
+        (folder / "data.csv").write_bytes(b"\xef\xbb\xbfname,value\n")
+        (folder / "build.sh").write_bytes(b"#!/bin/sh\necho hi\n")
+        with mock.patch.object(cli, "say") as say:
+            cli.note_windows_habits(folder, ["build.sh", "notes.txt", "data.csv"])
+        say.assert_not_called()
 
     def test_typed_paths(self):
         self.assertEqual(download.requested("out\\model.pt"), "out/model.pt")
@@ -823,6 +893,15 @@ class ClientCommandTests(unittest.TestCase):
         job = result.stdout.strip()
         self.cli("wait", job)
         self.assertIn("write src/go.sh", result.stderr)
+        self.assertIn("Windows line endings", result.stderr)
+
+    @unittest.skipUnless(ON_WINDOWS, "Windows habits")
+    def test_run_warns_about_script_encoding(self):
+        self.pair()
+        (self.project / "go.sh").write_bytes("echo hi\r\n".encode("utf-16"))
+        result = self.ok("run", *python("print('ok')"), "go.sh")
+        self.assertIn("go.sh", result.stderr)
+        self.assertIn("UTF-8 without a byte order mark", result.stderr)
         self.assertIn("Windows line endings", result.stderr)
 
     @unittest.skipUnless(ON_WINDOWS, "test_cli covers Ctrl+C on Linux and macOS")

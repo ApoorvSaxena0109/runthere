@@ -1,4 +1,4 @@
-<!-- i18n-source: README.md sha256:104a3c21a04161f7 -->
+<!-- i18n-source: README.md sha256:f0851d2bba238d05 -->
 <!-- i18n-languages:start -->
 [English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-TW.md) · [简体中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-CN.md) · [日本語](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ja.md) · Español · [한국어](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ko.md) · [Português (Brasil)](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.pt-BR.md)
 <!-- i18n-languages:end -->
@@ -147,7 +147,7 @@ Ejecuta estos comandos en el cliente, dentro de la carpeta de tu proyecto.
 | Comparar esta máquina con el worker | `runthere check` |
 | Ver tus trabajos | `runthere jobs` |
 
-- **Qué se envía:** la carpeta actual; después de la primera vez, solo lo que cambió. Se excluyen `.git`, `.hg`, `.svn`, `node_modules`, los entornos virtuales (incluidas las carpetas que contienen `pyvenv.cfg` o un directorio `conda-meta/`), las cachés, `.ssh`, `.aws` y los archivos llamados `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`, `.netrc`, `.npmrc` o `.pypirc`. Cualquier otro archivo secreto o de claves se sube, salvo que figure en un archivo `.runthereignore`.
+- **Qué se envía:** la carpeta actual; después de la primera vez, solo lo que cambió. Se excluyen `.git`, `.hg`, `.svn`, `node_modules`, los entornos virtuales (incluidas las carpetas que contienen `pyvenv.cfg` o un directorio `conda-meta/`), las cachés, `.ssh`, `.aws` y los archivos llamados `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`, `*.p12`, `*.pfx`, `*.ppk`, `.netrc`, `.npmrc` o `.pypirc`. Cualquier otro archivo secreto o de claves se sube, salvo que figure en un archivo `.runthereignore`.
 - **Qué vuelve:** solo lo que pidas. Un archivo que hayas cambiado tú mientras tanto no se sobrescribe.
 - **Software:** los trabajos usan lo que está instalado en el worker. Activa un entorno virtual *antes* de `runthere serve`, o [usa Docker](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#run-jobs-in-docker).
 - **Ctrl+C** cancela el trabajo, y te avisa si no se puede contactar con el worker para hacerlo. Perder la conexión no lo cancela.
