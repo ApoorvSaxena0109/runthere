@@ -406,6 +406,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not jobs.remove(job["id"]):
                     raise ApiError(500, "some files of this job could not be deleted on the "
                                         "worker; delete them there, then remove it again")
+            self.server.control.log("removed", job=job["id"], token=token_id, by="client")
             return self._json({"removed": job["id"]})
         raise ApiError(404, "not found")
 
