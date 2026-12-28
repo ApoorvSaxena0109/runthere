@@ -10,8 +10,7 @@ import threading
 import unittest
 from unittest import mock
 
-from helpers import free_port
-from test_cli import environment
+from helpers import environment, free_port
 from workercase import WorkerCase
 
 from runthere import cli, security

@@ -13,7 +13,7 @@ import time
 import unittest
 from unittest import mock
 
-from test_cli import environment
+from helpers import environment
 from test_next import JsonCase
 
 from runthere import cli, client

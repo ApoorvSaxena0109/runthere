@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from test_cli import environment
+from helpers import environment
 
 from runthere import agent, cli, manifest
 
