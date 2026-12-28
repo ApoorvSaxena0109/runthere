@@ -253,7 +253,7 @@ def _pair(args, ssh: Ssh, there: dict, server: dict) -> int:
                  *(["--docker", args.docker] if args.docker else [])]
         cli.say(f"\nThe worker on {args.target} stops when your last login there ends, which "
                 f"may be now. To keep it running:  {shlex.join(again)}")
-    cli.say(f"\nNext, try it from an empty folder:\n    {cli.first_job()}")
+    cli.say(f"\nNext, try it from an empty folder:\n    {cli.first_job(name)}")
     return 0
 
 

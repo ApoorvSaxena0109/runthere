@@ -211,7 +211,7 @@ class NameRuleTests(unittest.TestCase):
             self.assertIn('runthere find "my pc"', hint)
             self.assertIn('runthere address "my pc" <address>', hint)
 
-        args = mock.Mock(name="pair", ip="localhost", port=7723, code="test")
+        args = mock.Mock(name="pair", ip="localhost", port=7723, code="ABCD-EFGH")
         args.name = name
         with mock.patch.object(cli, "load_hosts", return_value=config), \
                 mock.patch.object(cli, "client_secret", return_value="unused"), \

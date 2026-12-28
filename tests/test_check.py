@@ -417,20 +417,87 @@ class OverviewTests(ResultCommandCase):
 
 
 class TunnelTextTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.home = self.root / "home"
+        # Stands in for ssh: it prints a marker and its arguments, and connects to nothing.
+        script(self.root / "bin" / "ssh",
+               "echo ssh-started >&2\nfor word in \"$@\"; do echo \"$word\"; done\n")
+        self.path = f"{self.root / 'bin'}{os.pathsep}{os.environ['PATH']}"
+
+    def tunnel(self, *args, path=None):
+        return subprocess.run(
+            [sys.executable, "-m", "runthere", "tunnel", "me@server", *args],
+            env=environment(self.home, PATH=path or self.path), capture_output=True, text=True,
+            timeout=30,
+        )
+
+    def served(self, port):
+        """What `serve` leaves behind once it has listened on `port`."""
+        (self.home / "server").mkdir(parents=True, exist_ok=True)
+        (self.home / "server" / "listen.json").write_text(
+            json.dumps({"bind": "127.0.0.1", "port": port}))
+
+    def forwarded(self, result):
+        """The address pair that ssh was asked to forward."""
+        self.assertEqual(result.returncode, 0, result.stderr)
+        words = result.stdout.splitlines()
+        return words[words.index("-R") + 1]
+
     def test_it_says_that_a_second_worker_needs_another_port(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            script(root / "bin" / "ssh", "echo ssh-started >&2\n")
-            path = f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}"
-            result = subprocess.run(
-                [sys.executable, "-m", "runthere", "tunnel", "me@server", "--port", "7723"],
-                env=environment(root / "home", PATH=path), capture_output=True, text=True,
-                timeout=30,
-            )
-            self.assertEqual(result.returncode, 0, result.stderr)
-            before = result.stderr.split("ssh-started")[0]
-            self.assertIn("runthere pair --ip 127.0.0.1 --port 7723", before)
-            self.assertIn("needs a different port", before)
+        result = self.tunnel("--port", "7723")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        before = result.stderr.split("ssh-started")[0]
+        self.assertIn("runthere pair --ip 127.0.0.1 --port 7723", before)
+        self.assertIn("needs a different port", before)
+
+    def test_what_ssh_is_asked_to_do(self):
+        result = self.tunnel("--port", "7723")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines(), [
+            "-N", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=30",
+            "-R", "127.0.0.1:7723:127.0.0.1:7723", "--", "me@server"])
+
+    def test_without_ssh_it_only_says_that_ssh_is_missing(self):
+        empty = self.root / "empty"
+        empty.mkdir()
+        result = self.tunnel(path=str(empty))
+        self.assertEqual(result.returncode, 125, result.stderr)
+        self.assertIn("needs the ssh command, which is not installed", result.stderr)
+        self.assertNotIn("Forwarding", result.stderr)
+        self.assertNotIn("runthere pair", result.stderr)
+
+    def test_the_port_is_the_one_serve_used(self):
+        port = free_port()
+        self.served(port)
+        result = self.tunnel()
+        self.assertEqual(self.forwarded(result), f"127.0.0.1:{port}:127.0.0.1:{port}")
+        self.assertIn(f"runthere pair --ip 127.0.0.1 --port {port}", result.stderr)
+
+    def test_a_port_that_is_given_wins(self):
+        self.served(free_port())
+        self.assertEqual(self.forwarded(self.tunnel("--port", "7723")),
+                         "127.0.0.1:7723:127.0.0.1:7723")
+
+    def test_the_port_is_7722_if_serve_has_not_run(self):
+        self.assertEqual(self.forwarded(self.tunnel()), "127.0.0.1:7722:127.0.0.1:7722")
+
+    def test_it_warns_but_starts_if_nothing_answers(self):
+        port = free_port()
+        result = self.tunnel("--port", str(port))
+        self.forwarded(result)
+        self.assertIn(f"nothing answers on 127.0.0.1 port {port}",
+                      result.stderr.split("ssh-started")[0])
+
+    def test_it_does_not_warn_if_something_answers(self):
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen()
+            result = self.tunnel("--port", str(listener.getsockname()[1]))
+        self.forwarded(result)
+        self.assertNotIn("warning", result.stderr)
 
 
 class BothRolesTests(unittest.TestCase):

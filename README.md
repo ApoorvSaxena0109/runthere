@@ -30,6 +30,8 @@ You can also type the commands yourself. The two machines talk directly over TLS
 runthere run -o model/ -- python3 train.py
 ```
 
+**Why not `ssh` and `rsync`?** With them, you or your agent write the exclude list, keep the job alive if the connection drops and work out what to copy back. `runthere run` leaves out common secret files by default, queues the job and keeps it running without the connection, and does not overwrite files you edited meanwhile. The worker needs no SSH server.
+
 > **Status:** version 0.1.3; commands may still change. Runs on Linux and macOS, with a Windows client.
 
 ![Two terminals: runthere serve on the desktop shows a pairing code; on the laptop, runthere pair takes it and runthere run runs the tests on the desktop and brings the report back.](https://raw.githubusercontent.com/ApoorvSaxena0109/runthere/main/docs/assets/demo.svg)
@@ -72,6 +74,8 @@ Check it with `runthere --version`. If the command is not found, run `uv tool up
 ## Quick start
 
 The **worker** is the machine that does the work. The **client** is the machine you type on. The client has to be able to reach the worker: same network, or a VPN. (If it cannot, but you can SSH from the worker to the client, use the [SSH tunnel](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#when-the-client-cannot-reach-the-worker).)
+
+With only one computer, you can try it on itself: in step 1 run `runthere serve --bind 127.0.0.1`, in step 2 (in a second terminal) `runthere pair --ip 127.0.0.1 --name trial`. The name step 3 prints is then this computer's own. Afterwards, `runthere forget trial` deletes the saved worker and prints how to revoke its token.
 
 ### 1. On the worker: start sharing
 
@@ -146,7 +150,7 @@ Run these on the client, inside your project folder.
 
 - **What is sent:** the current folder; after the first time, only what changed. `.git`, `.hg`, `.svn`, `node_modules`, virtual environments (including folders containing `pyvenv.cfg` or a `conda-meta/` directory), caches, `.ssh`, `.aws` and files named `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`, `*.p12`, `*.pfx`, `*.ppk`, `.netrc`, `.npmrc` or `.pypirc` are left out. Other secret or key files are uploaded unless listed in a `.runthereignore` file.
 - **What comes back:** only what you ask for. A file you have changed yourself in the meantime is not overwritten.
-- **Software:** jobs use what is installed on the worker. Activate a virtual environment *before* `runthere serve`, or [use Docker](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#run-jobs-in-docker).
+- **Software:** jobs use what is installed on the worker, and runthere installs nothing. `node_modules` and virtual environments are not sent, so the job installs the project's packages, e.g. `runthere run --workspace -- sh -c 'npm install && npm test'`. For Python, activate an environment *before* `runthere serve`, or [use Docker](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#run-jobs-in-docker).
 - **Ctrl+C** cancels the job, and says so if the worker cannot be reached to do it. A lost connection does not.
 - **Your worker stays usable:** jobs run at low priority, their output is capped, and a laptop on battery takes no new ones (`serve --allow-battery` changes that). You can also [limit time, disk, memory and CPUs](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/reference.md#limits-on-jobs).
 - **A new IP address** does not need a new pairing: `runthere find` looks for the worker on the local network by its certificate, and `runthere address NAME new-ip` sets it.

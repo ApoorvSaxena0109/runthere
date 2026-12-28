@@ -29,7 +29,7 @@ import time
 import unicodedata
 from pathlib import Path
 
-from . import RunthereError, __version__, portable, processes, store
+from . import RunthereError, __version__, access, portable, processes, store
 
 if os.name != "nt":  # the worker needs Linux or macOS, but tests run one on Windows
     import fcntl
@@ -664,6 +664,7 @@ class Control:
     def tokens(self, notes: list) -> list[dict]:
         data = _object(self.directory / "tokens.json", notes, RECORD_BYTES) or {}
         now, found = time.time(), []
+        others = access.same_client(data)
         for token_id, entry in data.items():
             if not isinstance(entry, dict):
                 notes.append(f"skipped a damaged token entry: {clean(token_id, 16)}")
@@ -672,7 +673,8 @@ class Control:
             hard = _number(entry.get("hard_expires"))
             item = {"id": clean(token_id, 16), "label": clean(entry.get("label"), 64),
                     "created": _number(entry.get("created")), "expires": expires,
-                    "expired": expires is not None and expires <= now}
+                    "expired": expires is not None and expires <= now,
+                    "same_client": [clean(other, 16) for other in others.get(token_id, [])]}
             if entry.get("window") and hard is not None and expires is not None and hard > expires:
                 item["renews_until"] = hard
             if _number(entry.get("last_used")) is not None:
@@ -826,6 +828,8 @@ def render(report: dict) -> str:
                 f" from {token['last_from']}" if token.get("last_from") else "") + ")"
         if "renews_until" in token and not token["expired"]:
             used += f"  (use renews it, up to {when(token['renews_until'])})"
+        if token.get("same_client"):
+            used += f"  (same computer as {', '.join(token['same_client'])})"
         disk = token.get("disk", {})
         lines.append(f"  {token['id']:<10}{when(token['created']):<18}{expires:<18}"
                      f"{size(disk.get('jobs', 0)):>10}{size(disk.get('cache', 0)):>10}"

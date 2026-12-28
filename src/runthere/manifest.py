@@ -75,19 +75,35 @@ def _ignore_lines(data: bytes) -> list[str]:
     return text.splitlines()
 
 
+def _require_utf8(line: str, number: int) -> bool:
+    """False for a line that is matched byte for byte, as Linux names it. Windows and
+    macOS names are text, so there such a line would match nothing: stop."""
+    if not re.search("[\udc80-\udcff]", line):  # what `surrogateescape` made of a byte
+        return True
+    if portable.WINDOWS or sys.platform == "darwin":
+        raise RunthereError(f"cannot read {IGNORE_FILE}: line {number} is not valid UTF-8. "
+                            "Save the file as UTF-8 and run again; nothing was uploaded.",
+                            "usage")
+    return False
+
+
 def load_ignores(root: Path, notice: Callable[[str], None] | None = None) -> list[str]:
     """The patterns in force. One with a final slash is for folders only."""
     patterns = list(DEFAULT_IGNORES)
     ignore_file = root / IGNORE_FILE
     if ignore_file.is_file():
-        # Whatever its bytes are, read it; an editor's byte order mark is not part of a pattern.
-        warned = False
-        for line in _ignore_lines(ignore_file.read_bytes()):
+        # An editor's byte order mark is not part of a pattern.
+        warned = told = False
+        for number, line in enumerate(_ignore_lines(ignore_file.read_bytes()), 1):
             line = line.strip()
             if line.startswith("!") and notice is not None and not warned:
                 notice(f"{IGNORE_FILE}: lines starting with ! do not override ignore rules")
                 warned = True
             if line and not line.startswith("#"):
+                if not _require_utf8(line, number) and notice is not None and not told:
+                    notice(f"{IGNORE_FILE}: line {number} is not valid UTF-8; it only matches "
+                           "names with the same bytes")
+                    told = True
                 line = portable.typed_path(line)  # `data\\` is `data/` on Windows
                 if line.startswith("./"):  # from the top folder
                     line = line[1:]
@@ -102,6 +118,16 @@ def _rooted(relative: str, pattern: str) -> bool:
     return len(parts) == len(wanted) and all(map(fnmatch.fnmatch, parts, wanted))
 
 
+def _spellings(pattern: str) -> list[str]:
+    """A pattern, and it with no folder for each `/**/`: `a/**/b` also means `a/b`.
+    A final `**/` stays, or `a/**/` would be `a/`."""
+    first, *rest = re.split(r"/\*\*(?=/.)", pattern)
+    spelled = [first]
+    for piece in rest:
+        spelled = [start + middle + piece for start in spelled for middle in ("/**", "")]
+    return spelled
+
+
 @functools.lru_cache(maxsize=8)
 def _compiled(patterns: tuple[str, ...]):
     """The patterns as two expressions and a list, so that a large project is not
@@ -110,12 +136,12 @@ def _compiled(patterns: tuple[str, ...]):
     anywhere, below, rooted = [], [], []
     for pattern in patterns:
         if pattern.startswith("/"):
-            rooted.append(pattern)
+            rooted += _spellings(pattern)
             continue
         if pattern.startswith("**/"):  # in any folder, the top one included
             pattern = pattern[3:]
-            below.append("*/" + pattern)
-        anywhere.append(pattern)
+            below += ["*/" + spelled for spelled in _spellings(pattern)]
+        anywhere += _spellings(pattern)
 
     def one_of(globs: list):
         if not globs:
@@ -147,6 +173,19 @@ def _left_out(relative: str, patterns: list[str]) -> bool:
         return True
     # A Mac's disk usually ignores case: what opens `.env` gets `.ENV`.
     return sys.platform == "darwin" and ignored(relative.casefold(), SECRETS)
+
+
+def home_held(root: Path) -> str | None:
+    """Where the home directory is inside `root`, unless an upload of `root` leaves it
+    out. A home that does not exist has nothing to upload."""
+    home = Path.home().resolve()
+    if home == root or not os.path.isdir(home) or not home.is_relative_to(root):
+        return None
+    patterns = [pattern.rstrip("/") for pattern in load_ignores(root)]
+    parts = home.relative_to(root).parts
+    if any(_left_out("/".join(parts[:end]), patterns) for end in range(1, len(parts) + 1)):
+        return None
+    return "/".join(parts)
 
 
 def check_path(path) -> str:

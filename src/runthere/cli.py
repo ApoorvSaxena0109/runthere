@@ -5,31 +5,36 @@ from __future__ import annotations
 import argparse
 import codecs
 import contextlib
+import copy
 import datetime
 import difflib
 import errno
 import getpass
+import glob
 import json
 import os
 import re
 import shlex
+import shutil
 import signal
 import socket
 import sys
+import threading
 import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import (DEFAULT_PORT, OutOfTime, RunthereError, __version__, access, agent, check,
-               download, limits, owner, portable, reach, records, report, security, service, system)
+               download, limits, manifest, owner, portable, reach, records, report, security, service,
+               system, upload)
 from .auth import WorkerAuth
 from .awake import Keeper
 from .client import ADDRESS_REPLACED, Unreachable, Worker, pair, split_address
 from .jobs import (DOCKER_NETWORKS, FINISHED, SECRET_NAME, docker_notes, find_docker,
                    job_environment)
-from .hosts import (changing_hosts, client_secret, load_hosts, plain_name, put_first, require_host,
-                    save_host, say_if_another_machine as say_if_another_machine)
+from .hosts import (changing_hosts, client_secret, left_behind, load_hosts, plain_name, put_first,
+                    require_host, save_host, say_if_another_machine as say_if_another_machine)
 from .store import read_json, server_dir, write_json
 
 EXIT_USAGE = 2
@@ -47,6 +52,8 @@ SEEN_BYTES = 64  # of followed output, compared after a lost connection
 TAIL_REACH = 4 << 20  # the most output that --tail reads back to make up its lines
 DOWNLOAD_SECONDS = 5  # the least time given to downloading, however late the job ended
 CANCEL_SECONDS = 10  # how long `cancel` waits to see the job stop
+STATUS_SECONDS = 5  # the most spent asking why a job is queued
+HELD_SECONDS = 30  # between asking again, while nothing holds it
 # Added when the token in the environment is refused: pairing again would not replace it.
 FROM_ENVIRONMENT = ("This token is from RUNTHERE_TOKEN: unset it to use a saved worker, "
                     "or set a new one.")
@@ -64,16 +71,57 @@ Guide: https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-start
 Troubleshooting: https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/troubleshooting.md"""
 
 
-def first_job() -> str:
-    return FIRST_JOB_WINDOWS if portable.WINDOWS else FIRST_JOB
+def first_job(name: str | None = None) -> str:
+    """A job to try. `name`, a worker just saved, is named if a plain `run` would go elsewhere."""
+    job = FIRST_JOB_WINDOWS if portable.WINDOWS else FIRST_JOB
+    if name and (os.environ.get("RUNTHERE_TOKEN") or load_hosts()["default"] != name):
+        job = job.replace("runthere run",
+                          portable.join_command(["runthere", "run", "--host", name]))
+    return job
 
 
 mid_line = False  # the last job output written did not end its line
 
 
+meter_width = 0  # of the progress line now on the terminal
+
+
+def meter(verb: str, done: int | None = None, total: int | None = None) -> None:
+    """One line on a terminal, rewritten as files move. Pipes and agents get nothing."""
+    global meter_width, mid_line
+    if not sys.stderr.isatty():
+        return
+    text = f"runthere: {verb}"
+    if done is not None:
+        text += f" {report.size_text(done)}" + (f" of {report.size_text(total)}" if total else "")
+    if mid_line:
+        print(file=sys.stderr)
+        mid_line = False
+    print("\r" + text.ljust(meter_width), end="", file=sys.stderr, flush=True)
+    meter_width = len(text)
+
+
+def clear_meter() -> None:
+    global meter_width
+    if meter_width:
+        print("\r" + " " * meter_width + "\r", end="", file=sys.stderr, flush=True)
+        meter_width = 0
+
+
+@contextlib.contextmanager
+def transferring(args, worker):
+    """Show progress while the block moves files, unless the reply is to be read as JSON."""
+    worker.progress = None if args.json else meter
+    try:
+        yield
+    finally:
+        clear_meter()
+
+
 def say(message: str = "") -> None:
     """Messages from runthere go to stderr, so stdout carries only job output."""
     global mid_line
+    clear_meter()
     if mid_line:  # in a terminal or a combined log, do not continue the job's line
         print(file=sys.stderr)
         mid_line = False
@@ -107,10 +155,19 @@ def when(timestamp: float | None) -> str:
 
 def announce(name: str) -> None:
     say(f"Saved worker '{name}'.")
-    default = load_hosts()["default"]
+    config = load_hosts()
+    default = config["default"]
     if default != name:
         say(f"The default is still '{default}'. Switch with: "
             + portable.join_command(["runthere", "use", name]))
+    old = left_behind(config, name)
+    if old:  # never replaced unasked: it may as well be another machine
+        steps = f"`{portable.join_command(['runthere', 'forget', old])}`"
+        if old == default:
+            steps = f"`{portable.join_command(['runthere', 'use', name])}`, then {steps}"
+        say(f"runthere: '{old}' is saved at this address with another certificate, and was left "
+            "as it is. If this is that machine after `runthere worker reset`, replace the old "
+            f"entry with this one: {steps}.")
     warn_token_override()
 
 
@@ -147,6 +204,8 @@ def saved_worker(config: dict, name: str, override: bool | None = None) -> Worke
                          f"`{change} <address>`.")
     if address:  # finding or setting the saved address would change nothing now
         worker.hint = ADDRESS_REPLACED
+    again = portable.join_command(["runthere", "pair", "--name", name])
+    worker.certificate_hint = f"To pair the saved worker '{name}' again after that: `{again}`."
     worker.notice = lambda text: say(f"runthere: {text}")
     return worker
 
@@ -481,22 +540,48 @@ def cmd_revoke(args) -> int:
     auth = WorkerAuth(server_dir())
     if bool(args.token_id) == args.all:
         raise RunthereError("give one token ID, or --all (`runthere tokens` lists them)")
+    if args.all and args.same_client:
+        raise RunthereError("--same-client goes with a token ID, not with --all", "usage")
     if args.all:
         auth.close_pairing()  # first, or a waiting code could issue a token just afterwards
-    targets = list(auth.list_tokens()) if args.all else [args.token_id]
+    tokens = auth.list_tokens()
+    # Before anything is revoked: revoking forgets which computer an ended token was of.
+    others = access.same_client(tokens).get(args.token_id, [])
+    targets = list(tokens) if args.all else [args.token_id, *(others if args.same_client else [])]
     for token_id in targets:
         if not auth.revoke(token_id):
             raise RunthereError(f"no token with ID {token_id} (see `runthere tokens`)")
         owner.Control(server_dir()).log("revoke", token=token_id)
         say(f"Revoked {token_id}.")
+    active = [other for other in others if access.is_live(tokens[other], time.time())]
+    if active and not args.same_client:
+        say(f"The same computer has other active tokens, not revoked: {', '.join(active)}. "
+            f"To revoke them: runthere revoke {active[0]} --same-client")
     return 0
 
 
+def served_port() -> int:
+    """The port `serve` last listened on here, or the usual one."""
+    try:
+        port = read_json(server_dir() / "listen.json", {})["port"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return DEFAULT_PORT
+    return port if type(port) is int and 0 < port < 65536 else DEFAULT_PORT
+
+
 def cmd_tunnel(args) -> int:
-    forward = f"127.0.0.1:{args.port}:127.0.0.1:{args.port}"
-    port = "" if args.port == DEFAULT_PORT else f" --port {args.port}"
-    say(f"Forwarding port {args.port} on {args.target} back to this machine.")
-    say(f"On {args.target}, run:  runthere pair --ip 127.0.0.1{port}")
+    if not shutil.which("ssh"):  # before any instructions that could not work
+        raise RunthereError("`runthere tunnel` needs the ssh command, which is not installed")
+    port = args.port or served_port()
+    try:
+        socket.create_connection(("127.0.0.1", port), timeout=5).close()
+    except OSError:
+        say(f"runthere: warning: nothing answers on 127.0.0.1 port {port}, where the tunnel "
+            "leads. Start `runthere serve` here on that port; the tunnel starts anyway.")
+    forward = f"127.0.0.1:{port}:127.0.0.1:{port}"
+    option = "" if port == DEFAULT_PORT else f" --port {port}"
+    say(f"Forwarding port {port} on {args.target} back to this machine.")
+    say(f"On {args.target}, run:  runthere pair --ip 127.0.0.1{option}")
     say("A second machine that tunnels into the same server needs a different port, given to "
         "both:\n  runthere serve --bind 127.0.0.1 --port 7723  and  "
         f"runthere tunnel {shlex.quote(args.target)} --port 7723")
@@ -540,7 +625,14 @@ def cmd_pair(args) -> int:
         raise RunthereError("both the IP address and the code are needed; `runthere serve` on "
                             "the other machine shows them")
     ip, port = split_address(ip, args.port)
+    typed = security.normalize_code(code)
+    if len(typed) != security.CODE_LENGTH or set(typed) - set(security.CODE_ALPHABET):
+        # Said here, so that a slip of the hand does not use up one of the worker's tries.
+        raise RunthereError(f"that is not a pairing code: it has {security.CODE_LENGTH} letters "
+                            "and digits, never I, O, 0 or 1. Check the other machine and try again",
+                            "usage")
     label = f"{portable.user_name()}@{socket.gethostname()}"
+    say(f"runthere: connecting to {ip} port {port} ...")
     name, _, result = pair_and_save(ip, port, code, label, secret, args.name)
     terms = access.terms(result.get("expires"), result.get("hard_expires"), result.get("window"))
     say(f"\nPaired. Token {result['token_id']}: access {terms}.")
@@ -554,7 +646,7 @@ def cmd_pair(args) -> int:
     command = portable.join_command(["runthere", "token"] + ([] if plain else ["--host", name]))
     say(f"Its token is saved on this computer. `{command}` prints it, should you need "
         "it elsewhere; keep it secret.")
-    say(f"\nNext, try it from an empty folder:\n    {first_job()}")
+    say(f"\nNext, try it from an empty folder:\n    {first_job(name)}")
     say("Compare the two machines:  runthere check")
     say("So that coding agents here know about it:  runthere agent install")
     return 0
@@ -804,9 +896,37 @@ def set_budget(args, worker: Worker) -> None:
         worker.deadline = args.began + args.max_wait
 
 
-def say_queued(job_id: str) -> bool:
-    say(f"runthere: job {job_id} is queued; waiting for the worker to start it")
-    return True
+def why_held(worker: Worker) -> str | None:
+    """Why the worker is starting no queued job, if it says. Never outlasts the deadline."""
+    left = worker.remaining()
+    quiet = copy.copy(worker)  # asking must change nothing about the wait
+    quiet.notice = quiet.on_move = None
+    answer: list = []
+
+    def ask() -> None:
+        with contextlib.suppress(Exception):  # only an explanation
+            status = quiet.status()
+            if status.get("paused") is True:
+                answer.append("the worker's owner has paused it; "
+                              "it starts after they resume the worker")
+            elif status.get("refusing_on_battery") is True:
+                answer.append("the worker is on battery power; "
+                              "it starts when mains power is back")
+
+    # In a thread: a socket's time limit is for each step, not for the whole request.
+    asking = threading.Thread(target=ask, daemon=True)
+    asking.start()
+    asking.join(STATUS_SECONDS if left is None else min(STATUS_SECONDS, left))
+    return answer[0] if answer else None
+
+
+def say_queued(worker: Worker, job_id: str, asked: float) -> float:
+    """Say that a job is queued, and why if the worker holds it. `asked` is what this
+    returned last, 0 the first time; the result is when to ask again."""
+    why = why_held(worker)
+    if why or not asked:
+        say(f"runthere: job {job_id} is queued; {why or 'waiting for the worker to start it'}")
+    return float("inf") if why else time.monotonic() + HELD_SECONDS
 
 
 def may_still_run(exc: Unreachable, again: str) -> Unreachable:
@@ -833,7 +953,7 @@ def follow(worker: Worker, job_id: str, again: str,
     """Stream a job's output. Returns its state and exit status; the status is None
     if the time ran out first. `again` is how to resume. `seen` is the end of the
     output that was read before `start`."""
-    offset, failures, state, said = start, 0, None, False
+    offset, failures, state, said = start, 0, None, 0.0
     cut = False  # it has been said that some of the output is gone
     while True:
         remaining = worker.remaining()
@@ -869,8 +989,8 @@ def follow(worker: Worker, job_id: str, again: str,
         short = len(data) < LOG_CHUNK  # of the whole reply, with what was read again
         offset, data = end, data[again_from:]
         seen = (seen + data)[-SEEN_BYTES:]
-        if state == "queued" and not said:
-            said = say_queued(job_id)
+        if state == "queued" and time.monotonic() >= said:
+            said = say_queued(worker, job_id, said)
         show(data)
         if state in FINISHED:
             # The worker reads the state before the log, so a short chunk is the last one.
@@ -885,7 +1005,7 @@ def await_job(worker: Worker, job_id: str, job: dict | None = None) -> dict:
     """The job once it has ended, or as it was when the time ran out; `worker.dropped`
     then says whether that is old news. `job` is what is known of it already, and an
     Unreachable raised here carries, as `job`, what was known last."""
-    failures, pause, said = 0, 0.05, False
+    failures, pause, said = 0, 0.05, 0.0
     shown = time.monotonic() + QUEUED_AFTER
     while True:
         try:
@@ -909,8 +1029,8 @@ def await_job(worker: Worker, job_id: str, job: dict | None = None) -> dict:
             continue
         if job["state"] in FINISHED or worker.out_of_time():
             return job
-        if job["state"] == "queued" and not said and time.monotonic() >= shown:
-            said = say_queued(job_id)
+        if job["state"] == "queued" and time.monotonic() >= max(shown, said):
+            said = say_queued(worker, job_id, said)
         time.sleep(worker.patience(pause, 0))
         pause = min(1.0, pause * 2)
 
@@ -1088,9 +1208,10 @@ def fetch_results(args, worker: Worker, job_id: str, into: Path, outputs: list[s
         late = worker.deadline - now < args.max_wait / 2  # most of the time went on the job
         worker.deadline = max(worker.deadline, now + DOWNLOAD_SECONDS)
     try:
-        found = download.download(worker, job_id, into, paths=outputs, changed=args.changed,
-                                  succeeded=exit_code == 0, submitted=submitted,
-                                  uploaded=uploaded, deadline=worker.deadline, lost=lost)
+        with transferring(args, worker):
+            found = download.download(worker, job_id, into, paths=outputs, changed=args.changed,
+                                      succeeded=exit_code == 0, submitted=submitted,
+                                      uploaded=uploaded, deadline=worker.deadline, lost=lost)
     except OutOfTime as exc:
         note(out, getattr(exc, "report", None))
         if exc.progress or late:  # waiting again will have more of its time for this
@@ -1248,19 +1369,60 @@ def look_first(host: str | None) -> str:
     return f"look with `{portable.join_command(command)}` before running it again"
 
 
-def cmd_run(args) -> int:
-    out = args.out
-    out.state = "not_submitted"
-    command = args.command[1:] if args.command[:1] == ["--"] else args.command
-    if not command or not command[0]:
-        raise RunthereError("nothing to run. Example: runthere run -- python3 train.py", "usage")
-    resolve_token(args.host)  # not paired is the first thing to say, wherever this is run
+def project_folder(args) -> Path:
+    """The folder `run` sends, refusing what is not a project."""
     directory = Path(args.dir).resolve()
     if not directory.is_dir():
         raise RunthereError(f"{directory} is not a directory", "usage")
     if directory in (Path.home().resolve(), Path(directory.anchor)):
         raise RunthereError("refusing to upload a whole home or root directory; cd into a "
                             f"project, or try it:\n    {first_job()}", "usage")
+    if held := manifest.home_held(directory):
+        raise RunthereError(
+            f"refusing to upload {directory}: your home directory is inside it. cd into a "
+            "project; or, if this is the project, leave your home directory out with the "
+            f"line /{glob.escape(held)}/ in {directory / manifest.IGNORE_FILE}", "usage")
+    return directory
+
+
+def preview_upload(args) -> int:
+    """`run --dry-run`: what `run` would send. No worker is asked, so it needs no pairing."""
+    out = args.out
+    directory = project_folder(args)
+    project = upload.Project(directory, notice=lambda text: say(f"runthere: {text}"))
+    files = sorted(((entry[0], entry[1]) for entry in project.files.values()),
+                   key=lambda file: (-file[1], file[0]))
+    if args.json:
+        out.data["project"] = report.upload_facts(str(directory), len(files), project.left_out,
+                                                  project.skipped)
+        out.data["files"] = [{"path": path, "bytes": size} for path, size in files]
+        out.data["bytes"] = project.size()
+        return 0
+    for path, size in files:
+        print(f"{report.size_text(size):>10}  {download.printable(path)}")
+    print(f"{len(files)} file(s), {report.size_text(project.size())} in total, "
+          f"from {download.printable(str(directory))}")
+    for heading, names in (("ignore rules", project.left_out),
+                           ("links or special files", project.skipped)):
+        if names:
+            print(f"\nnot uploaded ({heading}):")
+            for name in sorted(names):
+                print(f"  {download.printable(name)}")
+    sys.stdout.flush()  # the list comes before the line below in a combined log
+    say("runthere: dry run: nothing was sent and no job was made")
+    return 0
+
+
+def cmd_run(args) -> int:
+    out = args.out
+    out.state = "not_submitted"
+    if args.dry_run:  # before anything that needs a worker
+        return preview_upload(args)
+    command = args.command[1:] if args.command[:1] == ["--"] else args.command
+    if not command or not command[0]:
+        raise RunthereError("nothing to run. Example: runthere run -- python3 train.py", "usage")
+    resolve_token(args.host)  # not paired is the first thing to say, wherever this is run
+    directory = project_folder(args)
     outputs = [download.requested(path) for path in args.output]
     for path in outputs:
         if download.is_version_control(path):
@@ -1278,8 +1440,11 @@ def cmd_run(args) -> int:
     set_budget(args, worker)
     started = time.time()
     try:
-        sent = worker.submit(directory, command, env, args.timeout, args.no_queue, args.new,
-                             args.workspace)
+        with transferring(args, worker):
+            if worker.progress:
+                meter("reading the project")
+            sent = worker.submit(directory, command, env, args.timeout, args.no_queue, args.new,
+                                 args.workspace)
     except (RunthereError, KeyboardInterrupt) as exc:
         if getattr(exc, "unanswered", False):
             out.state = None  # not "not_submitted": the job may exist
@@ -1669,11 +1834,12 @@ def cmd_pull(args) -> int:
         raise RunthereError(f"job {args.job_id} is still running; "
                             f"use `runthere wait {args.job_id}`", "busy")
     try:
-        found = download.download(worker, args.job_id, into, paths=outputs, changed=args.changed,
-                                  succeeded=job["state"] == "succeeded",
-                                  submitted=submitted_to(into, record),
-                                  uploaded=records.uploaded(args.job_id),
-                                  deadline=worker.deadline, lost=job["state"] == "lost")
+        with transferring(args, worker):
+            found = download.download(worker, args.job_id, into, paths=outputs, changed=args.changed,
+                                      succeeded=job["state"] == "succeeded",
+                                      submitted=submitted_to(into, record),
+                                      uploaded=records.uploaded(args.job_id),
+                                      deadline=worker.deadline, lost=job["state"] == "lost")
     except OutOfTime as exc:
         note(out, getattr(exc, "report", None))
         if not exc.progress:
@@ -1904,6 +2070,8 @@ def build_parser() -> Parser:
     sub.add_argument("token_id", nargs="?", help="as `runthere tokens` shows it")
     sub.add_argument("--all", action="store_true",
                      help="every token, and close an open pairing code")
+    sub.add_argument("--same-client", action="store_true",
+                     help="also the other tokens paired by the same computer")
     owner.add_parser(commands)
     background = "[worker] keep the worker running in the background (opt-in)"
     sub = commands.add_parser("service", help=background, description=background)
@@ -1911,8 +2079,9 @@ def build_parser() -> Parser:
     service.add_arguments(sub)
     sub = command("tunnel", cmd_tunnel, "[worker] let an SSH server reach this machine")
     sub.add_argument("target", help="user@server, as you would give it to ssh")
-    sub.add_argument("--port", type=port_number, default=DEFAULT_PORT,
-                     help=f"port `runthere serve` listens on here (default {DEFAULT_PORT})")
+    sub.add_argument("--port", type=port_number,
+                     help="port `runthere serve` listens on here (default: the port it last used, "
+                          f"else {DEFAULT_PORT})")
 
     sub = command("pair", cmd_pair, "connect to a worker with its IP and pairing code")
     sub.add_argument("--ip", help="address that `runthere serve` showed (asked for if left out)")
@@ -1981,6 +2150,8 @@ def build_parser() -> Parser:
         "runthere run --detach -- python3 train.py",
     ))
     sub.add_argument("--dir", default=".", help="project to upload (default: current directory)")
+    sub.add_argument("--dry-run", action="store_true",
+                     help="list what would be uploaded, largest first; send nothing")
     sub.add_argument("-o", "--output", action="append", default=[], metavar="PATH",
                      help="file or folder to download afterwards; repeatable")
     sub.add_argument("--env", action="append", default=[], metavar="KEY[=VALUE]",
@@ -2042,6 +2213,8 @@ def build_parser() -> Parser:
     sub.add_argument("job_id", help=JOB_ID)
     sub.add_argument("paths", nargs="*", default=[], metavar="path",  # or 3.11 requires it
                      help="file or folder to download (omit with --changed)")
+    sub.add_argument("-o", "--output", action="append", default=[], dest="also", metavar="PATH",
+                     help="the same, as `run` and `wait` take it; may be repeated")
     sub.add_argument("--changed", action="store_true",
                      help="download everything the job added or modified, if it succeeded")
     sub.add_argument("--into", type=nonempty, metavar="DIR",
@@ -2098,6 +2271,8 @@ def parse(argv: list[str]) -> argparse.Namespace:
         args.paths += extra
     elif extra:
         parser.error(f"unrecognized arguments: {' '.join(extra)}")
+    if args.command_name == "pull":  # one list, so suggested commands keep them all
+        args.paths += args.also
     if args.command_name == "logs" and args.follow and args.json:
         parser.error("--json prints one object at the end; leave out --follow")
     if args.command_name == "jobs" and args.job_id and (args.state or args.newest or args.here):
