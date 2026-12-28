@@ -341,6 +341,7 @@ class Control:
         self.directory = Path(server_dir)
         self.flags = self.directory / "control"
         self.pause_path = self.flags / "paused"
+        self.clean_pause_path = self.flags / "paused-for-cleaning"
         self.stop_path = self.flags / "stop"
         self.cleaned_path = self.flags / "cleaned"
         self.cancel_path = self.flags / "cancel"
@@ -365,32 +366,45 @@ class Control:
 
     # Flags. That a flag file exists is what counts: a damaged one still pauses.
 
-    def paused(self) -> dict | None:
-        if not os.path.lexists(self.pause_path):
+    def _read_pause(self, path: Path) -> dict | None:
+        if not os.path.lexists(path):
             return None
-        data, _ = _load(self.pause_path)
+        data, _ = _load(path)
         since = _number(data.get("since")) if isinstance(data, dict) else None
-        return {"since": since}
+        until = _number(data.get("until")) if isinstance(data, dict) else None
+        if since is None or until is None or until <= since:
+            return {"since": since}
+        if until <= time.time():
+            return None
+        return {"since": since, "until": until}
 
-    def pause(self) -> dict:
-        if self.paused() is None or self._paused_for_cleaning():  # the owner's pause stays
-            self._write(self.pause_path, {"since": time.time()})
-        return self.paused() or {"since": None}
+    def paused(self) -> dict | None:
+        return self._read_pause(self.pause_path) or self._read_pause(self.clean_pause_path)
 
-    def _paused_for_cleaning(self) -> bool:
+    def pause(self, seconds: int | None = None) -> dict:
+        previous = self._read_pause(self.pause_path)
+        if previous is not None and seconds is None and "until" not in previous and not self._legacy_clean_pause():
+            return previous
+        now = time.time()
+        pause = {"since": now}
+        if seconds is not None:
+            pause["until"] = now + seconds
+        self._write(self.pause_path, pause)
+        return pause
+
+    def _legacy_clean_pause(self) -> bool:
         data, _ = _load(self.pause_path)
         return isinstance(data, dict) and data.get("by") == "clean"
 
     def pause_for_cleaning(self) -> bool:
-        """Pause while `worker clean` runs. True if it is for `clean` to lift again."""
-        if self.paused() is not None:
-            return self._paused_for_cleaning()  # left by a `clean` that was cut off
-        self._write(self.pause_path, {"since": time.time(), "by": "clean"})
+        """Keep the worker paused during clean even if the owner set an expiring pause."""
+        self._write(self.clean_pause_path, {"since": time.time()})
         return True
 
     def resume_after_cleaning(self) -> None:
-        if self._paused_for_cleaning():
-            self.resume()
+        self._remove(self.clean_pause_path)
+        if self._legacy_clean_pause():
+            self._remove(self.pause_path)
 
     def note_cleaned(self, uploads: dict) -> None:
         """Tell a running server that files it keeps count of were deleted."""
@@ -407,7 +421,9 @@ class Control:
                 if type(size) is int} if isinstance(uploads, dict) else {}
 
     def resume(self) -> bool:
-        return self._remove(self.pause_path)
+        owner_paused = self._read_pause(self.pause_path) is not None
+        removed = self._remove(self.pause_path)
+        return removed if owner_paused else self._remove(self.clean_pause_path)
 
     def request_cancel(self, job_id: str) -> None:
         if not isinstance(job_id, str) or not JOB_ID.fullmatch(job_id):
@@ -782,8 +798,12 @@ def render(report: dict) -> str:
     if server and server.get("limits"):
         lines.append(f"Limits    {server['limits']}")
     paused = report["paused"]
-    lines.append("Paused    " + ("no" if paused is None else
-                                 f"YES, since {when(paused['since'])} (runthere worker resume)"))
+    if paused is None:
+        lines.append("Paused    no")
+    else:
+        until = paused.get("until")
+        end = f"automatically resumes at {when(until, seconds=True)}" if until is not None else "runthere worker resume"
+        lines.append(f"Paused    YES, since {when(paused['since'])} ({end})")
     pairing = report["pairing"]
     lines.append("Pairing   " + ("no code is open" if pairing is None else
                                  f"a code is OPEN until {when(pairing['expires'])}"))
@@ -999,11 +1019,19 @@ def cmd_pause(args) -> int:
     _refuse_in_job("pause")
     control = _control()
     already = control.paused()
-    control.pause()
-    if already is None or args.now:
+    # --now can be issued during a timed pause to cancel the jobs still running.
+    if args.now and args.pause_for is None and already is not None and "until" in already:
+        paused = already
+    else:
+        paused = control.pause(args.pause_for)
+    if paused != already or args.now:
         control.log("pause", now=args.now)
-    _say("The worker was already paused." if already is not None else
-         "Paused: new jobs and uploads are refused until `runthere worker resume`.")
+    if paused == already:
+        _say("The worker was already paused.")
+    elif "until" in paused:
+        _say(f"Paused: new jobs and uploads are refused until {when(paused['until'], seconds=True)}.")
+    else:
+        _say("Paused: new jobs and uploads are refused until `runthere worker resume`.")
     records = control.unfinished()
     running = [job_id for job_id, record in records.items() if record["state"] == "running"]
     queued = sum(record["state"] == "queued" for record in records.values())
@@ -1189,6 +1217,20 @@ def cmd_log(args) -> int:
     return 0
 
 
+def _pause_duration(text: str) -> int:
+    match = re.fullmatch(r"([0-9]+)([smhd])", text)
+    if match:
+        try:
+            amount, unit = match.groups()
+            seconds = int(amount) * {"s": 1, "m": 60, "h": 3600, "d": 86400}[unit]
+            if seconds > 0:
+                datetime.datetime.fromtimestamp(time.time() + seconds)
+                return seconds
+        except (ValueError, OverflowError, OSError):
+            pass
+    raise argparse.ArgumentTypeError("give a positive duration such as 30s, 15m, or 2h")
+
+
 def _positive(text: str) -> int:
     try:
         value = int(text)
@@ -1218,8 +1260,10 @@ def add_parser(subparsers) -> argparse.ArgumentParser:
 
     action("status", cmd_status, "what is shared, who has access and what is running") \
         .add_argument("--json", action="store_true", help="print one JSON object on stdout")
-    action("pause", cmd_pause, "refuse new jobs and start nothing until resumed") \
-        .add_argument("--now", action="store_true", help="also cancel the running jobs")
+    sub = action("pause", cmd_pause, "refuse new jobs and start nothing until resumed")
+    sub.add_argument("--now", action="store_true", help="also cancel the running jobs")
+    sub.add_argument("--for", dest="pause_for", type=_pause_duration, metavar="DURATION",
+                     help="resume automatically after a duration such as 15m or 2h")
     action("resume", cmd_resume, "accept and start jobs again")
     sub = action("cancel", cmd_cancel, "stop a job, whoever sent it")
     sub.add_argument("job_id", nargs="?", help="as `runthere worker status` shows it")
