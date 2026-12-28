@@ -725,7 +725,7 @@ class JobManager:
                 outcome = self._supervise(job, process, stopped, work)
             finally:
                 try:
-                    self._clean_up(job, process)
+                    left_running = self._clean_up(job, process)
                 finally:
                     if keeper:
                         keeper.finish()
@@ -740,6 +740,8 @@ class JobManager:
         if not outcome and self.limits.memory_mb and code in (-signal.SIGKILL, 128 + signal.SIGKILL):
             stopped.append("the job was killed (SIGKILL). The worker's owner limits it to "
                            f"{self.limits.memory_mb} MB of memory, which may be why")
+        if left_running and not outcome:
+            self._note(job, "processes the job left running were stopped when it ended")
         for reason in stopped:
             self._say(job, reason)
         if self.docker_image and state == "failed" and code == 127:
@@ -843,11 +845,13 @@ class JobManager:
                 return
             time.sleep(0.1)
 
-    def _clean_up(self, job: dict, process: subprocess.Popen) -> None:
-        # Stop anything the job left running in the background.
+    def _clean_up(self, job: dict, process: subprocess.Popen) -> bool:
+        """Stop anything the job left running in the background; whether there was any."""
+        found = bool(processes.of_job(job["id"], process.pid))
         processes.kill_job(job["id"], process.pid)
         if self.docker_image and self.docker:
             self._docker_cleanup(["rm", "-f", f"runthere-{job['id']}"])
+        return found
 
 
 def env_file_problem(settings: dict) -> str | None:

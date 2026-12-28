@@ -1,4 +1,4 @@
-<!-- i18n-source: README.md sha256:104a3c21a04161f7 -->
+<!-- i18n-source: README.md sha256:f0851d2bba238d05 -->
 <!-- i18n-languages:start -->
 [English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · 繁體中文 · [简体中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-CN.md) · [日本語](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ja.md) · [Español](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.es.md) · [한국어](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ko.md) · [Português (Brasil)](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.pt-BR.md)
 <!-- i18n-languages:end -->
@@ -33,7 +33,7 @@ runthere 是一個命令列工具，所以你也可以自己輸入指令。兩�
 runthere run -o model/ -- python3 train.py
 ```
 
-> **目前狀態：** 版本 0.1.3；指令之後仍可能變動。可在 Linux 與 macOS 上執行，另有 Windows 用戶端。
+> **目前狀態：** 版本 0.1.4；指令之後仍可能變動。可在 Linux 與 macOS 上執行，另有 Windows 用戶端。
 
 ![兩個終端機：桌機上的 runthere serve 顯示配對碼；筆電上的 runthere pair 輸入配對碼，接著 runthere run 在桌機上執行測試，並把報告帶回來。](https://raw.githubusercontent.com/ApoorvSaxena0109/runthere/main/docs/assets/demo.svg)
 
@@ -85,7 +85,7 @@ runthere serve
 它會印出自己的位址和一組一次性配對碼：
 
 ```text
-runthere 0.1.3 is sharing this machine (laptop)
+runthere 0.1.4 is sharing this machine (laptop)
   address      192.168.1.42   port 7722
   isolation    none: jobs run as you
   fingerprint  0e0f51542e74c985...
@@ -147,7 +147,7 @@ cat result.txt
 | 比較這台機器和工作端 | `runthere check` |
 | 查看你的工作 | `runthere jobs` |
 
-- **會傳送什麼**：目前的資料夾；第一次之後只傳有變動的部分。`.git`、`.hg`、`.svn`、`node_modules`、虛擬環境（包括含有 `pyvenv.cfg` 或 `conda-meta/` 目錄的資料夾）、快取、`.ssh`、`.aws`，以及名為 `.env`、`.env.*`、`*.pem`、`*.key`、`id_rsa*`、`id_ed25519*`、`.netrc`、`.npmrc` 或 `.pypirc` 的檔案都不會傳送。其他機密或金鑰檔案會照常上傳，除非列在 `.runthereignore` 檔案裡。
+- **會傳送什麼**：目前的資料夾；第一次之後只傳有變動的部分。`.git`、`.hg`、`.svn`、`node_modules`、虛擬環境（包括含有 `pyvenv.cfg` 或 `conda-meta/` 目錄的資料夾）、快取、`.ssh`、`.aws`，以及名為 `.env`、`.env.*`、`*.pem`、`*.key`、`id_rsa*`、`id_dsa*`、`id_ecdsa*`、`id_ed25519*`、`*.p12`、`*.pfx`、`*.ppk`、`.netrc`、`.npmrc` 或 `.pypirc` 的檔案都不會傳送。其他機密或金鑰檔案會照常上傳，除非列在 `.runthereignore` 檔案裡。
 - **會拿回什麼**：只有你要求的東西。如果某個檔案在這段期間被你自己改過，它不會被覆蓋。
 - **軟體**：工作使用工作端上已安裝的軟體。請在執行 `runthere serve` *之前*啟用虛擬環境，或[使用 Docker](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#run-jobs-in-docker)。
 - **Ctrl+C** 會取消工作，若連不上工作端而無法取消，也會告訴你；連線中斷則不會取消工作。

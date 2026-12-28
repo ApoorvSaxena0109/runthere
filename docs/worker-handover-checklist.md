@@ -10,5 +10,5 @@ Before:
 
 After:
 
-- Run `runthere tokens` on the worker to find their token ID, then `runthere revoke <token-id>`. That refuses new requests and cancels their jobs. It does not undo what jobs already changed.
+- Run `runthere tokens` on the worker to find their token ID, then `runthere revoke <token-id> --same-client`, which also revokes the tokens of any earlier pairing of their computer. That refuses new requests and cancels their jobs. It does not undo what jobs already changed.
 - Run `runthere worker clean` to delete finished jobs with their results, caches, workspaces and uploaded files. It deletes these for every token, yours too, so download results you need first.

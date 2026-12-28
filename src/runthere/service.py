@@ -144,6 +144,13 @@ class Options:
 KEPT = ("boot", "tunnel", "stay_awake", "slots", "docker", "docker_gpus", "docker_network")
 
 
+def _recorded_limits(record: dict, changes: dict | None = None) -> bounds.Limits:
+    usual = bounds.Limits(allow_battery=False).public()
+    kept = record.get("limits") or {}
+    return bounds.Limits(**{**usual, **{k: v for k, v in kept.items() if k in usual},
+                            **(changes or {})})
+
+
 def _with_recorded(options: Options, record: dict) -> Options:
     """The options given, and the installed service's settings for the rest."""
     old = {} if options.reset else record
@@ -157,10 +164,7 @@ def _with_recorded(options: Options, record: dict) -> Options:
                 chosen[name] = None
     limits = options.limits
     if not isinstance(limits, bounds.Limits):
-        usual = bounds.Limits(allow_battery=False).public()
-        kept = old.get("limits") or {}
-        limits = bounds.Limits(**{**usual, **{k: v for k, v in kept.items() if k in usual},
-                                  **(limits or {})})
+        limits = _recorded_limits(old, limits)
     return replace(options, limits=limits, **{
         **chosen, "boot": bool(chosen["boot"]), "stay_awake": bool(chosen["stay_awake"]),
         "docker_gpus": bool(chosen["docker_gpus"]), "tunnel": None if chosen["tunnel"] is False else chosen["tunnel"],
@@ -1103,6 +1107,11 @@ def gather_status(host: Host) -> dict:
         "worker_listening": listening,
         "bind": record.get("bind") or listen.get("bind"),
         "port": record.get("port") or listen.get("port"),
+        "slots": record.get("slots"),
+        "docker": record.get("docker"),
+        "docker_network": record.get("docker_network"),
+        "docker_gpus": record.get("docker_gpus"),
+        "limits": record.get("limits"),
         "stay_awake": bool(record.get("stay_awake")),
         "tunnel": ({"target": record.get("tunnel"), "active": active["tunnel"]}
                    if "tunnel" in found else None),
@@ -1152,6 +1161,16 @@ def show_status(host: Host | None = None) -> int:
     print(f"  Starts       at {status['starts']}; "
           f"{'keeps running' if status['survives_logout'] else 'stops'} at logout")
     print(f"  Stay awake   {'yes, on mains power' if status['stay_awake'] else 'only while jobs run'}")
+    if status["slots"] is not None:
+        print(f"  Slots        {status['slots']} job(s) at once")
+        if status["docker"]:
+            network = status["docker_network"] or "Docker default"
+            gpus = "yes" if status["docker_gpus"] else "no"
+            print(f"  Jobs run     in the Docker image {status['docker']} (network: {network}, GPUs: {gpus})")
+        else:
+            print("  Jobs run     on the host")
+    if isinstance(status["limits"], dict):
+        print(f"  Limits       {_recorded_limits(status).summary()}")
     if status["tunnel"]:
         up = {True: "running", False: "NOT running", None: "unknown"}[status["tunnel"]["active"]]
         print(f"  Tunnel       {status['tunnel']['target']}: {up}")

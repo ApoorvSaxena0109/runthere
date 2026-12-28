@@ -406,6 +406,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not jobs.remove(job["id"]):
                     raise ApiError(500, "some files of this job could not be deleted on the "
                                         "worker; delete them there, then remove it again")
+            self.server.control.log("removed", job=job["id"], token=token_id, by="client")
             return self._json({"removed": job["id"]})
         raise ApiError(404, "not found")
 
@@ -491,8 +492,8 @@ class Handler(BaseHTTPRequestHandler):
     def _create_job(self, token_id: str, spec: dict) -> None:
         """Answer a submission: the job, or the contents that have to be uploaded first."""
         jobs, store = self.server.jobs, self.server.blobs
-        command, env, timeout = spec["command"], spec["env"], spec["timeout"]
-        files, dirs = spec["files"], spec["dirs"]
+        command, env = spec["command"], spec["env"]
+        files = spec["files"]
         key = self.server.auth.store_of(token_id)
         total = sum(entry[1] for entry in files)
         if total > self.server.max_upload:

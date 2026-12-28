@@ -7,8 +7,7 @@ import unittest
 from unittest import mock
 
 from runthere import cli, security
-from runthere.client import Worker, pair
-from runthere.store import home, server_dir
+from runthere.store import home
 from test_first_run import Command
 from workercase import WorkerCase
 

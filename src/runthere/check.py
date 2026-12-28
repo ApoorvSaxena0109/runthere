@@ -9,7 +9,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import RunthereError, Unreachable, __version__, access, system, upload
+from . import RunthereError, Unreachable, __version__, access, manifest, system, upload
 from .client import ADDRESS_REPLACED
 from .download import printable
 from .report import size_text
@@ -60,7 +60,8 @@ def _link(worker) -> dict:
 def _project(worker, directory: Path, limit: int) -> dict | None:
     """What a run from `directory` would upload; None where run refuses to."""
     directory = directory.resolve()
-    if directory in (Path.home().resolve(), Path(directory.anchor)):
+    if (directory in (Path.home().resolve(), Path(directory.anchor))
+            or manifest.home_held(directory)):
         return None
     project = upload.Project(directory)
     facts = {"files": len(project.files), "bytes": project.size(), "upload_bytes": None}
@@ -95,7 +96,8 @@ def detail(worker, name: str, directory: Path) -> dict:
     try:
         data["project"] = _project(worker, directory, int(data["there"]["max_upload_bytes"]))
         if data["project"] is None:
-            data["project_note"] = "not looked at in a home or root directory"
+            data["project_note"] = ("not looked at in a home or root directory, or one that "
+                                    "holds your home directory")
     except (RunthereError, OSError, KeyError, TypeError, ValueError) as exc:
         data["project"] = None
         data["project_note"] = str(exc)

@@ -1,4 +1,4 @@
-<!-- i18n-source: README.md sha256:104a3c21a04161f7 -->
+<!-- i18n-source: README.md sha256:f0851d2bba238d05 -->
 <!-- i18n-languages:start -->
 [English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-TW.md) · [简体中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-CN.md) · 日本語 · [Español](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.es.md) · [한국어](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ko.md) · [Português (Brasil)](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.pt-BR.md)
 <!-- i18n-languages:end -->
@@ -33,7 +33,7 @@ runthere はコマンドラインツールなので、コマンドを自分で�
 runthere run -o model/ -- python3 train.py
 ```
 
-> **ステータス:** バージョン 0.1.3 です。コマンドは今後変わる可能性があります。Linux と macOS で動作し、Windows 用のクライアントもあります。
+> **ステータス:** バージョン 0.1.4 です。コマンドは今後変わる可能性があります。Linux と macOS で動作し、Windows 用のクライアントもあります。
 
 ![2 つのターミナル。デスクトップの runthere serve がペアリングコードを表示し、ノートパソコンの runthere pair がそのコードを受け取り、runthere run がデスクトップでテストを実行してレポートを持ち帰ります。](https://raw.githubusercontent.com/ApoorvSaxena0109/runthere/main/docs/assets/demo.svg)
 
@@ -85,7 +85,7 @@ runthere serve
 アドレスと、1 回だけ使えるペアリングコードが表示されます。
 
 ```text
-runthere 0.1.3 is sharing this machine (laptop)
+runthere 0.1.4 is sharing this machine (laptop)
   address      192.168.1.42   port 7722
   isolation    none: jobs run as you
   fingerprint  0e0f51542e74c985...
@@ -147,7 +147,7 @@ Windows PowerShell やコマンド プロンプトでは、このうちいくつ
 | このマシンとワーカーを比較する | `runthere check` |
 | 自分のジョブを一覧する | `runthere jobs` |
 
-- **送られるもの:** 現在のフォルダーです。2 回目以降は変更された分だけが送られます。`.git`、`.hg`、`.svn`、`node_modules`、仮想環境（`pyvenv.cfg` または `conda-meta/` ディレクトリを含むフォルダーも対象）、キャッシュ、`.ssh`、`.aws`、および `.env`、`.env.*`、`*.pem`、`*.key`、`id_rsa*`、`id_ed25519*`、`.netrc`、`.npmrc`、`.pypirc` という名前のファイルは除外されます。そのほかの秘密情報や鍵のファイルは、`.runthereignore` ファイルに書かない限りアップロードされます。
+- **送られるもの:** 現在のフォルダーです。2 回目以降は変更された分だけが送られます。`.git`、`.hg`、`.svn`、`node_modules`、仮想環境（`pyvenv.cfg` または `conda-meta/` ディレクトリを含むフォルダーも対象）、キャッシュ、`.ssh`、`.aws`、および `.env`、`.env.*`、`*.pem`、`*.key`、`id_rsa*`、`id_dsa*`、`id_ecdsa*`、`id_ed25519*`、`*.p12`、`*.pfx`、`*.ppk`、`.netrc`、`.npmrc`、`.pypirc` という名前のファイルは除外されます。そのほかの秘密情報や鍵のファイルは、`.runthereignore` ファイルに書かない限りアップロードされます。
 - **戻ってくるもの:** 指定したものだけです。その間に自分で変更したファイルは上書きされません。
 - **ソフトウェア:** ジョブはワーカーにインストールされているものを使います。仮想環境は `runthere serve` の*前に*有効化してください。または [Docker を使う](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#run-jobs-in-docker)こともできます。
 - **Ctrl+C** はジョブをキャンセルします。ワーカーに接続できずキャンセルできない場合は、そのことを知らせます。接続が切れてもジョブはキャンセルされません。

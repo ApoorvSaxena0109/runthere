@@ -14,19 +14,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import runthere
 from runthere import cli, report, security
 from runthere.cli import load_hosts, save_host
-from helpers import free_port
-
-PACKAGE_PARENT = str(Path(runthere.__file__).resolve().parents[1])
-
-
-def environment(home: Path, **extra) -> dict:
-    env = {k: v for k, v in os.environ.items() if not k.startswith("RUNTHERE_")}
-    env.update({"RUNTHERE_HOME": str(home), "PYTHONPATH": PACKAGE_PARENT, **extra})
-    return env
-
+from helpers import environment, free_port
 
 class PairingCodeDisplayTests(unittest.TestCase):
     def test_pairing_code_lifetime_keeps_remainder_seconds(self):
@@ -140,7 +130,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         row = rows[0]
         self.assertEqual(set(row), {"id", "state", "created", "expires", "renews_until",
-                                    "how", "last_used", "last_from", "label"})
+                                    "how", "last_used", "last_from", "label", "same_client"})
         self.assertEqual((row["state"], row["how"], row["label"]), ("active", "new-token", "agent"))
         self.assertIn(row["id"], self.ok("tokens", home=self.worker_home))
 
