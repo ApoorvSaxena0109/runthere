@@ -251,6 +251,44 @@ class LiveTests(Live):
         self.assertIn("starts at the next boot", said)
         self.assertIn("it starts again at boot", status)
 
+    def test_opening_a_pairing_code_is_logged_without_the_code(self):
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            self.assertEqual(cli.main(["code"]), 0)
+        code = store.read_json(self.server.auth.pairing_path, {})["code"]
+        self.assertIn(code, said.getvalue())
+        entries = self.control.read_log(100)[0]
+        self.assertEqual([e["event"] for e in entries], ["code-open"])
+        self.assertEqual(set(entries[0]), {"time", "event"})
+        raw = self.control.log_path.read_text()
+        self.assertNotIn(code, raw)
+        self.assertNotIn(code.replace("-", ""), raw)
+        self.assertIn("code-open", invoke("log")[1])
+
+    def test_only_successful_client_removal_is_logged(self):
+        client, stranger = self.worker(), self.worker()
+        running = self.start(client)
+        finished = self.start(client, ["true"], state="queued")
+        token_id = self.server.jobs.jobs[running]["token_id"]
+        with self.assertRaises(RunthereError):
+            client.remove(running)
+        client.cancel(running)
+        self.wait(client, running)
+        self.wait(client, finished)
+        with self.assertRaises(RunthereError):
+            stranger.remove(finished)
+        with mock.patch.object(self.server.jobs, "remove", return_value=False):
+            with self.assertRaises(RunthereError):
+                client.remove(finished)
+        self.assertFalse(any(e["event"] == "removed" for e in self.control.read_log(100)[0]))
+        self.assertEqual(client.remove(finished), {"removed": finished})
+        entries = [e for e in self.control.read_log(100)[0] if e["event"] == "removed"]
+        self.assertEqual(len(entries), 1)
+        self.assertEqual((entries[0]["job"], entries[0]["token"], entries[0]["by"]),
+                         (finished, token_id, "client"))
+        self.assertNotIn(client.secret, self.control.log_path.read_text())
+        text = invoke("log")[1]
+        self.assertIn(f"removed   job={finished} token={token_id} by=client", text)
+
     def test_the_log_tells_the_life_of_a_job(self):
         client = self.worker()
         secret = "hunter2hunter2"

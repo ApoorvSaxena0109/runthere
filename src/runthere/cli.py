@@ -421,8 +421,10 @@ def cmd_serve(args) -> int:
 
 
 def cmd_code(args) -> int:
-    open_pairing(WorkerAuth(server_dir()), args)
-    control = owner.Control(server_dir())
+    directory = server_dir()
+    open_pairing(WorkerAuth(directory), args)
+    control = owner.Control(directory)
+    control.log("code-open")
     if not control.is_serving():
         say("    Note: `runthere serve` is not running here; start it before pairing. Started by "
             "hand, it shows a new code, which replaces this one.")

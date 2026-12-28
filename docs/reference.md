@@ -100,7 +100,7 @@ The owner's view of the worker, and the controls. These act on the files of the 
 | `runthere worker resume` | Accept and start jobs again |
 | `runthere worker cancel ID` or `--all` | Cancel a job, or every running and queued one, whoever sent it |
 | `runthere worker stop` | Shut `serve` down, cancelling what runs. Waits up to 30 seconds |
-| `runthere worker log` | The last 40 events: pairings, jobs, cancellations, pauses, revocations. `--tail N` for more or fewer |
+| `runthere worker log` | The last 40 events: pairings, codes opened with `runthere code` (never the codes themselves), jobs, successful client removals, cancellations, pauses, revocations. `--tail N` for more or fewer |
 | `runthere worker clean` | Free disk space. Shows the sizes, then deletes on a typed `yes`: finished jobs with their results and output, job caches, [workspaces](#keeping-a-workspace) and uploaded files. `--keep-cache` leaves the caches and workspaces |
 | `runthere worker reset` | Forget everyone: on a typed `yes`, stop `serve` (cancelling what runs), revoke every token, close pairing, make a new certificate, and delete all jobs, caches and uploads. Every computer has to pair again |
 

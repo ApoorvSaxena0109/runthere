@@ -6,6 +6,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ### Added
 
+- The worker event log records when `runthere code` opens a pairing code (never the code itself) and successful client job removals with the job and token IDs ([#131](https://github.com/ApoorvSaxena0109/runthere/issues/131)).
 - On Windows, `runthere run` warns when a script in the command uses UTF-16 or starts with a UTF-8 byte order mark ([#107](https://github.com/ApoorvSaxena0109/runthere/issues/107)). Thanks to [lord7a7](https://github.com/lord7a7) ([#300](https://github.com/ApoorvSaxena0109/runthere/pull/300)).
 - `runthere rm --finished` removes every finished job on the chosen worker, leaving queued and running jobs alone ([#47](https://github.com/ApoorvSaxena0109/runthere/issues/47)). Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#304](https://github.com/ApoorvSaxena0109/runthere/pull/304)).
 - `runthere worker pause --for 2h` resumes the worker automatically when the time is up ([#167](https://github.com/ApoorvSaxena0109/runthere/issues/167)). Thanks to [sws168](https://github.com/sws168) ([#307](https://github.com/ApoorvSaxena0109/runthere/pull/307)).
