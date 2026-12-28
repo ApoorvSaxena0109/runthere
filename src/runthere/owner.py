@@ -1132,6 +1132,12 @@ def cmd_cancel(args) -> int:
         targets = [job_id for job_id, record in records.items()
                    if record.get("token_id") == args.token_id and record["state"] not in FINISHED]
         if not targets:
+            # A revoked token may still have jobs on record, so those count as known too.
+            known = {token["id"] for token in control.tokens([])}
+            known.update(record.get("token_id") for record in records.values())
+            if args.token_id not in known:  # a typing mistake must not read as "all stopped"
+                raise RunthereError(f"no token with ID {clean(args.token_id, 16)} "
+                                    "(`runthere tokens` lists them)")
             _say(f"No job is running or queued for token {clean(args.token_id, 16)}.")
             return 0
     else:

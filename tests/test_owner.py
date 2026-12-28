@@ -249,6 +249,11 @@ class LiveTests(Live):
         self.assertEqual(status, 201, reply)
         self.until(lambda: self.state(reply["job"]["id"]) == "succeeded")
 
+    def test_cancel_with_an_unknown_token_fails(self):
+        code, _, said = invoke("cancel", "--token", "ffffffffffff")
+        self.assertEqual(code, 125)
+        self.assertIn("no token with ID ffffffffffff", said)
+
     def test_cancel_token_requires_a_single_selection(self):
         token_id = next(iter(self.server.auth.list_tokens()), "abcd1234")
         self.assertEqual(invoke("cancel", "--token", token_id, "--all")[0], 125)

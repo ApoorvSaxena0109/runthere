@@ -14,13 +14,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import runthere
 from runthere import cli, report, security
 from runthere.cli import load_hosts, save_host
 from helpers import environment, free_port
-
-PACKAGE_PARENT = str(Path(runthere.__file__).resolve().parents[1])
-
 
 class PairingCodeDisplayTests(unittest.TestCase):
     def test_pairing_code_lifetime_keeps_remainder_seconds(self):
