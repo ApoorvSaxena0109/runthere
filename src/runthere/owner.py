@@ -1103,8 +1103,9 @@ def _report_leftovers(records: dict) -> bool:
 
 
 def cmd_cancel(args) -> int:
-    if bool(args.job_id) == args.all:
-        raise RunthereError("give one job ID, or --all")
+    selections = sum((bool(args.job_id), args.all, bool(args.token_id)))
+    if selections != 1:
+        raise RunthereError("give one job ID, --all, or --token ID")
     if args.job_id and not JOB_ID.fullmatch(args.job_id):
         raise RunthereError(f"{clean(args.job_id, 40)!r} is not a job ID "
                              "(`runthere worker status` lists running jobs)")
@@ -1127,6 +1128,18 @@ def cmd_cancel(args) -> int:
             _say(f"Job {args.job_id} is already finished: {_outcome(record)}. Nothing to cancel.")
             return 0
         targets = [args.job_id]
+    elif args.token_id:
+        targets = [job_id for job_id, record in records.items()
+                   if record.get("token_id") == args.token_id and record["state"] not in FINISHED]
+        if not targets:
+            # A revoked token may still have jobs on record, so those count as known too.
+            known = {token["id"] for token in control.tokens([])}
+            known.update(record.get("token_id") for record in records.values())
+            if args.token_id not in known:  # a typing mistake must not read as "all stopped"
+                raise RunthereError(f"no token with ID {clean(args.token_id, 16)} "
+                                    "(`runthere tokens` lists them)")
+            _say(f"No job is running or queued for token {clean(args.token_id, 16)}.")
+            return 0
     else:
         targets = [job_id for job_id, record in records.items()
                    if record["state"] not in FINISHED]
@@ -1272,6 +1285,8 @@ def add_parser(subparsers) -> argparse.ArgumentParser:
     sub = action("cancel", cmd_cancel, "stop a job, whoever sent it")
     sub.add_argument("job_id", nargs="?", help="as `runthere worker status` shows it")
     sub.add_argument("--all", action="store_true", help="every running and queued job")
+    sub.add_argument("--token", dest="token_id", metavar="ID",
+                     help="every running and queued job from this token")
     action("stop", cmd_stop, "shut the worker down")
     action("log", cmd_log, "what happened here") \
         .add_argument("--tail", type=_positive, default=40, metavar="N",
