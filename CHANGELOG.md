@@ -20,6 +20,8 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 ### Fixed
 
 - `runthere find` explains when a saved address answers with a different certificate, and how to pair again after a worker reset ([#112](https://github.com/ApoorvSaxena0109/runthere/issues/112)).
+- Uploads no longer report the redundant skill link made by `agent install --project` when the original skill file is included ([#74](https://github.com/ApoorvSaxena0109/runthere/issues/74)).
+
 - `run --workspace` removes empty uploaded folders that are gone from the project, while keeping folders made or populated by jobs ([#153](https://github.com/ApoorvSaxena0109/runthere/issues/153)). Thanks to [SimplyMar](https://github.com/SimplyMar) ([#293](https://github.com/ApoorvSaxena0109/runthere/pull/293)).
 - On Windows, suggested commands preserve apostrophes in Git Bash and quote worker names with spaces for Command Prompt ([#151](https://github.com/ApoorvSaxena0109/runthere/issues/151)). Thanks to [lord7a7](https://github.com/lord7a7) ([#295](https://github.com/ApoorvSaxena0109/runthere/pull/295)).
 - `serve --max-memory-mb` says when the kernel does not offer the memory controller, and how it may be enabled ([#136](https://github.com/ApoorvSaxena0109/runthere/issues/136)). Thanks to [AtharvKhanna](https://github.com/AtharvKhanna) ([#296](https://github.com/ApoorvSaxena0109/runthere/pull/296)).
