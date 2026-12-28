@@ -18,8 +18,10 @@ STATES = UNFINISHED + ("succeeded", "failed", "cancelled", "timeout", "lost")
 ANSI = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[@-Z\\-_])")
 
 
-def visible_jobs(jobs: list[dict]) -> list[dict]:
+def visible_jobs(jobs: list[dict], newest: int | None = None) -> list[dict]:
     """Drop the oldest finished jobs first, keeping all active jobs in order."""
+    if newest is not None:
+        return jobs[-newest:]
     skip = len(jobs) - NEWEST_JOBS
     if skip <= 0:
         return jobs
@@ -45,6 +47,7 @@ class Outcome:
         self.skipped: list = []  # {"path", "reason"}
         self.unchanged = 0
         self.data: dict = {}
+        self.newest_jobs: int | None = None
         self.error: dict | None = None
         # Only for choosing `next`:
         self.host: str | None = None  # the worker to name in it
@@ -65,7 +68,7 @@ class Outcome:
         for key, value in self.data.items():
             if isinstance(value, list):
                 data[f"{key}_total"] = len(value)
-                value = visible_jobs(value) if key == "jobs" else value[:LIST_CAP]
+                value = visible_jobs(value, self.newest_jobs) if key == "jobs" else value[:LIST_CAP]
             data[key] = value
         return {
             "ok": exit_code == 0, "command": self.command, "state": self.state,

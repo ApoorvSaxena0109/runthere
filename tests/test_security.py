@@ -19,9 +19,7 @@ import runthere
 from runthere import RunthereError, cli, store
 from runthere.auth import WorkerAuth
 from runthere.jobs import FINISHED, JobManager
-from runthere.server import WorkerServer
-from helpers import free_port
-from test_cli import environment
+from helpers import environment, free_port
 from workercase import WorkerCase
 
 PACKAGE_PARENT = str(Path(runthere.__file__).resolve().parents[1])

@@ -40,7 +40,8 @@ VERSION_CONTROL = frozenset({".git", ".hg", ".svn", "git~1"})
 # names that start with a dot.
 PROTECTED = ("claude.md", "claude.local.md", "agents.md", "agents.override.md", "gemini.md",
              "agent.md", "qwen.md", "opencode.json", "opencode.jsonc",
-             "*.pem", "*.key", "id_rsa*", "id_ed25519*")
+             "*.pem", "*.key", "id_rsa*", "id_dsa*", "id_ecdsa*", "id_ed25519*",
+             "*.p12", "*.pfx", "*.ppk")
 
 
 @dataclass
@@ -651,6 +652,8 @@ def _fetch(worker, job_id: str, plans: list, report: Report, cache: manifest.Sta
     pending = list(plans)
     stalls, restarted = 0, set()
     placed: list = []
+    total, done = sum(plan.size for plan in plans), 0
+    tell = getattr(worker, "progress", None)
     try:
         while pending:
             batch = _batch(pending)
@@ -679,6 +682,9 @@ def _fetch(worker, job_id: str, plans: list, report: Report, cache: manifest.Sta
                             raise
                         pending.remove(plan)
                         progress = True
+                        done += plan.size
+                        if tell:
+                            tell("downloaded", done, total)
                     try:
                         extra = response.read1(1)
                     except (OSError, http.client.HTTPException):

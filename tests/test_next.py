@@ -10,19 +10,13 @@ import sys
 import threading
 import time
 import unittest
-from pathlib import Path
 from unittest import mock
 
-from test_check import CLOSED_TOKEN
-from test_cli import environment
-from test_results_cli import ResultCommandCase
+from commandcase import CLOSED_TOKEN, JsonCase, ResultCommandCase
+from helpers import environment
 
 from runthere import cli, report, results, security
 from runthere.client import Worker
-
-KEYS = {"ok", "command", "state", "exit_code", "job", "output_tail", "downloaded",
-        "downloaded_total", "conflicts", "conflicts_total", "skipped", "skipped_total",
-        "unchanged_total", "data", "error", "next"}
 
 
 class JobListTests(unittest.TestCase):
@@ -42,41 +36,6 @@ class JobListTests(unittest.TestCase):
         active = [{"id": str(i), "state": "uploading"} for i in range(21)]
         out.data["jobs"] = active + [{"id": "last", "state": "succeeded"}]
         self.assertEqual(out.envelope(0)["data"]["jobs"], active)
-
-
-class JsonCase(ResultCommandCase):
-    def json(self, *args, **kwargs) -> dict:
-        """One command: its stdout must be exactly one envelope."""
-        result = self.cli(*args, **kwargs)
-        try:
-            reply = json.loads(result.stdout)
-        except ValueError:
-            self.fail(f"not one JSON object: {result.stdout!r} {result.stderr}")
-        self.assertEqual(set(reply), KEYS, result.stdout)
-        self.assertEqual(reply["exit_code"], result.returncode, result.stderr)
-        self.assertEqual(reply["ok"], result.returncode == 0)
-        return reply
-
-    def follow(self, reply: dict, limit: int = 30) -> list:
-        """Run `next` until there is none; every envelope on the way."""
-        seen = [reply]
-        while seen[-1]["next"]:
-            self.assertLess(len(seen), limit, "next does not come to an end")
-            words = shlex.split(seen[-1]["next"])
-            self.assertEqual(words[0], "runthere")
-            self.assertIn("--json", words)
-            before_command = words[:words.index("--")] if "--" in words else words
-            for never in ("-f", "--follow", "--new", "cancel", "rm"):
-                self.assertNotIn(never, before_command)
-            seen.append(self.json(*words[1:]))
-        return seen
-
-    def old(self, name: str, text: str = "x") -> Path:
-        """A file whose hash is worth remembering."""
-        path = self.project / name
-        path.write_text(text)
-        os.utime(path, (time.time() - 60, time.time() - 60))
-        return path
 
 
 class NextTests(JsonCase):
@@ -464,11 +423,17 @@ class EnvelopeTests(JsonCase):
         worker = Worker(token)
         ids = []
         for n in range(22):
-            ids.append(worker.submit(self.project, ["true", str(n)]).job["id"])
+            ids.append(worker.submit(self.project, ["true" if n else "false", str(n)]).job["id"])
             self.wait(worker, ids[-1])
         reply = self.json("jobs", "--json")["data"]
         self.assertEqual(reply["jobs_total"], 22)
         self.assertEqual([job["id"] for job in reply["jobs"]], ids[-20:])
+        failed = self.json("jobs", "--state", "failed", "--json")["data"]
+        self.assertEqual([job["id"] for job in failed["jobs"]], ids[:1])
+        newest = self.json("jobs", "-n", "21", "--json")["data"]
+        self.assertEqual(newest["jobs_total"], 22)
+        self.assertEqual([job["id"] for job in newest["jobs"]], ids[-21:])
+        self.assertEqual(self.json("jobs", "--here", "--json")["data"]["jobs"], [])
 
     def test_the_tail_is_cleaned_and_bounded(self):
         script = (r"printf 'one\rtwo\n\033[31mred\033[0m\r\n\377\n'; "

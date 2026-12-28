@@ -11,8 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from helpers import free_port
-from test_cli import environment
+from helpers import environment, free_port
 from test_security import DockerCase
 from test_service import ServiceCase
 from workercase import WorkerCase

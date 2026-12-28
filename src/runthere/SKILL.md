@@ -49,7 +49,7 @@ In `run --json`, `data.project.left_out` lists paths excluded by ignore rules an
 
 ## What the job sees
 
-- A copy of the project folder. `.git`, `.hg`, `.svn`, `node_modules`, virtual environments (including folders containing `pyvenv.cfg` or a `conda-meta/` directory), tool caches, `.ssh`, `.aws` and files named `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`, `.netrc`, `.npmrc` or `.pypirc` are not uploaded. Other secret or key files are uploaded unless listed in `.runthereignore`; list large data there too (`.gitignore` is not read).
+- A copy of the project folder. `.git`, `.hg`, `.svn`, `node_modules`, virtual environments (including folders containing `pyvenv.cfg` or a `conda-meta/` directory), tool caches, `.ssh`, `.aws` and files named `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`, `*.p12`, `*.pfx`, `*.ppk`, `.netrc`, `.npmrc` or `.pypirc` are not uploaded. Other secret or key files are uploaded unless listed in `.runthereignore`; list large data there too (`.gitignore` is not read).
 - Linux or macOS, even when this machine runs Windows. Write the command for that machine, with `/` in paths.
 - The software installed on that machine. If something is missing, choose another machine or tell the user.
 - `$RUNTHERE_CACHE`, a folder that stays between your jobs: keep datasets and environments there.

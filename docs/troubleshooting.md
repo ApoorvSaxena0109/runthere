@@ -66,8 +66,9 @@ Messages from runthere start with `runthere:`. Find yours below. `runthere check
 | Message | What to do |
 |---|---|
 | `this computer has no private network address to search from` | Connect this computer to the worker's network, or give the network explicitly with `runthere find NAME --network NETWORK`. |
+| `a different certificate answers at saved address` | Find out why first: the worker was reset, another machine now has that address, or someone is intercepting the connection. If it was reset, pair again with `runthere pair --name NAME` to replace the saved entry. |
 | `'NAME' was not found` | Check that `runthere serve` is running and listens on the network rather than only `127.0.0.1`, and that the worker's firewall allows the port. If the worker is on another network, give `--network`, or set its address with `runthere address NAME ADDRESS`. |
-| `the worker's certificate does not match the token` | Another worker now answers at that address, its owner ran `runthere worker reset` (then pair again), or someone is intercepting the connection. Nothing was sent. Find out which before you pair again. |
+| `the worker's certificate does not match the token` | Another worker now answers at that address, its owner ran `runthere worker reset` (then pair again), or someone is intercepting the connection. Nothing was sent. Find out which before you pair again. For a saved worker, the message gives the command that replaces its entry, `runthere pair --name NAME`. |
 | `token is invalid, expired or revoked` | A token from pairing ends after 30 days without use, and at the latest 180 days after pairing; one from `new-token` ends on its date. Pair again, or create a new token on the worker. If the message says the token is from `RUNTHERE_TOKEN`, unset that variable to use a saved worker, or set a new token in it: `pair`, `login` and `setup` do not replace it. |
 | `access to this worker ends ...` | A warning, not an error. Download the results you need, then pair again: `runthere code` on the worker, `runthere pair` on the client. |
 | `the token is damaged` or `not a runthere token` | Copy the whole token, starting with `rt_`. |
@@ -85,8 +86,10 @@ Messages from runthere start with `runthere:`. Find yours below. `runthere check
 | `python3 -m venv` fails about `ensurepip` | On Debian and Ubuntu, run `sudo apt install python3-venv` on the worker. |
 | Under `--docker`, your command is passed to another program | The image has an entrypoint, which applies as with `docker run`. Use another image. |
 | `refusing to upload a whole home or root directory` | `cd` into a project folder first. |
+| `refusing to upload ...: your home directory is inside it` | `cd` into a project folder. If this folder is the project, as where a container or CI keeps the home directory inside it, add the line that the message names to its `.runthereignore`. |
 | `the project is ... MB, over the worker's ... MB limit` | Leave data out with `.runthereignore`, or raise `serve --max-upload-mb`. |
 | `Cannot read 'PATH'. Fix its permissions or add the path to .runthereignore.` | Fix the path's read permissions on the client, or add it to `.runthereignore`. |
+| `cannot read .runthereignore: line ... is not valid UTF-8` | The file was saved in another encoding, as `Set-Content` does by default in Windows PowerShell 5.1. Open it in an editor, check the names and save it as UTF-8. |
 | `cannot read .runthereignore: it mixes two encodings` | Windows PowerShell 5.1's `>>` adds UTF-16 to a UTF-8 file. Open the file in an editor, check the lines and save it as UTF-8. |
 | `the worker does not have enough free disk space` | A new job needs its project's size and at least 1024 MB more (or `serve --min-free-mb`, if that is larger) to be free. Free disk space on the worker: `runthere worker clean` there, or `runthere rm <job-id>` from here. |
 | `docker: ...` and `failed (exit 125)` | Docker could not start the container, for example because there is no image of that name, or `--docker-gpus` was given where Docker cannot use a GPU. The 125 is Docker's. Start `serve` again with options that work. |
@@ -95,12 +98,13 @@ Messages from runthere start with `runthere:`. Find yours below. `runthere check
 | `serve` says it `does not apply it` or cannot hold a job to a limit | This system cannot enforce that limit without Docker. Leave the option out, or use `--docker`. |
 | `the kernel does not offer the memory controller` | The kernel started with it turned off, as on some Raspberry Pi systems. It may need enabling on the boot command line, for example with `cgroup_enable=memory`, then a restart. In a container, the host may not have passed it down. Or leave out `--max-memory-mb`, or use `--docker`. |
 | `the worker is busy` | You used `--no-queue`. Without it, the job waits its turn. |
-| `the owner of this machine has paused it` | Nothing new is accepted until `runthere worker resume` is run on the worker. If it is not your machine, ask its owner. |
+| `the owner of this machine has paused it` | Nothing new is accepted until `runthere worker resume` is run on the worker, or a pause made with `--for` ends. If it is not your machine, ask its owner. |
 | `you already have 20 unfinished jobs` | Wait for some, or cancel them with `runthere cancel <job-id>`. |
 | `job ... already has this command and these files` | You are watching the job you started before. Add `--new` to start another. |
 | `job ... not found on this worker` | List jobs with `runthere jobs`. With several workers, add `--host NAME`. If the message says the job was sent to a worker that is no longer saved, use the name it has now, or pair with it again. Finished jobs are deleted after 7 days. |
 | A path in your command turned into `C:/Program Files/Git/...` | Git Bash did that. Put `MSYS_NO_PATHCONV=1` in front of the command. |
 | A worker inside WSL2 stops answering once its windows are closed | WSL shuts down when no Windows program is using it, also with the background service. Keep a WSL window open. See [Windows](getting-started.md#windows). |
+| `the worker may not read ... as a script` | Save it as UTF-8 without a byte order mark. See [Windows](getting-started.md#windows). |
 | `has Windows line endings` | Save the script with LF line endings. See [Windows](getting-started.md#windows). |
 | A job shows `lost` | It was waiting when `serve` stopped, or the worker crashed, was killed or lost power before the job ended; the job's output says whether it had started. A file that the job was writing may be cut short, and `-o` downloads it: check it before you use it. Only an empty one does not replace a file here that has content. A job that had not started has no files to download. Run the job again if that is safe. |
 | A job shows `cancelled` that nobody cancelled from here | Its output says why: the worker's owner cancelled it, `serve` was stopped while it ran, as at a reboot, or its token was revoked, or expired while it waited. |
