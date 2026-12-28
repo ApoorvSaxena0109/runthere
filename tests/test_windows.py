@@ -557,13 +557,19 @@ class ConnectionAdviceTests(unittest.TestCase):
         home = temporary_directory(self)
         cases = (
             (socket.gaierror(socket.EAI_NONAME, "name lookup failed"), "name lookup failed",
+             "Check that you are on the worker's network or VPN. "
              "Check the worker's name or use its IP address."),
             (ConnectionRefusedError("connection refused"), "connection refused",
-             "Nothing is listening on TCP port 7812. Check that `runthere serve` is running there."),
+             "Nothing accepted the connection on TCP port 7812. "
+             "Check that `runthere serve` is running on the worker. "
+             "If you connect through `runthere tunnel`, "
+             "check that the tunnel is running on this machine."),
             (socket.timeout("socket timed out"), "socket timed out",
+             "Check that the worker is awake and that `runthere serve` is running there. "
              "Check that the worker's firewall allows TCP port 7812 and that the two machines "
              "can see each other (same network, VPN or `runthere tunnel`)."),
             (TimeoutError("connection timed out"), "connection timed out",
+             "Check that the worker is awake and that `runthere serve` is running there. "
              "Check that the worker's firewall allows TCP port 7812 and that the two machines "
              "can see each other (same network, VPN or `runthere tunnel`)."),
             (OSError("other network error"), "other network error",

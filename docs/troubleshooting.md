@@ -53,14 +53,14 @@ Messages from runthere start with `runthere:`. Find yours below. `runthere check
 
 ## Connecting
 
-**`cannot reach 192.168.1.42:7722`.** If the name lookup failed, check the worker's name or use its IP address. If the connection was refused, check that `runthere serve` is listening on that port. If the connection timed out, check the firewall and network.
+**`cannot reach 192.168.1.42:7722`.** If the name lookup failed, make sure you're on the worker's network or VPN, and check its name or use its IP address. If the connection was refused, check that `runthere serve` is running on the worker. If you connect through `runthere tunnel`, check that the tunnel is running on the client. If the connection timed out, check that the worker is awake and `runthere serve` is running, then check the firewall and network.
 
-For other errors, check in this order:
+If you still cannot connect, check in this order:
 
 1. Is `runthere serve` still running on the worker? Is the worker awake?
 2. Does the worker's firewall allow the port? With ufw: `sudo ufw allow 7722/tcp`. With firewalld, as on Fedora and RHEL: `sudo firewall-cmd --permanent --add-port=7722/tcp`, then `sudo firewall-cmd --reload`.
 3. Are both machines on the same network or VPN? Some guest and campus networks block machines from reaching each other. Then use a VPN or the [SSH tunnel](getting-started.md#when-the-client-cannot-reach-the-worker).
-4. Did the worker's address change? On the client, `runthere find NAME` looks for it on the local network. Or read the address that `runthere serve` or `runthere code` shows there, and run `runthere address NAME new-ip` on the client. There is no need to pair again. See [When a worker's address changes](reference.md#when-a-workers-address-changes).
+4. Did the worker's address change? This can cause a timeout or a refusal. On the client, `runthere find NAME` looks for it on the local network. Or read the address that `runthere serve` or `runthere code` shows there, and run `runthere address NAME new-ip` on the client. There is no need to pair again. See [When a worker's address changes](reference.md#when-a-workers-address-changes).
 5. Does `serve` show several addresses? Try another one.
 
 `RUNTHERE_ADDRESS` applies to the default worker only, and not to commands with `--host`.

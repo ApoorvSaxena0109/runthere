@@ -164,11 +164,14 @@ class StartingOutTests(Command):
         self.assertEqual(code, 125)
         self.assertIn(f"runthere serve --port {port + 1}", err)
 
-    def test_a_refused_connection_says_nothing_is_listening(self):
+    def test_a_refused_connection_suggests_checking_the_tunnel(self):
         port = unused_port()
         worker = Worker(security.encode_token("127.0.0.1", port, "0" * 64, "s"))
-        with self.assertRaisesRegex(RunthereError, f"Nothing is listening on TCP port {port}"):
+        with self.assertRaises(RunthereError) as error:
             worker.status()
+        self.assertIn(f"Nothing accepted the connection on TCP port {port}.", str(error.exception))
+        self.assertIn("`runthere serve` is running on the worker", str(error.exception))
+        self.assertIn("`runthere tunnel`", str(error.exception))
 
     def test_errors_say_where_to_look_next(self):
         for argv, hint in ((("use", "nope"), "see `runthere hosts`"),
