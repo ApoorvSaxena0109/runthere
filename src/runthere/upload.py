@@ -364,6 +364,8 @@ def _send_batch(worker, project: Project, batch: list, compressed: bool, limit: 
             path, length = frames[digest]
             project.sent.add(path)
             project.sent_bytes += length
+    if tell := getattr(worker, "progress", None):
+        tell("uploaded", project.sent_bytes, None)
     for failure in reply["failed"]:
         if failure["h"] not in frames:
             continue

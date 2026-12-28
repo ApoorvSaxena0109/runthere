@@ -33,7 +33,7 @@ Você também pode digitar os comandos por conta própria. As duas máquinas con
 runthere run -o model/ -- python3 train.py
 ```
 
-> **Status:** versão 0.1.3; os comandos ainda podem mudar. Roda em Linux e macOS, com um cliente Windows.
+> **Status:** versão 0.1.4; os comandos ainda podem mudar. Roda em Linux e macOS, com um cliente Windows.
 
 ![Dois terminais: o runthere serve no desktop mostra um código de pareamento; no notebook, o runthere pair recebe o código e o runthere run executa os testes no desktop e traz o relatório de volta.](https://raw.githubusercontent.com/ApoorvSaxena0109/runthere/main/docs/assets/demo.svg)
 
@@ -85,7 +85,7 @@ runthere serve
 Ele mostra o endereço e um código de pareamento de uso único:
 
 ```text
-runthere 0.1.3 is sharing this machine (laptop)
+runthere 0.1.4 is sharing this machine (laptop)
   address      192.168.1.42   port 7722
   isolation    none: jobs run as you
   fingerprint  0e0f51542e74c985...

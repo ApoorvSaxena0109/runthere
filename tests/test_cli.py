@@ -130,7 +130,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         row = rows[0]
         self.assertEqual(set(row), {"id", "state", "created", "expires", "renews_until",
-                                    "how", "last_used", "last_from", "label"})
+                                    "how", "last_used", "last_from", "label", "same_client"})
         self.assertEqual((row["state"], row["how"], row["label"]), ("active", "new-token", "agent"))
         self.assertIn(row["id"], self.ok("tokens", home=self.worker_home))
 

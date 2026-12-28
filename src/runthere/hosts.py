@@ -76,6 +76,25 @@ def say_if_another_machine(name: str, old: dict, fingerprint: str) -> None:
          f"there: {revoke}. After `runthere worker reset` there is nothing to revoke.")
 
 
+def left_behind(config: dict, name: str) -> str | None:
+    """Another saved worker at the address `name` was paired with, but with another
+    certificate, as `worker reset` leaves one. The default comes first."""
+    try:
+        new = security.decode_token(config["hosts"][name]["token"])
+    except RunthereError:
+        return None
+    address = (new["host"].lower(), new["port"])
+    for other in sorted(config["hosts"], key=lambda found: found != config["default"]):
+        entry = config["hosts"][other]
+        try:
+            if security.decode_token(entry["token"])["fingerprint"] != new["fingerprint"] \
+                    and address in [(host.lower(), port) for host, port in reach.saved(entry)]:
+                return other
+        except RunthereError:  # a damaged entry: nothing in it to compare
+            continue
+    return None
+
+
 def put_first(name: str, address: tuple) -> None:
     """Try `address` first for this saved worker from now on."""
     with changing_hosts() as config:
