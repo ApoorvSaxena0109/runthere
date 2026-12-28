@@ -1,5 +1,7 @@
 """What `.runthereignore` and the built-in rules leave out of an upload."""
 
+import contextlib
+import io
 import os
 import sys
 import tempfile
@@ -7,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from runthere import RunthereError, manifest, portable
+from runthere import RunthereError, check, cli, manifest, portable
 
 
 class Project(unittest.TestCase):
@@ -68,6 +70,36 @@ class EncodingTests(Project):
                     self.sent()
 
 
+class NotUtf8Tests(Project):
+    """A pattern saved in an ANSI code page."""
+
+    def setUp(self):
+        super().setUp()
+        self.write("main.py")
+        self.write(manifest.IGNORE_FILE, b"# caf\xe9\n\nmain.txt\ndonn\xe9es.csv\n\xe9t\xe9/\n")
+
+    def test_windows_and_macos_stop_and_name_the_line(self):
+        for windows, platform in ((True, "win32"), (False, "darwin")):
+            with mock.patch.object(portable, "WINDOWS", windows), \
+                    mock.patch.object(sys, "platform", platform), \
+                    self.assertRaisesRegex(RunthereError, "line 4 is not valid UTF-8"):
+                manifest.load_ignores(self.root)
+
+    def test_linux_keeps_the_bytes_and_says_so_once(self):
+        notes: list = []
+        with mock.patch.object(portable, "WINDOWS", False), \
+                mock.patch.object(sys, "platform", "linux"):
+            patterns = manifest.load_ignores(self.root, notes.append)
+        self.assertTrue(manifest.ignored(b"donn\xe9es.csv".decode("utf-8", "surrogateescape"), patterns))
+        self.assertEqual(len(notes), 1, notes)
+        self.assertIn("line 4 is not valid UTF-8", notes[0])
+
+    def test_a_comment_in_another_encoding_stops_nothing(self):
+        self.write(manifest.IGNORE_FILE, b"# caf\xe9\nnothing\n")
+        with mock.patch.object(portable, "WINDOWS", True):
+            self.assertEqual(self.sent(), ["main.py"])
+
+
 class FolderPatternTests(Project):
     def test_a_final_slash_leaves_out_folders_only(self):
         for name in ("data/big.bin", "src/data", "scripts/data", "out/cache/x", "lib/cache"):
@@ -86,6 +118,30 @@ class FolderPatternTests(Project):
             self.write(name)
         self.write(manifest.IGNORE_FILE, b"data\n")
         self.assertEqual(self.sent(), ["main.py"])
+
+
+class MiddleStarsTests(Project):
+    def test_two_stars_between_names_also_stand_for_no_folder(self):
+        for name in ("logs/x.log", "logs/sub/y.log", "cfg/secret.json", "a/b/c", "a/x/b/y/c",
+                     "keep.py"):
+            self.write(name)
+        for lead in ("", "/", "./"):
+            lines = [f"{lead}logs/**/*.log", f"{lead}cfg/**/secret.json", f"{lead}a/**/b/**/c"]
+            self.write(manifest.IGNORE_FILE, "\n".join(lines).encode())
+            self.assertEqual(self.sent(), ["keep.py"], lead)
+
+    def test_after_a_first_two_stars_and_for_folders(self):
+        for name in ("p/a/b", "q/r/a/b", "d/e/f", "keep.py"):
+            self.write(name)
+        self.write(manifest.IGNORE_FILE, b"**/a/**/b\nd/**/e/\n")
+        self.assertEqual(self.sent(), ["keep.py"])
+
+    def test_a_final_two_stars_and_a_slash_keep_the_folder_itself(self):
+        for name in ("a/top", "a/sub/deep"):
+            self.write(name)
+        self.write(manifest.IGNORE_FILE, b"a/**/\n")
+        self.assertEqual(self.sent(), ["a/top"])
+        self.assertFalse(manifest.ignored("a", ["a/**/"]))
 
 
 class SpellingTests(Project):
@@ -137,6 +193,52 @@ class CapitalsTests(Project):
             self.assertEqual(self.sent(), ["kept.txt"])
         with mock.patch.object(sys, "platform", "linux"):
             self.assertEqual(len(self.sent()), len(self.NAMES))
+
+
+class HomeInsideTests(Project):
+    """A folder that holds the home directory."""
+
+    def setUp(self):
+        super().setUp()
+        self.home(self.root / "users" / "me")
+        self.write("users/me/notes.txt")
+        self.write("main.py")
+
+    def home(self, path):
+        patch = mock.patch.dict(os.environ, {"HOME": str(path), "USERPROFILE": str(path)})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def run_from(self, folder) -> str:
+        """What `run` says; `reached` if it went on to the worker."""
+        err = io.StringIO()
+        with mock.patch.object(cli, "resolve_token"), \
+                mock.patch.object(cli, "connect", side_effect=RunthereError("reached")), \
+                contextlib.redirect_stderr(err):
+            self.assertEqual(cli.main(["run", "--dir", str(folder), "--", "true"]), 125)
+        return err.getvalue()
+
+    def test_run_refuses_it_and_says_how_to_leave_the_home_out(self):
+        for folder in (self.root, self.root / "users"):
+            said = self.run_from(folder)
+            line = "/users/me/" if folder == self.root else "/me/"
+            self.assertIn("your home directory is inside it", said)
+            self.assertIn(f"line {line} in ", said)
+            self.assertNotIn("reached", said)
+
+    def test_run_goes_on_once_the_ignore_rules_leave_it_out(self):
+        for pattern in (b"/users/me/\n", b"users/\n", b"users\n"):
+            self.write(manifest.IGNORE_FILE, pattern)
+            self.assertIn("reached", self.run_from(self.root), pattern)
+            self.assertEqual(self.sent(), ["main.py"], pattern)
+
+    def test_a_home_elsewhere_or_missing_changes_nothing(self):
+        for path in (self.root / "nobody", Path(self.root.anchor), self.root.parent / "other"):
+            self.home(path)
+            self.assertIn("reached", self.run_from(self.root), path)
+
+    def test_check_does_not_look_at_it(self):
+        self.assertIsNone(check._project(None, self.root, 1 << 20))
 
 
 if __name__ == "__main__":

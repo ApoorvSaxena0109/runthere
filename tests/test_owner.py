@@ -220,6 +220,45 @@ class LiveTests(Live):
         self.assertNotIn("requested", said)
         self.assertIn(("cancel", first), self.events())
 
+    def test_cancel_jobs_for_one_token_only(self):
+        first_client = self.worker()
+        other_client = self.worker()
+        first_token = self.server.auth.authenticate(first_client.secret, renew=False)
+        other_token = self.server.auth.authenticate(other_client.secret, renew=False)
+        self.assertNotEqual(first_token, other_token)
+
+        first_id = self.start(first_client)
+        second, reply2 = self.submit(first_client, ["true"])
+        self.assertEqual(second, 201)
+        other, reply3 = self.submit(other_client, ["sleep", "30"])
+        self.assertEqual(other, 201)
+        second_id, other_id = reply2["job"]["id"], reply3["job"]["id"]
+
+        code, _, said = invoke("cancel", "--token", first_token)
+        self.assertEqual(code, 0, said)
+        self.assertIn(f"Job {first_id}: cancelled", said)
+        self.assertIn(f"Job {second_id}: cancelled", said)
+        self.assertEqual(self.state(first_id), "cancelled")
+        self.assertEqual(self.state(second_id), "cancelled")
+        self.until(lambda: self.state(other_id) == "running")
+        self.assertEqual(self.state(other_id), "running")
+        self.assertTrue(self.server.auth.is_active(first_token))
+
+        self.assertEqual(invoke("cancel", other_id)[0], 0)
+        status, reply = self.submit(first_client, ["true"])
+        self.assertEqual(status, 201, reply)
+        self.until(lambda: self.state(reply["job"]["id"]) == "succeeded")
+
+    def test_cancel_with_an_unknown_token_fails(self):
+        code, _, said = invoke("cancel", "--token", "ffffffffffff")
+        self.assertEqual(code, 125)
+        self.assertIn("no token with ID ffffffffffff", said)
+
+    def test_cancel_token_requires_a_single_selection(self):
+        token_id = next(iter(self.server.auth.list_tokens()), "abcd1234")
+        self.assertEqual(invoke("cancel", "--token", token_id, "--all")[0], 125)
+        self.assertEqual(invoke("cancel", "aaaaaaaaaaaa", "--token", token_id)[0], 125)
+
     def test_stop_through_the_flag(self):
         client = self.worker()
         first = self.start(client)
@@ -250,6 +289,44 @@ class LiveTests(Live):
         self.assertNotIn("at next login", said)
         self.assertIn("starts at the next boot", said)
         self.assertIn("it starts again at boot", status)
+
+    def test_opening_a_pairing_code_is_logged_without_the_code(self):
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            self.assertEqual(cli.main(["code"]), 0)
+        code = store.read_json(self.server.auth.pairing_path, {})["code"]
+        self.assertIn(code, said.getvalue())
+        entries = self.control.read_log(100)[0]
+        self.assertEqual([e["event"] for e in entries], ["code-open"])
+        self.assertEqual(set(entries[0]), {"time", "event"})
+        raw = self.control.log_path.read_text()
+        self.assertNotIn(code, raw)
+        self.assertNotIn(code.replace("-", ""), raw)
+        self.assertIn("code-open", invoke("log")[1])
+
+    def test_only_successful_client_removal_is_logged(self):
+        client, stranger = self.worker(), self.worker()
+        running = self.start(client)
+        finished = self.start(client, ["true"], state="queued")
+        token_id = self.server.jobs.jobs[running]["token_id"]
+        with self.assertRaises(RunthereError):
+            client.remove(running)
+        client.cancel(running)
+        self.wait(client, running)
+        self.wait(client, finished)
+        with self.assertRaises(RunthereError):
+            stranger.remove(finished)
+        with mock.patch.object(self.server.jobs, "remove", return_value=False):
+            with self.assertRaises(RunthereError):
+                client.remove(finished)
+        self.assertFalse(any(e["event"] == "removed" for e in self.control.read_log(100)[0]))
+        self.assertEqual(client.remove(finished), {"removed": finished})
+        entries = [e for e in self.control.read_log(100)[0] if e["event"] == "removed"]
+        self.assertEqual(len(entries), 1)
+        self.assertEqual((entries[0]["job"], entries[0]["token"], entries[0]["by"]),
+                         (finished, token_id, "client"))
+        self.assertNotIn(client.secret, self.control.log_path.read_text())
+        text = invoke("log")[1]
+        self.assertIn(f"removed   job={finished} token={token_id} by=client", text)
 
     def test_the_log_tells_the_life_of_a_job(self):
         client = self.worker()

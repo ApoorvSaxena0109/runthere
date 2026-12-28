@@ -262,6 +262,8 @@ class Worker:
     contacted = False  # whether it has answered at all
     hint = ""  # what to add when none of its addresses answers
     auth_hint = ""  # what to add when it refuses the token
+    certificate_hint = ""  # what to add when it shows another certificate
+    progress = None  # told what has moved, as `progress(verb, bytes, total)`
     notice = None  # told in words when the connection is lost and when it is back
     dropped = False
 
@@ -332,8 +334,10 @@ class Worker:
             return connection
         # What the preferred address said counts: a stranger at a spare one is no alarm.
         if isinstance(failures[0], RunthereError):
-            if self.hint:
-                raise RunthereError(f"{failures[0]} {self.hint}", failures[0].kind)
+            extra = self.certificate_hint if failures[0].kind == "certificate" else ""
+            added = " ".join(filter(None, (extra, self.hint)))
+            if added:
+                raise RunthereError(f"{failures[0]} {added}", failures[0].kind)
             raise failures[0]
         if len(order) == 1 or (self.contacted and self.out_of_time()):
             raise self._lost(failures[0]) from failures[0]

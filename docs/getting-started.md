@@ -210,7 +210,7 @@ The token contains the worker's address. `new-token` uses the address of the wor
 
 ## What is sent to the worker
 
-`runthere run` sends the current folder, or the one given with `--dir`. It refuses your home folder and `/`. After the first time, only contents the worker does not already hold are sent, and an interrupted upload continues on the next run.
+`runthere run` sends the current folder, or the one given with `--dir`. It refuses your home folder, `/` and any folder that contains your home folder, unless the ignore rules leave the home folder out. After the first time, only contents the worker does not already hold are sent, and an interrupted upload continues on the next run.
 
 Never sent:
 
@@ -408,7 +408,7 @@ runthere worker status          # is it shared, is a pairing code open, who hold
 runthere worker pause           # accept and start nothing new; running jobs carry on
 runthere worker pause --now     # the same, and cancel the running jobs
 runthere worker resume
-runthere worker cancel <job-id> # or --all
+runthere worker cancel <job-id> # or --all, or --token <token-id>
 runthere worker stop            # shut down without finding the window it runs in
 runthere worker log             # pairings, jobs, cancellations, pauses
 ```
@@ -435,13 +435,13 @@ runthere tokens
 runthere revoke <token-id>
 ```
 
-Revoking refuses new requests and cancels that token's jobs. `runthere revoke --all` withdraws every token and cancels a pairing code that has not been used.
+Revoking refuses new requests and cancels that token's jobs. A computer that paired more than once has a token from each time; `runthere revoke <token-id> --same-client` revokes them together. `runthere revoke --all` withdraws every token and cancels a pairing code that has not been used.
 
 Handing the worker to someone else? See the [worker handover checklist](worker-handover-checklist.md).
 
 ## Uninstall
 
-Uninstalling on a client does not end its access: the tokens it was given stay valid on the workers until they expire, and one made with `--token-days 0` never does. So before you uninstall a client, on each worker it was paired with, run `runthere tokens`, find that computer's tokens and end each with `runthere revoke <token-id>`. See [Take access back](#take-access-back).
+Uninstalling on a client does not end its access: the tokens it was given stay valid on the workers until they expire, and one made with `--token-days 0` never does. So before you uninstall a client, on each worker it was paired with, run `runthere tokens`, find that computer's tokens and end each with `runthere revoke <token-id>`, or all that it paired with `runthere revoke <token-id> --same-client`. See [Take access back](#take-access-back).
 
 1. If you installed the background service, run `runthere service remove` first: once runthere is gone, the command that removes it is gone too. Otherwise stop `runthere serve` with Ctrl+C. Uninstalling stops neither.
 2. Remove the program with the tool you installed it with: `uv tool uninstall runthere`, `pipx uninstall runthere`, `brew uninstall runthere` for Homebrew, or `py -m pipx uninstall runthere` for pipx on Windows.
@@ -450,7 +450,7 @@ Uninstalling on a client does not end its access: the tokens it was given stay v
 
 ## Why not just SSH?
 
-A coding agent can use SSH too, once you have set up an SSH server and keys. It then has to work out what to copy, how long to wait and what to bring back. runthere does that in one command:
+A coding agent can use SSH too, once you have set up an SSH server and keys. It then has to work out what to copy, how long to wait and what to bring back. `rsync` can copy the files, but what to leave out and what to bring back without overwriting your edits is still yours to script. runthere does that in one command:
 
 - the worker needs no SSH server;
 - only changed files are sent, common secret files are left behind, and results do not overwrite what you edited meanwhile;

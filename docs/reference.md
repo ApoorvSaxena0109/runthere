@@ -67,13 +67,15 @@ Create a token without pairing. The token alone is printed on stdout; it is show
 
 ### `runthere tokens`
 
-List tokens: whether each is active or expired, when it was made, when it ends, how far use can renew it, how it was made (`pair` or `new-token`), when and from which address it was last used (recorded at most once an hour), and its label.
+List tokens: whether each is active or expired, when it was made, when it ends, how far use can renew it, how it was made (`pair` or `new-token`), when and from which address it was last used (recorded at most once an hour), and its label. When one computer has paired more than once, a `COMPUTER` column gives its tokens the same number.
 
-`runthere tokens --json` puts the list in `data.tokens` in the [usual envelope](#output-for-programs). Each entry has `id`, `state`, `created`, `expires`, `renews_until`, `how`, `last_used`, `last_from` and `label`. Times are Unix seconds or `null`. The list is empty (`[]`) when there are no tokens. Secrets and their hashes are never included.
+`runthere tokens --json` puts the list in `data.tokens` in the [usual envelope](#output-for-programs). Each entry has `id`, `state`, `created`, `expires`, `renews_until`, `how`, `last_used`, `last_from`, `label` and `same_client` (the IDs of the other tokens paired by the same computer). Times are Unix seconds or `null`. The list is empty (`[]`) when there are no tokens. Secrets and their hashes are never included.
 
 ### `runthere revoke ID` / `runthere revoke --all`
 
 Withdraw access at once. New requests are refused, and the token's queued and running jobs are cancelled. `--all` also cancels a pairing code that has not been used. `serve` deletes the token's cache within an hour.
+
+Pairing again does not revoke the earlier token. `runthere revoke ID --same-client` revokes `ID` and every other token paired by the same computer; `revoke ID` alone names the ones that are still active. A token from `new-token` is not tied to a computer, so it is only revoked by its own ID.
 
 Expiry is gentler: an expired token is refused and its queued jobs are cancelled, but a job already running finishes.
 
@@ -87,7 +89,7 @@ A client makes a random secret at its first pairing and keeps it in `identity.js
 
 A worker that has seen the value gives the new token the earlier one's `$RUNTHERE_CACHE`, uploaded files and jobs, and says so on both machines, so `jobs`, `logs` and `pull` still reach earlier results. For this, the cache of a paired token that ran out is kept for 30 days more.
 
-Revoking wins. A revoked token is forgotten with its secret, so its jobs can no longer be reached and its cache is not handed on, unless another token of that computer still works and is using it: revoke all of them (or `--all`) to be rid of it. A token from `new-token` or `login` carries nothing over.
+Revoking wins. A revoked token is forgotten with its secret, so its jobs can no longer be reached and its cache is not handed on, unless another token of that computer still works and is using it: revoke all of them (`--same-client`, or `--all`) to be rid of it. A token from `new-token` or `login` carries nothing over.
 
 ### `runthere worker`
 
@@ -95,12 +97,12 @@ The owner's view of the worker, and the controls. These act on the files of the 
 
 | Command | What it does |
 |---|---|
-| `runthere worker status` | Whether `serve` runs, whether it is paused, whether a pairing code is open (never the code), tokens, unfinished jobs with their commands, and disk use. `--json` prints it in the [usual envelope](#output-for-programs), under `data` |
+| `runthere worker status` | Whether `serve` runs, whether it is paused, whether a pairing code is open (never the code), tokens (saying which are of the same computer), unfinished jobs with their commands, and disk use. `--json` prints it in the [usual envelope](#output-for-programs), under `data` |
 | `runthere worker pause` | Refuse new jobs and uploads, and start nothing that is waiting. `--now` also cancels the running jobs. The pause lasts until `resume`, also across restarts. Use `--for 2h` to resume automatically after two hours (`s`, `m`, `h` or `d`). `worker status` reports the end time, as `data.paused.until` in JSON. Pairing stays possible, and finished results can still be downloaded |
 | `runthere worker resume` | Accept and start jobs again |
-| `runthere worker cancel ID` or `--all` | Cancel a job, or every running and queued one, whoever sent it |
+| `runthere worker cancel ID`, `--all` or `--token ID` | Cancel one job, every running and queued job, or every running and queued job from one token |
 | `runthere worker stop` | Shut `serve` down, cancelling what runs. Waits up to 30 seconds |
-| `runthere worker log` | The last 40 events: pairings, jobs, cancellations, pauses, revocations. `--tail N` for more or fewer |
+| `runthere worker log` | The last 40 events: pairings, codes opened with `runthere code` (never the codes themselves), jobs, successful client removals, cancellations, pauses, revocations. `--tail N` for more or fewer |
 | `runthere worker clean` | Free disk space. Shows the sizes, then deletes on a typed `yes`: finished jobs with their results and output, job caches, [workspaces](#keeping-a-workspace) and uploaded files. `--keep-cache` leaves the caches and workspaces |
 | `runthere worker reset` | Forget everyone: on a typed `yes`, stop `serve` (cancelling what runs), revoke every token, close pairing, make a new certificate, and delete all jobs, caches and uploads. Every computer has to pair again |
 
@@ -142,7 +144,7 @@ When the service is already installed, a setting that is not given stays as it i
 
 ### `runthere tunnel user@server`
 
-Forward port `--port` (default 7722) on the server's loopback address back to this machine, using `ssh -R`. On the server, use the IP `127.0.0.1`. Runs until Ctrl+C, or until the SSH connection drops: it does not reconnect, `service install --tunnel` does. SSH options such as keys and jump hosts come from your `~/.ssh/config`.
+Forward port `--port` on the server's loopback address back to this machine, using `ssh -R`. Without `--port` it is the port `serve` last listened on here, or 7722 if it has not run. It needs the `ssh` command, and says so if that is missing. If nothing answers on `127.0.0.1` at that port it warns and starts anyway. On the server, use the IP `127.0.0.1`. Runs until Ctrl+C, or until the SSH connection drops: it does not reconnect, `service install --tunnel` does. SSH options such as keys and jump hosts come from your `~/.ssh/config`.
 
 Two machines that tunnel into the same server need different ports: give the second one, for example, `runthere serve --bind 127.0.0.1 --port 7723` and `runthere tunnel user@server --port 7723`.
 
@@ -201,6 +203,8 @@ The port must be reachable from the client: SSH getting through does not mean th
 | `--port N` | Default `7722` |
 | `--name NAME` | Name for this worker; default is its hostname. Replaces a saved worker of that name, and says so if that one had another certificate: if it was another machine, its token stays valid until revoked there |
 
+A saved worker is never replaced unasked. After `runthere worker reset`, `pair` without `--name` keeps the old entry and saves the new one under another name, such as `NAME-2`; it then says how to remove the old one. `pair --name NAME` replaces the old entry at once.
+
 Saves the token and does not print it; `runthere token` prints it when you need it elsewhere (add `--host NAME` if this worker is not the default).
 
 ### `runthere login [TOKEN]`
@@ -227,7 +231,7 @@ With one saved worker, with `RUNTHERE_TOKEN` set, or with `--host NAME`, it repo
 - **The worker:** whether its owner has paused it, running and queued jobs, slots and, with `serve --docker`, the image and whether its containers have no network. The tools listed are then those inside the image. `check` never fetches an image.
 - **Your access:** when your token ends and how far use renews it, with a warning when that is close.
 - **The link:** latency, and the speed of sending 4 MB.
-- **The project in the current directory:** files, size, and how much of it the worker does not hold yet. Nothing is uploaded and no job is made. Skipped in a home or root directory.
+- **The project in the current directory:** files, size, and how much of it the worker does not hold yet. Nothing is uploaded and no job is made. Skipped where `run` refuses the folder: a home or root directory, or one that contains your home directory.
 
 With no `--host` and two or more saved workers, it asks all of them and prints one line for each, then one for this machine. Under a worker that runs jobs in Docker, a second line names the image. A worker that does not answer is shown as unreachable; the command fails only if none can be asked. With `--json`, each entry of `data.workers` has that worker's CPUs, load, memory, disk, GPUs, power and limits, but not its tools: use `--host NAME` for those. runthere never chooses a machine for you: pick one and pass `--host NAME`.
 
@@ -237,7 +241,9 @@ The worker finds its tool versions with its own copy of a short shell script, in
 
 Send a project to the worker, run a command there and stream its output. Only file contents the worker does not already hold are uploaded, and an interrupted upload continues where it can on the next run. Each job starts in a new folder holding exactly the project's files, unless you ask for a [workspace](#keeping-a-workspace).
 
-Symbolic links and special files are not uploaded. Neither are `.git`, `.hg`, `.svn`, `node_modules`, virtual environments (including folders containing `pyvenv.cfg` or a `conda-meta/` directory), tool caches, common secret files or anything matching a line of `.runthereignore`. Each line is a shell-style pattern matched against a name or a path in the project; a leading `/` or `./` limits it to the top folder, and a final `/` limits it to folders. On Windows, `\` works as `/`, and your own patterns ignore letter case (`build/` also matches `Build/`). On Linux and macOS, your own patterns are case-sensitive. Save the file as UTF-8; UTF-16 with a byte order mark is read too. A file that mixes the two, as after `>>` in Windows PowerShell 5.1 adds a line to a UTF-8 file, stops the upload with a message, and nothing is sent. Lines starting with `!` do not bring files back. On macOS, the built-in secret names, such as `.env` or `*.key`, are left out in any capitals. One line after the upload names what these rules left out, up to six paths and a count of the rest. runthere 0.1.0 reads fewer forms: with it, save `.runthereignore` as UTF-8, write paths with `/` and without a leading `./`, know that a final `/` also matches files, and on macOS add a line for each secret file spelled in other capitals. The redundant skill link made by `agent install --project` is omitted silently when the original skill file is included in the upload.
+On a terminal, one line counts what is uploaded or downloaded; pipes and `--json` get nothing extra. Processes that a job leaves running in the background are stopped when it ends, and its output says so.
+
+Symbolic links and special files are not uploaded. Neither are `.git`, `.hg`, `.svn`, `node_modules`, virtual environments (including folders containing `pyvenv.cfg` or a `conda-meta/` directory), tool caches, common secret files or anything matching a line of `.runthereignore`. Each line is a shell-style pattern matched against a name or a path in the project; a leading `/` or `./` limits it to the top folder, and a final `/` limits it to folders. `**/` between two names also stands for no folder: `a/**/b` leaves out `a/b` too. On Windows, `\` works as `/`, and your own patterns ignore letter case (`build/` also matches `Build/`). On Linux and macOS, your own patterns are case-sensitive. Save the file as UTF-8; UTF-16 with a byte order mark is read too. A file that mixes the two, as after `>>` in Windows PowerShell 5.1 adds a line to a UTF-8 file, stops the upload with a message, and nothing is sent. So does a pattern line that is not valid UTF-8, such as one saved in an ANSI code page, on Windows and macOS: the message names the line. On Linux, where file names are bytes, it is matched byte for byte and a note says so. Lines starting with `!` do not bring files back. On macOS, the built-in secret names, such as `.env` or `*.key`, are left out in any capitals. One line after the upload names what these rules left out, up to six paths and a count of the rest. runthere 0.1.0 reads fewer forms: with it, save `.runthereignore` as UTF-8, write paths with `/` and without a leading `./`, know that a final `/` also matches files and that `a/**/b` does not match `a/b`, and on macOS add a line for each secret file spelled in other capitals. The redundant skill link made by `agent install --project` is omitted silently when the original skill file is included in the upload.
 
 On the client, an upload needs room in the temporary directory for the current batch and, when compression is used, a compressed copy. A single large file can occupy a batch on its own. If the temporary directory is full, set `TMPDIR` to a folder with more space before running the client.
 
@@ -247,7 +253,8 @@ Otherwise Ctrl+C cancels the job. If it comes while the worker is still taking t
 
 | Option | Meaning |
 |---|---|
-| `--dir PATH` | Project to upload; default is the current directory. A home or root directory is refused |
+| `--dir PATH` | Project to upload; default is the current directory. A home or root directory is refused, and so is a folder that contains your home directory. If your home directory is inside the project, as in some containers and CI runners, leave it out with a line in `.runthereignore` such as `/.home/`; the message names the line |
+| `--dry-run` | Only list what would be uploaded. See [Previewing the upload](#previewing-the-upload) |
 | `-o`, `--output PATH` | File or folder to download when the job ends, relative to the project. Repeatable |
 | `--changed` | Download everything the job added or modified, if it succeeds. See [Getting results](#getting-results) |
 | `--env KEY=VALUE` | Set a variable for the job. `--env KEY` copies it from your shell, which keeps the value off the command line: use that for secrets. With `KEY=VALUE`, a note points out that other users can see the value if the name looks like that of a secret or the value is a URL with a password. With `serve --docker`, a value cannot contain a line break or exceed 64 KB. Repeatable |
@@ -262,6 +269,8 @@ Otherwise Ctrl+C cancels the job. If it comes while the worker is still taking t
 | `--json` | See [Output for programs](#output-for-programs) |
 
 `runthere -- command` is short for `runthere run -- command`, and options of `run` may come before the `--`: `runthere --max-wait 90 -- make`. If you include the explicit `run` subcommand, put it before its options. A program itself named `run` goes after the `--`.
+
+While `run` or `wait` watches a queued job, it says so, and says when the worker is holding it because its owner paused it or because it is on battery. A worker that does not report this gets the plain message.
 
 The job ID and the command that resumes it are printed on stderr as soon as the job exists. With two or more saved workers, the line with the job ID names the worker.
 
@@ -382,6 +391,12 @@ If a saved address answers with a different certificate and no matching worker i
 | `--port N` | Port to search on; default is the saved one |
 
 Some networks do not allow such searches: on a network that is not yours, ask first. A worker that listens only on `127.0.0.1` (a tunnel) cannot be found this way.
+
+### Previewing the upload
+
+`runthere run --dry-run` lists the files that `run` would send, with their sizes, largest first, and a total. Below them it lists what the ignore rules excluded (a folder ends with `/`) and the links and special files that are left out. Nothing is sent and no job is made: no worker is contacted, so it works before pairing, and a command after `--` is not needed. It reads the folder of `--dir`, applies the same ignore rules and refuses the same folders as `run`. It lists the whole project, also the files a worker already holds.
+
+With `--json`, `data.project` has `dir`, the number of `files` and the `left_out` and `skipped` lists, `data.files` lists `{"path", "bytes"}`, largest first and at most 50 (`data.files_total` has the full count), and `data.bytes` is the size of them all. `state` is `not_submitted` and `next` is null.
 
 ## Time limits
 
