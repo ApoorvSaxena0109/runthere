@@ -332,6 +332,23 @@ class SeveralWorkerTests(ResultCommandCase):
         self.assertIn(second, only)
         self.assertNotIn(first, only)
 
+    def test_jobs_filters_before_limiting_across_workers(self):
+        _, first = self.run_job("true", "--host", "box")
+        _, second = self.run_job("false", "--host", "gpu")
+        elsewhere = self.root / "other-project"
+        elsewhere.mkdir()
+        self.ok("run", "--host", "box", "--", "true", cwd=elsewhere)
+        filters = ("--here", "--state", "failed", "--state", "succeeded", "-n", "1")
+        rows = self.ok("jobs", *filters).splitlines()[1:]
+        self.assertEqual([row.split()[:2] for row in rows], [["gpu", second]])
+        data = json.loads(self.ok("jobs", *filters, "--json"))["data"]
+        self.assertEqual(data["jobs_total"], 2)
+        self.assertEqual([j["id"] for j in data["jobs"]], [second])
+        self.assertEqual(data["jobs"][0]["project"], str(self.project.resolve()))
+        self.assertIn(first, self.ok("jobs", "--here", "--host", "box"))
+        for args in (("-n", "0"), ("--state", "unknown"), (first, "--here")):
+            self.assertEqual(self.cli("jobs", *args).returncode, 2)
+
     def test_jobs_lists_aliases_once_under_the_default_name(self):
         # Duplicates would fill the 20 places in JSON and hide some real jobs.
         ids = [self.run_job(f"echo {n}")[1] for n in range(11)]

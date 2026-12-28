@@ -299,6 +299,12 @@ Wait for a job to finish, print the last lines of its output and download result
 
 ### `runthere jobs [JOB_ID]`
 
+Use `runthere jobs --here --state failed --state timeout -n 5` to see the five newest failures or timeouts from this folder. The filters work with the table and `--json`. Leave out the job ID when using them.
+
+- Repeat `--state STATE` to include more than one state.
+- `--here` matches the current folder exactly. It omits jobs this computer has no local record of.
+- `-n N` selects the newest N matches across all selected workers, in chronological order. Use a positive number. This replaces the usual JSON limit of 20, even if some older jobs are still running. `data.jobs_total` counts all matches before the limit.
+
 List jobs submitted with this token. The table includes the exit code and elapsed run time when available. With a job ID, show that job and the files it added, modified and deleted. With several saved workers and no `--host`, list the jobs of all of them; one that cannot be reached is named and skipped. If the same worker is saved under several names, each job is listed once, under the default name if that name returned the job. Jobs on different workers remain separate. `--json` for scripts. States: `uploading`, `queued`, `running`, `succeeded`, `failed`, `cancelled`, `timeout`, `lost` (the job was waiting when `serve` stopped, or the worker crashed or lost power before it ended). A job that is running when `serve` is stopped normally, as at a reboot, ends as `cancelled`.
 
 In `runthere jobs --json`, each entry in `data.jobs` has a `project` field. It gives the local folder the job was sent from, or `null` if this computer has no record of the job. When checking several saved workers without `--host`, any worker that could not be reached is listed in `data.skipped_workers` as `{"name", "error"}`; if none of them answers, the command exits `125`.

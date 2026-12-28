@@ -12,6 +12,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 - Examples of an incremental `make` build in a retained workspace ([#69](https://github.com/ApoorvSaxena0109/runthere/issues/69)). Thanks to [leofratu](https://github.com/leofratu) ([#292](https://github.com/ApoorvSaxena0109/runthere/pull/292)).
 - An example of reusing an offline Python environment on the worker ([#94](https://github.com/ApoorvSaxena0109/runthere/issues/94)). Thanks to [sws168](https://github.com/sws168) ([#289](https://github.com/ApoorvSaxena0109/runthere/pull/289)).
 - A short checklist for lending a machine to someone else and taking access back. Thanks to [zaiduuxd](https://github.com/zaiduuxd) ([#277](https://github.com/ApoorvSaxena0109/runthere/pull/277)).
+- `runthere jobs` can filter by state and current folder and show the newest N matches across workers ([#79](https://github.com/ApoorvSaxena0109/runthere/issues/79)).
 
 ### Fixed
 
