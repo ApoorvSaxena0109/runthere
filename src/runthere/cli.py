@@ -697,21 +697,38 @@ def cmd_find(args) -> int:
     addresses = reach.saved(entry)
     given = [reach.network(text) for text in args.network]
     found = None
+    other_certificate = None
     if not given:  # a network that was asked for is searched, whatever else answers
-        found = next((address for address in addresses
-                      if reach.probe(address, fingerprint, timeout=5) == "yes"), None)
+        for address in addresses:
+            answer = reach.probe(address, fingerprint, timeout=5)
+            if answer == "yes":
+                found = address
+                break
+            if answer == "other" and other_certificate is None:
+                other_certificate = address
+    certificate_error = None
+    if other_certificate:
+        pair_command = portable.join_command(["runthere", "pair", "--name", name])
+        certificate_error = (
+            f"a different certificate answers at saved address "
+            f"{reach.text(other_certificate)}. If '{name}' was reset, pair again with "
+            f"`{pair_command}` to replace the saved entry.")
     if not found:
         ports = [args.port] if args.port else list(dict.fromkeys(p for _, p in addresses))[:2]
         # Not every interface: nobody asked to have a VPN or a second network searched.
         networks = given or reach.nearby(system.local_addresses(every_interface=False)
                                          + [h for h, _ in addresses])
         if not networks:
+            if certificate_error:
+                raise RunthereError(certificate_error, "certificate")
             raise RunthereError("this computer has no private network address to search from; "
                                 "connect to the network, or give --network", "unreachable")
         say(f"runthere: looking for '{name}' on {', '.join(map(str, networks))}, port "
             f"{', '.join(map(str, ports))}. Each address gets a TLS greeting and nothing else.")
         found = reach.search(fingerprint, ports, networks)
     if not found:
+        if certificate_error:
+            raise RunthereError(certificate_error, "certificate")
         change = portable.join_command(["runthere", "address", name])
         raise RunthereError(
             f"'{name}' was not found. Check that `runthere serve` is running there and listens "

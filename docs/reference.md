@@ -373,6 +373,8 @@ Without addresses, print the saved ones, the first tried first. With addresses (
 
 Look for a worker whose address you do not know. The saved addresses are tried first. Then every address of the /24 network around this computer, and around the saved IPv4 addresses, gets a TLS handshake on the saved port; the one that shows the worker's certificate is saved. It searches private networks only (`10.*`, `172.16-31.*`, `192.168.*`, `169.254.*`), and only when you run it: no other command searches.
 
+If a saved address answers with a different certificate and no matching worker is found, `find` says so. If the worker was reset, pair again with `runthere pair --name NAME` to replace the saved entry.
+
 | Option | Meaning |
 |---|---|
 | `--network CIDR` | Search this private network instead, /22 or smaller; repeatable. The saved addresses are then not tried first |
