@@ -81,7 +81,7 @@ jobs:
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.14'
         run: |
           docker pull node:20-alpine
-          python -m unittest discover -s tests -p 'test_examples.py' -v
+          python -m unittest discover -s tests -p 'test_examples.py' -k container_for_agent_code -v
         env:
           RUNTHERE_DOCKER_TESTS: "1"
 

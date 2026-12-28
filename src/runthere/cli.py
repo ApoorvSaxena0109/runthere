@@ -373,8 +373,11 @@ def cmd_serve(args) -> int:
             say(f"  warning      {note_}")
     if server.jobs.holding_for_power():
         say("  power        on battery: no new jobs until it is plugged in (--allow-battery)")
-    if control.paused() is not None:  # the pause outlasts `serve`, and may be forgotten
-        say("  paused       no new jobs until you run `runthere worker resume`")
+    paused = control.paused()
+    if paused is not None:  # the pause outlasts `serve`, and may be forgotten
+        ends = (f"{when(paused['until'])}, or until" if "until" in paused else "")
+        say(f"  paused       no new jobs until {ends + ' ' if ends else ''}you run "
+            "`runthere worker resume`")
     if not args.no_code:
         open_pairing(server.auth, args)
         for line in serve_hints(args.bind, addresses, args.port, on_wsl()):
@@ -712,7 +715,10 @@ def cmd_find(args) -> int:
         certificate_error = (
             f"a different certificate answers at saved address "
             f"{reach.text(other_certificate)}. If '{name}' was reset, pair again with "
-            f"`{pair_command}` to replace the saved entry.")
+            f"`{pair_command}` to replace the saved entry. Find out why the certificate differs "
+            "first: another machine may now have that address, or someone is intercepting the "
+            "connection. If the worker only moved, set its new address with "
+            f"`{portable.join_command(['runthere', 'address', name])} <address>`.")
     if not found:
         ports = [args.port] if args.port else list(dict.fromkeys(p for _, p in addresses))[:2]
         # Not every interface: nobody asked to have a VPN or a second network searched.
@@ -1710,8 +1716,6 @@ def remove_job(args, job_id: str) -> None:
 
 def cmd_rm(args) -> int:
     if args.finished:
-        if args.job_ids:
-            raise RunthereError("name job IDs or use --finished, not both", "usage")
         worker = connect(args)
         jobs = worker.jobs()
         finished = [job["id"] for job in jobs if job["state"] in FINISHED]
@@ -1719,7 +1723,10 @@ def cmd_rm(args) -> int:
         failed = []
         for job_id in finished:
             try:
-                remove_job(args, job_id)
+                # On the worker that was listed, whatever the local record of the job says.
+                with known_job(args, job_id):
+                    worker.remove(job_id)
+                records.forget(job_id)
             except (RunthereError, OSError) as exc:
                 if isinstance(exc, OSError) and portable.closed_pipe(exc):
                     raise
@@ -1727,15 +1734,13 @@ def cmd_rm(args) -> int:
                 say(f"runthere: {job_id}: {exc}")
             else:
                 removed.append(job_id)
+                say(f"Removed {job_id} from the worker.")
         args.out.data.update(removed=removed, failed=failed)
         say(f"Removed {len(removed)} finished job(s).")
         if failed:
             raise RunthereError(f"Could not remove {len(failed)} of {len(finished)} finished jobs.",
                                 "conflict")
         return 0
-
-    if not args.job_ids:
-        raise RunthereError("name one or more job IDs, or use --finished", "usage")
 
     if len(args.job_ids) == 1:
         remove_job(args, args.job_ids[0])
@@ -2095,6 +2100,11 @@ def parse(argv: list[str]) -> argparse.Namespace:
         parser.error("--json prints one object at the end; leave out --follow")
     if args.command_name == "jobs" and args.job_id and (args.state or args.newest or args.here):
         parser.error("--state, -n and --here filter a list; leave out the job ID")
+    if args.command_name == "rm":
+        if args.finished and args.job_ids:
+            parser.error("name job IDs or use --finished, not both")
+        if not args.finished and not args.job_ids:
+            parser.error("name one or more job IDs, or use --finished")
     return args
 
 

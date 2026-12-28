@@ -1083,6 +1083,10 @@ def cmd_resume(args) -> int:
         _say("The worker was not paused.")
         return 0
     control.log("resume")
+    if control.paused() is not None:
+        _say("Your pause is lifted, but `runthere worker clean` still holds one. If no clean is "
+             "running, run `runthere worker resume` again.")
+        return 0
     _say("Resumed." if control.is_serving() else "Resumed. Nothing is serving now.")
     return 0
 

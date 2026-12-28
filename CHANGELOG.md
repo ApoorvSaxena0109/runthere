@@ -6,22 +6,24 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ### Added
 
+- On Windows, `runthere run` warns when a script in the command uses UTF-16 or starts with a UTF-8 byte order mark ([#107](https://github.com/ApoorvSaxena0109/runthere/issues/107)). Thanks to [lord7a7](https://github.com/lord7a7) ([#300](https://github.com/ApoorvSaxena0109/runthere/pull/300)).
+- `runthere rm --finished` removes every finished job on the chosen worker, leaving queued and running jobs alone ([#47](https://github.com/ApoorvSaxena0109/runthere/issues/47)). Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#304](https://github.com/ApoorvSaxena0109/runthere/pull/304)).
+- `runthere worker pause --for 2h` resumes the worker automatically when the time is up ([#167](https://github.com/ApoorvSaxena0109/runthere/issues/167)). Thanks to [sws168](https://github.com/sws168) ([#307](https://github.com/ApoorvSaxena0109/runthere/pull/307)).
+- `runthere jobs` can filter by state and current folder, and show the newest N matches across workers ([#79](https://github.com/ApoorvSaxena0109/runthere/issues/79)). Thanks to [leofratu](https://github.com/leofratu) ([#303](https://github.com/ApoorvSaxena0109/runthere/pull/303)).
 - `runthere service status` shows the installed job slots, limits and Docker settings in text and JSON ([#114](https://github.com/ApoorvSaxena0109/runthere/issues/114)).
-- On Windows, `runthere run` warns when a script in the command uses UTF-16 or starts with a UTF-8 byte order mark.
-- `runthere rm --finished` removes every finished job on the chosen worker, leaving queued and running jobs alone ([#47](https://github.com/ApoorvSaxena0109/runthere/issues/47)).
-- Schedule an automatic worker resume with `runthere worker pause --for 2h` ([#167](https://github.com/ApoorvSaxena0109/runthere/issues/167)).
-- Leave DSA/ECDSA private keys and `.p12`, `.pfx` and `.ppk` files out of project uploads and changed-file downloads ([#24](https://github.com/ApoorvSaxena0109/runthere/issues/24)).
 - `runthere check` says when an installed copy of the agent skill is out of date, and how to update it ([#95](https://github.com/ApoorvSaxena0109/runthere/issues/95)). Thanks to [sws168](https://github.com/sws168) ([#287](https://github.com/ApoorvSaxena0109/runthere/pull/287)).
 - Examples of an incremental `make` build in a retained workspace ([#69](https://github.com/ApoorvSaxena0109/runthere/issues/69)). Thanks to [leofratu](https://github.com/leofratu) ([#292](https://github.com/ApoorvSaxena0109/runthere/pull/292)).
 - An example of reusing an offline Python environment on the worker ([#94](https://github.com/ApoorvSaxena0109/runthere/issues/94)). Thanks to [sws168](https://github.com/sws168) ([#289](https://github.com/ApoorvSaxena0109/runthere/pull/289)).
 - A short checklist for lending a machine to someone else and taking access back. Thanks to [zaiduuxd](https://github.com/zaiduuxd) ([#277](https://github.com/ApoorvSaxena0109/runthere/pull/277)).
-- `runthere jobs` can filter by state and current folder and show the newest N matches across workers ([#79](https://github.com/ApoorvSaxena0109/runthere/issues/79)).
+
+### Changed
+
+- DSA and ECDSA private keys and `.p12`, `.pfx` and `.ppk` files are now left out of uploads and changed-file downloads, like other secret files. `.runthereignore` cannot bring them back; a job that needs one must get it another way ([#24](https://github.com/ApoorvSaxena0109/runthere/issues/24)). Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#306](https://github.com/ApoorvSaxena0109/runthere/pull/306)).
 
 ### Fixed
 
-- `runthere find` explains when a saved address answers with a different certificate, and how to pair again after a worker reset ([#112](https://github.com/ApoorvSaxena0109/runthere/issues/112)).
-- Uploads no longer report the redundant skill link made by `agent install --project` when the original skill file is included ([#74](https://github.com/ApoorvSaxena0109/runthere/issues/74)).
-
+- `runthere find` says when a saved address answers with a different certificate, and what to check before pairing again ([#112](https://github.com/ApoorvSaxena0109/runthere/issues/112)). Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#312](https://github.com/ApoorvSaxena0109/runthere/pull/312)).
+- Uploads no longer report the skill link made by `agent install --project` as skipped when the original skill file is included ([#74](https://github.com/ApoorvSaxena0109/runthere/issues/74)). Thanks to [Pyara-Singh](https://github.com/Pyara-Singh) ([#301](https://github.com/ApoorvSaxena0109/runthere/pull/301)).
 - `run --workspace` removes empty uploaded folders that are gone from the project, while keeping folders made or populated by jobs ([#153](https://github.com/ApoorvSaxena0109/runthere/issues/153)). Thanks to [SimplyMar](https://github.com/SimplyMar) ([#293](https://github.com/ApoorvSaxena0109/runthere/pull/293)).
 - On Windows, suggested commands preserve apostrophes in Git Bash and quote worker names with spaces for Command Prompt ([#151](https://github.com/ApoorvSaxena0109/runthere/issues/151)). Thanks to [lord7a7](https://github.com/lord7a7) ([#295](https://github.com/ApoorvSaxena0109/runthere/pull/295)).
 - `serve --max-memory-mb` says when the kernel does not offer the memory controller, and how it may be enabled ([#136](https://github.com/ApoorvSaxena0109/runthere/issues/136)). Thanks to [AtharvKhanna](https://github.com/AtharvKhanna) ([#296](https://github.com/ApoorvSaxena0109/runthere/pull/296)).
