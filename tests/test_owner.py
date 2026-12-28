@@ -220,6 +220,40 @@ class LiveTests(Live):
         self.assertNotIn("requested", said)
         self.assertIn(("cancel", first), self.events())
 
+    def test_cancel_jobs_for_one_token_only(self):
+        first_client = self.worker()
+        other_client = self.worker()
+        first_token = self.server.auth.authenticate(first_client.secret, renew=False)
+        other_token = self.server.auth.authenticate(other_client.secret, renew=False)
+        self.assertNotEqual(first_token, other_token)
+
+        first_id = self.start(first_client)
+        second, reply2 = self.submit(first_client, ["true"])
+        self.assertEqual(second, 201)
+        other, reply3 = self.submit(other_client, ["sleep", "30"])
+        self.assertEqual(other, 201)
+        second_id, other_id = reply2["job"]["id"], reply3["job"]["id"]
+
+        code, _, said = invoke("cancel", "--token", first_token)
+        self.assertEqual(code, 0, said)
+        self.assertIn(f"Job {first_id}: cancelled", said)
+        self.assertIn(f"Job {second_id}: cancelled", said)
+        self.assertEqual(self.state(first_id), "cancelled")
+        self.assertEqual(self.state(second_id), "cancelled")
+        self.until(lambda: self.state(other_id) == "running")
+        self.assertEqual(self.state(other_id), "running")
+        self.assertTrue(self.server.auth.is_active(first_token))
+
+        self.assertEqual(invoke("cancel", other_id)[0], 0)
+        status, reply = self.submit(first_client, ["true"])
+        self.assertEqual(status, 201, reply)
+        self.until(lambda: self.state(reply["job"]["id"]) == "succeeded")
+
+    def test_cancel_token_requires_a_single_selection(self):
+        token_id = next(iter(self.server.auth.list_tokens()), "abcd1234")
+        self.assertEqual(invoke("cancel", "--token", token_id, "--all")[0], 125)
+        self.assertEqual(invoke("cancel", "aaaaaaaaaaaa", "--token", token_id)[0], 125)
+
     def test_stop_through_the_flag(self):
         client = self.worker()
         first = self.start(client)
