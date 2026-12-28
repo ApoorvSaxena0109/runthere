@@ -11,9 +11,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from test_cli import environment
+from helpers import environment
 
-from runthere import agent, cli
+from runthere import agent, cli, manifest
 
 
 class AgentCase(unittest.TestCase):
@@ -149,6 +149,27 @@ class InstallTests(AgentCase):
         self.assertEqual([p.name for p in self.home.iterdir()], [])
         self.assertEqual((self.project / "CLAUDE.md").read_text(), "the user's")
         self.assertEqual((self.project / "AGENTS.md").read_text(), "the user's")
+
+    def test_project_skill_alias_is_not_reported_as_a_skipped_upload(self):
+        self.require_symlinks()
+        self.install("--project")
+        alias = self.project / ".claude" / "skills" / "runthere"
+        (self.project / "other-link").symlink_to("nowhere")
+        files, _, skipped = manifest.scan(self.project)
+        self.assertIn(".agents/skills/runthere/SKILL.md", [entry[0] for entry in files])
+        self.assertEqual(skipped, ["other-link"])
+
+        # If the canonical copy is not included, the alias is still an omitted file.
+        (self.project / ".runthereignore").write_text(".agents/\n")
+        self.assertCountEqual(manifest.scan(self.project)[2],
+                              [".claude/skills/runthere", "other-link"])
+        (self.project / ".runthereignore").unlink()
+
+        # A link to a different target must still be reported.
+        alias.unlink()
+        alias.symlink_to(self.project, target_is_directory=True)
+        self.assertCountEqual(manifest.scan(self.project)[2],
+                              [".claude/skills/runthere", "other-link"])
 
     def test_a_project_that_leads_outside_gets_nothing(self):
         self.require_symlinks()

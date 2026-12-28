@@ -2,6 +2,7 @@
 
 import contextlib
 import io
+import json
 import os
 import time
 import unittest
@@ -9,7 +10,7 @@ from unittest import mock
 
 from workercase import WorkerCase
 
-from runthere import RunthereError, auth, cli, security, store
+from runthere import RunthereError, cli, security, store
 from runthere.client import Worker, pair
 
 DAY = 86400
@@ -133,6 +134,64 @@ class IdentityTests(IdentityCase):
         self.server.auth.revoke(told["token_id"])
         self.collect()
         self.assertEqual(list(self.server.jobs.cache_root.iterdir()), [])
+
+    def owner(self, *argv) -> tuple:
+        """A command typed on the worker: (code, stdout, stderr)."""
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, {"RUNTHERE_HOME": str(self.root)}), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(list(argv))
+        return code, out.getvalue(), err.getvalue()
+
+    def three(self) -> list:
+        """Two tokens of one computer, the older one run out, and one of another."""
+        ids = [self.pair(secret)[1]["token_id"] for secret in (MINE, MINE, OTHER)]
+        self.age(ids[0], days_ago=1)
+        return ids
+
+    def test_tokens_and_status_mark_those_of_one_computer(self):
+        old, new, other = self.three()
+        rows = json.loads(self.owner("tokens", "--json")[1])["data"]["tokens"]
+        self.assertEqual({row["id"]: row["same_client"] for row in rows},
+                         {old: [new], new: [old], other: []})
+        table = self.owner("tokens")[1]
+        marks = {line.split()[0]: line.split()[-2] for line in table.splitlines()[1:4]}
+        self.assertEqual(marks, {old: "1", new: "1", other: "-"})
+        self.assertIn("--same-client", table)
+        status = self.owner("worker", "status")[1]
+        self.assertIn(f"(same computer as {old})", status)
+        self.assertIn(f"(same computer as {new})", status)
+        self.assertEqual(status.count("same computer as"), 2)
+        shown = json.dumps(rows) + table + status + self.owner("worker", "status", "--json")[1]
+        self.assertNotIn(self.entry(new)["client"], shown)
+
+    def test_tokens_of_different_computers_are_not_marked(self):
+        self.pair(MINE)
+        self.pair(OTHER)
+        self.assertNotIn("COMPUTER", self.owner("tokens")[1])
+        self.assertNotIn("same computer", self.owner("worker", "status")[1])
+
+    def test_revoke_names_the_other_active_tokens_of_the_computer(self):
+        first, second = (self.pair()[1]["token_id"] for _ in range(2))
+        code, _, said = self.owner("revoke", second)
+        self.assertEqual(code, 0, said)
+        self.assertIn(f"runthere revoke {first} --same-client", said)
+        self.assertEqual(list(self.server.auth.list_tokens()), [first])
+
+    def test_revoke_same_client_takes_the_ended_ones_too(self):
+        old, new, other = self.three()
+        code, _, said = self.owner("revoke", new, "--same-client")
+        self.assertEqual(code, 0, said)
+        self.assertEqual(list(self.server.auth.list_tokens()), [other])
+        self.assertIn(f"Revoked {old}.", said)
+        self.assertNotIn("not revoked", said)
+
+    def test_same_client_needs_one_token(self):
+        self.pair()
+        code, _, said = self.owner("revoke", "--all", "--same-client")
+        self.assertEqual(code, 125)
+        self.assertIn("not with --all", said)
+        self.assertEqual(len(self.server.auth.list_tokens()), 1)
 
     def test_a_malformed_identity_is_refused(self):
         with mock.patch.object(security, "client_identity", return_value="../x"):

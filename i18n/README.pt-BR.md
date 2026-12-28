@@ -1,4 +1,4 @@
-<!-- i18n-source: README.md sha256:104a3c21a04161f7 -->
+<!-- i18n-source: README.md sha256:f0851d2bba238d05 -->
 <!-- i18n-languages:start -->
 [English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-TW.md) · [简体中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-CN.md) · [日本語](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ja.md) · [Español](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.es.md) · [한국어](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ko.md) · Português (Brasil)
 <!-- i18n-languages:end -->
@@ -33,7 +33,7 @@ Você também pode digitar os comandos por conta própria. As duas máquinas con
 runthere run -o model/ -- python3 train.py
 ```
 
-> **Status:** versão 0.1.3; os comandos ainda podem mudar. Roda em Linux e macOS, com um cliente Windows.
+> **Status:** versão 0.1.4; os comandos ainda podem mudar. Roda em Linux e macOS, com um cliente Windows.
 
 ![Dois terminais: o runthere serve no desktop mostra um código de pareamento; no notebook, o runthere pair recebe o código e o runthere run executa os testes no desktop e traz o relatório de volta.](https://raw.githubusercontent.com/ApoorvSaxena0109/runthere/main/docs/assets/demo.svg)
 
@@ -85,7 +85,7 @@ runthere serve
 Ele mostra o endereço e um código de pareamento de uso único:
 
 ```text
-runthere 0.1.3 is sharing this machine (laptop)
+runthere 0.1.4 is sharing this machine (laptop)
   address      192.168.1.42   port 7722
   isolation    none: jobs run as you
   fingerprint  0e0f51542e74c985...
@@ -147,7 +147,7 @@ Execute estes comandos no cliente, dentro da pasta do seu projeto.
 | Comparar esta máquina com o worker | `runthere check` |
 | Ver seus jobs | `runthere jobs` |
 
-- **O que é enviado:** a pasta atual; depois da primeira vez, só o que mudou. `.git`, `.hg`, `.svn`, `node_modules`, ambientes virtuais (incluindo pastas que contêm `pyvenv.cfg` ou um diretório `conda-meta/`), caches, `.ssh`, `.aws` e arquivos chamados `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`, `.netrc`, `.npmrc` ou `.pypirc` ficam de fora. Outros arquivos de segredo ou chave são enviados, a menos que estejam listados em um arquivo `.runthereignore`.
+- **O que é enviado:** a pasta atual; depois da primeira vez, só o que mudou. `.git`, `.hg`, `.svn`, `node_modules`, ambientes virtuais (incluindo pastas que contêm `pyvenv.cfg` ou um diretório `conda-meta/`), caches, `.ssh`, `.aws` e arquivos chamados `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`, `*.p12`, `*.pfx`, `*.ppk`, `.netrc`, `.npmrc` ou `.pypirc` ficam de fora. Outros arquivos de segredo ou chave são enviados, a menos que estejam listados em um arquivo `.runthereignore`.
 - **O que volta:** só o que você pedir. Um arquivo que você mesmo alterou nesse meio-tempo não é sobrescrito.
 - **Software:** os jobs usam o que está instalado no worker. Ative um ambiente virtual *antes* do `runthere serve`, ou [use Docker](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#run-jobs-in-docker).
 - **Ctrl+C** cancela o job, e avisa se não conseguir alcançar o worker para fazer isso. Uma conexão perdida não cancela.

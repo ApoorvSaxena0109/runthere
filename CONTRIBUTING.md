@@ -170,7 +170,7 @@ A new language is one more entry in `LANGUAGES` in `i18n/check_translations.py`,
 
 ## Type and shell checks
 
-CI also checks the types of some modules and lints the shell scripts. To run the type check as the `typecheck` job does, in your environment:
+CI also checks the types of some modules, lints the Python code for unused names and similar mistakes, and lints the shell scripts. To run the type check as the `typecheck` job does, in your environment:
 
 ```bash
 python -m pip install mypy==1.19.1
@@ -178,6 +178,13 @@ python -m mypy src/runthere/access.py src/runthere/records.py src/runthere/repor
 ```
 
 With uv, use `uv pip install` for the first line. CI runs it with Python 3.9.
+
+To lint the Python code as the `package` job does:
+
+```bash
+python -m pip install ruff==0.15.7
+python -m ruff check
+```
 
 For the shell scripts, install [ShellCheck](https://www.shellcheck.net/) and run what the `package` job runs:
 
@@ -200,7 +207,7 @@ Out of scope for now: an MCP server, splitting one job across several workers, a
 
 ## Pull requests
 
-Create a branch from `main` in your fork and open a pull request against `main`. Say what changes, why, and how you tested it, including the operating system. CI runs the tests on Linux and macOS with each supported Python version, runs the client's tests on Windows, checks types (the `typecheck` job), and builds and checks the package, shell scripts included. All of it has to pass. On your first pull request from a fork, CI does not start until a maintainer approves it; until then it shows as waiting for approval, which does not mean that anything is wrong.
+Create a branch from `main` in your fork and open a pull request against `main`. Say what changes, why, and how you tested it, including the operating system. CI runs the tests on Linux and macOS with each supported Python version, runs the client's tests on Windows, checks types (the `typecheck` job), lints the Python code, and builds and checks the package, shell scripts included. All of it has to pass. On your first pull request from a fork, CI does not start until a maintainer approves it; until then it shows as waiting for approval, which does not mean that anything is wrong.
 
 ## Releases
 

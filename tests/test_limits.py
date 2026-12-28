@@ -13,7 +13,6 @@ from unittest import mock
 from workercase import WorkerCase
 
 from runthere import RunthereError, check, cli, jobs, limits, service
-from runthere.client import Worker
 from runthere.limits import Limits
 
 PYTHON = sys.executable
@@ -81,7 +80,8 @@ class OutputTests(JobCase):
     def test_what_a_job_leaves_behind_does_not_hold_it_open(self):
         began = time.monotonic()
         job, log = self.run_job(["sh", "-c", "sleep 30 & echo done"])
-        self.assertEqual((job["state"], log), ("succeeded", b"done\n"))
+        self.assertEqual((job["state"], log), ("succeeded", b"done\nrunthere: processes the job "
+                                               b"left running were stopped when it ended\n"))
         self.assertLess(time.monotonic() - began, 15)
 
 

@@ -14,13 +14,12 @@ import unittest
 from unittest import mock
 
 import test_windows as windows
+from commandcase import JsonCase, ResultCommandCase
 from helpers import free_port
-from test_next import JsonCase
-from test_results_cli import ResultCommandCase
 from workercase import WorkerCase
 
-from runthere import (RunthereError, cli, download, portable, records, remote, report, security,
-                      system, workspace)
+from runthere import (RunthereError, cli, download, hosts, portable, records, remote, report,
+                      security, system, workspace)
 from runthere.jobs import FINISHED
 from runthere.server import WorkerServer
 
@@ -171,6 +170,56 @@ class ReplacedWorkerTests(WorkerCase):
             self.assertIn(expected, second)
         self.assertNotIn("rt_", second)
         self.assertNotIn("revoke", self.pair_as_box(other))  # the same machine again
+
+    def pair_again(self, server) -> str:
+        """As the certificate error leads to: `pair` with what `serve` shows, and no name."""
+        said = io.StringIO()
+        words = ["pair", "--ip", "127.0.0.1", "--port", str(server.server_address[1]),
+                 "--code", server.auth.create_code()]
+        with contextlib.redirect_stderr(said), contextlib.redirect_stdout(said):
+            self.assertEqual(cli.main(words), 0, said.getvalue())
+        return said.getvalue()
+
+    def reset(self) -> None:
+        """What a client sees after `worker reset`: another certificate at the same address."""
+        with hosts.changing_hosts() as config:
+            entry = config["hosts"]["box"]
+            details = security.decode_token(entry["token"])
+            entry["token"] = security.encode_token(details["host"], details["port"], "00" * 32,
+                                                   details["secret"])
+
+    def test_the_certificate_error_names_the_worker_and_the_command(self):
+        self.pair_as_box(self.server)
+        self.reset()
+        config = hosts.load_hosts()
+        with self.assertRaisesRegex(RunthereError, "certificate does not match") as caught:
+            cli.saved_worker(config, "box").status()
+        message = str(caught.exception)
+        self.assertEqual(caught.exception.kind, "certificate")
+        self.assertIn("Find out which before pairing again", message)
+        self.assertIn("To pair the saved worker 'box' again after that: "
+                      "`runthere pair --name box`", message)
+
+    def test_a_pairing_next_to_a_dead_entry_says_how_to_replace_it(self):
+        self.pair_as_box(self.server)
+        self.reset()
+        said = self.pair_again(self.server)
+        name = next(name for name in hosts.load_hosts()["hosts"] if name != "box")
+        self.assertIn("'box' is saved at this address with another certificate", said)
+        self.assertIn(f"`runthere use {name}`, then `runthere forget box`", said)
+        self.assertIn(f"runthere run --host {name} -- uname -n", said)
+        self.assertEqual(hosts.load_hosts()["default"], "box")  # never replaced unasked
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(cli.main(["use", name]), 0)
+            self.assertEqual(cli.main(["forget", "box"]), 0)
+        config = hosts.load_hosts()
+        self.assertEqual((list(config["hosts"]), config["default"]), ([name], name))
+        cli.saved_worker(config, name).status()
+
+    def test_a_worker_at_another_address_is_not_called_left_behind(self):
+        self.pair_as_box(self.server)
+        said = self.pair_again(second_server(self))
+        self.assertNotIn("saved at this address", said)
 
     def test_without_the_token_id_the_command_that_lists_them_is_named(self):
         old = security.encode_token("10.0.0.1", 7722, "aa" * 32, "old-secret")

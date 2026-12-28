@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "runthere"
-version = "0.1.3"
+version = "0.1.4"
 description = "Give your coding agent a second computer: run its tests and builds on another machine you own."
 readme = "README.md"
 license = "Apache-2.0"
@@ -55,3 +55,6 @@ runthere = ["SKILL.md", "tools.sh"]
 python_version = "3.9"
 follow_imports = "silent"
 check_untyped_defs = true
+
+[tool.ruff.lint]
+select = ["F"]
