@@ -341,10 +341,10 @@ Each Docker job starts a fresh container, and the container is removed when the 
 
 - The uploaded project is mounted read-write at `/work`, and `/work` is the command's working directory, so relative paths behave as they do in the project root.
 - Your cache folder is mounted read-write at `/cache`, and `RUNTHERE_CACHE` is set to `/cache`. Unlike the rest of the container filesystem, `/cache` persists between jobs.
-- The command runs as the worker user's uid and gid, not as root, with all Linux capabilities dropped and `no-new-privileges` set. `HOME` is `/tmp`.
+- The command runs as the worker user's uid and gid, so it is root only if `runthere serve` itself runs as root, with all Linux capabilities dropped and `no-new-privileges` set. `HOME` is `/tmp`.
 - runthere sets `RUNTHERE_JOB_ID`, `RUNTHERE_CACHE`, `HOME` and `PYTHONUNBUFFERED=1`. The worker's other environment variables are not copied in; pass what a job needs with `--env`, as in the example below. Variables baked into the image still apply unless `--env` overrides them.
 - No ports are published, the Docker socket is not mounted, and no other host folders are mounted. Standard input is not attached, so a job cannot read interactive input.
-- Memory, CPU and process limits apply when the worker was started with `--max-memory`, `--max-cpus` or `--max-pids`; see [the reference](reference.md).
+- Memory and CPU limits apply when the worker was started with `--max-memory-mb` (which takes megabytes) or `--max-cpus`; see [the reference](reference.md).
 
 Point a tool's own cache at `/cache` so downloads survive between jobs. For example, to keep Hugging Face downloads:
 
