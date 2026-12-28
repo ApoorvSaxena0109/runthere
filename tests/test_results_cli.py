@@ -4,50 +4,15 @@ import json
 import os
 import re
 import shlex
-import subprocess
-import sys
 import threading
 import unittest
 from unittest import mock
 
-from helpers import environment, free_port
-from workercase import WorkerCase
+from commandcase import ResultCommandCase
+from helpers import free_port
 
 from runthere import cli, security
 from runthere.server import WorkerServer
-
-
-class ResultCommandCase(WorkerCase):
-    def setUp(self):
-        super().setUp()
-        self.user_home = self.root / "user"
-        self.user_home.mkdir()
-        self.login("box", self.server)
-
-    def login(self, name, server):
-        secret = server.auth.issue(name)[1]
-        token = security.encode_token("127.0.0.1", server.server_address[1], server.fingerprint,
-                                      secret)
-        self.ok("login", "--name", name, stdin=token)
-
-    def cli(self, *args, stdin="", cwd=None, env=None):
-        return subprocess.run(
-            [sys.executable, "-m", "runthere", *args], cwd=cwd or self.project, input=stdin,
-            env=environment(self.root / "home", HOME=str(self.user_home), **(env or {})),
-            capture_output=True, text=True, timeout=60,
-        )
-
-    def ok(self, *args, **kwargs) -> str:
-        result = self.cli(*args, **kwargs)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        return result.stdout
-
-    def run_job(self, script, *options):
-        """`runthere run` to the end; the result and the job ID."""
-        result = self.cli("run", *options, "--", "sh", "-c", script)
-        found = re.search(r"job ([0-9a-f]{12}) on", result.stderr)
-        self.assertTrue(found, result.stderr)
-        return result, found[1]
 
 
 class JobOutputTests(ResultCommandCase):
