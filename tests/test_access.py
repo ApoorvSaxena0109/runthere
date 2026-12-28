@@ -468,7 +468,7 @@ class RevokeArgumentTests(unittest.TestCase):
             code = cli.main(["revoke", *argv])
         return code, out.getvalue(), err.getvalue()
 
-    def test_revoke_requires_either_token_id_or_all(self):
+    def test_revoke_requires_one_way_to_choose_tokens(self):
         with tempfile.TemporaryDirectory() as temporary:
             home = Path(temporary).resolve()
             server_dir = home / "server"
@@ -477,13 +477,11 @@ class RevokeArgumentTests(unittest.TestCase):
             token_id, secret, _ = auth.issue("laptop")
             code_value = auth.create_code(120)
 
-            code, _, err = self._run_revoke(home)
-            self.assertEqual(code, 125)
-            self.assertIn("give one token ID, or --all", err)
-
-            code, _, err = self._run_revoke(home, token_id, "--all")
-            self.assertEqual(code, 125)
-            self.assertIn("give one token ID, or --all", err)
+            for argv in ((), (token_id, "--all"), (token_id, "--expired"), ("--all", "--expired")):
+                with self.subTest(argv=argv):
+                    code, _, err = self._run_revoke(home, *argv)
+                    self.assertEqual(code, 125)
+                    self.assertIn("give token IDs, --expired or --all", err)
 
             # Tokens must remain valid and the waiting pairing code must stay open.
             self.assertEqual(auth.authenticate(secret), token_id)
@@ -493,6 +491,19 @@ class RevokeArgumentTests(unittest.TestCase):
             proof = security.pairing_proof("client", code_value, FINGERPRINT, nonce)
             redeemed = auth.redeem(proof, nonce, FINGERPRINT, "second")
             self.assertTrue(redeemed["token_id"])
+
+    def test_several_ids_and_an_unknown_one(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            home = Path(temporary).resolve()
+            (home / "server").mkdir(parents=True)
+            auth = WorkerAuth(home / "server")
+            first, second, kept = (auth.issue(name)[0] for name in ("one", "two", "three"))
+            code, _, err = self._run_revoke(home, first, "nope", second, first)
+            self.assertEqual(code, 125)
+            self.assertIn("no token with ID nope", err)
+            for token_id in (first, second):
+                self.assertEqual(err.count(f"Revoked {token_id}."), 1)
+            self.assertEqual(list(auth.list_tokens()), [kept])
 
 
 if __name__ == "__main__":
