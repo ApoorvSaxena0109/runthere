@@ -10,6 +10,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 - On Windows, `runthere run` warns when a script in the command uses UTF-16 or starts with a UTF-8 byte order mark.
 - `runthere rm --finished` removes every finished job on the chosen worker, leaving queued and running jobs alone ([#47](https://github.com/ApoorvSaxena0109/runthere/issues/47)).
 - Schedule an automatic worker resume with `runthere worker pause --for 2h` ([#167](https://github.com/ApoorvSaxena0109/runthere/issues/167)).
+- Leave DSA/ECDSA private keys and `.p12`, `.pfx` and `.ppk` files out of project uploads and changed-file downloads ([#24](https://github.com/ApoorvSaxena0109/runthere/issues/24)).
 - `runthere check` says when an installed copy of the agent skill is out of date, and how to update it ([#95](https://github.com/ApoorvSaxena0109/runthere/issues/95)). Thanks to [sws168](https://github.com/sws168) ([#287](https://github.com/ApoorvSaxena0109/runthere/pull/287)).
 - Examples of an incremental `make` build in a retained workspace ([#69](https://github.com/ApoorvSaxena0109/runthere/issues/69)). Thanks to [leofratu](https://github.com/leofratu) ([#292](https://github.com/ApoorvSaxena0109/runthere/pull/292)).
 - An example of reusing an offline Python environment on the worker ([#94](https://github.com/ApoorvSaxena0109/runthere/issues/94)). Thanks to [sws168](https://github.com/sws168) ([#289](https://github.com/ApoorvSaxena0109/runthere/pull/289)).
