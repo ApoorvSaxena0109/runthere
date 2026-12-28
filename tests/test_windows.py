@@ -657,8 +657,8 @@ class ConnectionAdviceTests(unittest.TestCase):
                 connect.assert_called_once()
                 self.assertEqual((code, out.getvalue()), (125, ""))
                 self.assertEqual(err.getvalue().splitlines()[-1],
-                                 f"Pairing code shown on that machine: runthere: cannot reach "
-                                 f"worker.invalid:7812 ({reason}). {advice}")
+                                 f"runthere: cannot reach worker.invalid:7812 ({reason}). "
+                                 f"{advice}")
 
 
 class WorkerCommandTests(unittest.TestCase):
