@@ -98,7 +98,7 @@ The owner's view of the worker, and the controls. These act on the files of the 
 | `runthere worker status` | Whether `serve` runs, whether it is paused, whether a pairing code is open (never the code), tokens, unfinished jobs with their commands, and disk use. `--json` prints it in the [usual envelope](#output-for-programs), under `data` |
 | `runthere worker pause` | Refuse new jobs and uploads, and start nothing that is waiting. `--now` also cancels the running jobs. The pause lasts until `resume`, also across restarts. Use `--for 2h` to resume automatically after two hours (`s`, `m`, `h` or `d`). `worker status` reports the end time, as `data.paused.until` in JSON. Pairing stays possible, and finished results can still be downloaded |
 | `runthere worker resume` | Accept and start jobs again |
-| `runthere worker cancel ID` or `--all` | Cancel a job, or every running and queued one, whoever sent it |
+| `runthere worker cancel ID`, `--all` or `--token ID` | Cancel one job, every running and queued job, or every running and queued job from one token |
 | `runthere worker stop` | Shut `serve` down, cancelling what runs. Waits up to 30 seconds |
 | `runthere worker log` | The last 40 events: pairings, jobs, cancellations, pauses, revocations. `--tail N` for more or fewer |
 | `runthere worker clean` | Free disk space. Shows the sizes, then deletes on a typed `yes`: finished jobs with their results and output, job caches, [workspaces](#keeping-a-workspace) and uploaded files. `--keep-cache` leaves the caches and workspaces |

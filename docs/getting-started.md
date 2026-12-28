@@ -408,7 +408,7 @@ runthere worker status          # is it shared, is a pairing code open, who hold
 runthere worker pause           # accept and start nothing new; running jobs carry on
 runthere worker pause --now     # the same, and cancel the running jobs
 runthere worker resume
-runthere worker cancel <job-id> # or --all
+runthere worker cancel <job-id> # or --all, or --token <token-id>
 runthere worker stop            # shut down without finding the window it runs in
 runthere worker log             # pairings, jobs, cancellations, pauses
 ```
