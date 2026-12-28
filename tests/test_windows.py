@@ -13,6 +13,7 @@ import json
 import os
 import shlex
 import re
+import socket
 import subprocess
 import sys
 import tempfile
@@ -619,6 +620,45 @@ class OutputEncodingTests(unittest.TestCase):
             self.assertEqual(cli.main(["serve"]), 125)
             self.assertEqual(out.encoding, "cp1252")
             self.assertEqual(err.encoding, "utf-8")
+
+
+class ConnectionAdviceTests(unittest.TestCase):
+    def test_pair_explains_connection_failures(self):
+        home = temporary_directory(self)
+        cases = (
+            (socket.gaierror(socket.EAI_NONAME, "name lookup failed"), "name lookup failed",
+             "Check that you are on the worker's network or VPN. "
+             "Check the worker's name or use its IP address."),
+            (ConnectionRefusedError("connection refused"), "connection refused",
+             "Nothing accepted the connection on TCP port 7812. "
+             "Check that `runthere serve` is running on the worker. "
+             "If you connect through `runthere tunnel`, "
+             "check that the tunnel is running on this machine."),
+            (socket.timeout("socket timed out"), "socket timed out",
+             "Check that the worker is awake and that `runthere serve` is running there. "
+             "Check that the worker's firewall allows TCP port 7812 and that the two machines "
+             "can see each other (same network, VPN or `runthere tunnel`)."),
+            (TimeoutError("connection timed out"), "connection timed out",
+             "Check that the worker is awake and that `runthere serve` is running there. "
+             "Check that the worker's firewall allows TCP port 7812 and that the two machines "
+             "can see each other (same network, VPN or `runthere tunnel`)."),
+            (OSError("other network error"), "other network error",
+             "Check that `runthere serve` is running there, that its firewall allows TCP port 7812 "
+             "and that the two machines can see each other (same network, VPN or `runthere tunnel`)."),
+        )
+        for error, reason, advice in cases:
+            with self.subTest(reason=reason), \
+                    mock.patch.dict(os.environ, {"RUNTHERE_HOME": str(home)}), \
+                    mock.patch.object(socket, "create_connection", side_effect=error) as connect, \
+                    mock.patch.object(sys, "stdin", io.StringIO("AAAA-AAAA\n")), \
+                    mock.patch.object(sys, "stdout", io.StringIO()) as out, \
+                    mock.patch.object(sys, "stderr", io.StringIO()) as err:
+                code = cli.main(["pair", "--ip", "worker.invalid", "--port", "7812"])
+                connect.assert_called_once()
+                self.assertEqual((code, out.getvalue()), (125, ""))
+                self.assertEqual(err.getvalue().splitlines()[-1],
+                                 f"runthere: cannot reach worker.invalid:7812 ({reason}). "
+                                 f"{advice}")
 
 
 class WorkerCommandTests(unittest.TestCase):
