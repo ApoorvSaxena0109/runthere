@@ -13,14 +13,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from commandcase import CLOSED_TOKEN, ResultCommandCase
 from helpers import environment, free_port
-from test_results_cli import ResultCommandCase
 from workercase import WorkerCase
 
-from runthere import RunthereError, __version__, check, limits, security, system
+from runthere import RunthereError, __version__, check, limits, system
 from runthere.server import WorkerServer
-
-CLOSED_TOKEN = security.encode_token("127.0.0.1", 9, "00" * 32, "nobody-listens")
 
 
 def script(path: Path, body: str) -> None:

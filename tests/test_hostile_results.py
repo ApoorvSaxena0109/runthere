@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 
 from test_results import JobCase
-from test_results_cli import ResultCommandCase
+from commandcase import ResultCommandCase
 from workercase import sha
 
 from runthere import RunthereError, blobs, client, download, records

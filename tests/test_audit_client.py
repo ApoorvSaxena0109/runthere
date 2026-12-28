@@ -10,9 +10,8 @@ import types
 import unittest
 from unittest import mock
 
+from commandcase import JsonCase, ResultCommandCase
 from helpers import environment, free_port
-from test_next import JsonCase
-from test_results_cli import ResultCommandCase
 from workercase import WorkerCase
 
 from runthere import RunthereError, cli, portable, remote
