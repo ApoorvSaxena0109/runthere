@@ -22,7 +22,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from runthere import RunthereError, service
+from runthere import RunthereError, cli, service
 from runthere import limits as bounds
 from helpers import free_port
 
@@ -778,6 +778,29 @@ class LinuxTests(ServiceCase):
         self.assertEqual(self.state()["enabled"], [])
         self.assertFalse(self.state()["active"]["runthere.service"])
 
+    def test_status_reports_installed_job_settings(self):
+        limits = bounds.Limits(nice=3, max_timeout=600, allow_battery=False)
+        self.install(slots=3, docker="img", docker_gpus=True, docker_network="none",
+                     limits=limits)
+        with mock.patch.object(service, "Host", return_value=self.host), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(cli.main(["service", "status", "--json"]), 0)
+        status = json.loads(out.getvalue())["data"]
+        self.assertEqual((status["slots"], status["docker"], status["docker_network"],
+                          status["docker_gpus"], status["limits"]),
+                         (3, "img", "none", True, limits.public()))
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(service.show_status(self.host), 0)
+        for value in ("3 job(s) at once", "Docker image img", "network: none",
+                      "GPUs: yes", limits.summary()):
+            self.assertIn(value, out.getvalue())
+
+        (self.server / "service.json").write_text("{}")
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(service.show_status(self.host), 0)
+        self.assertNotIn("Jobs run", out.getvalue())
+        self.assertNotIn("Limits", out.getvalue())
+
     def test_status(self):
         status = service.gather_status(self.host)
         self.assertEqual((status["installed"], status["running"]), (False, False))
@@ -790,6 +813,8 @@ class LinuxTests(ServiceCase):
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(service.show_status(self.host), 0)
         self.assertIn("runthere service: running", out.getvalue())
+        self.assertIn("on the host", out.getvalue())
+        self.assertNotIn("GPUs:", out.getvalue())
         self.assertEqual(json.loads(json.dumps(service.gather_status(self.host)))["port"],
                          self.port)
 
