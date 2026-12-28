@@ -135,9 +135,11 @@ class SuggestionTests(unittest.TestCase):
                                       output=[], changed=False, command=["--", "true"],
                                       env_file=path)
             suggestion = report._run_command(args, None)
-            expected = portable.join_command([
-                "--env-file", portable.typed_path(os.path.abspath(path))])
-            self.assertIn(expected, suggestion)
+            words = shlex.split(suggestion)
+            suggested_path = words[words.index("--env-file") + 1]
+            self.assertTrue(os.path.isabs(suggested_path))
+            self.assertEqual(os.path.normcase(os.path.realpath(suggested_path)),
+                             os.path.normcase(os.path.realpath(path)))
 
 
 @unittest.skipIf(os.name == "nt", "the worker needs Linux or macOS")
