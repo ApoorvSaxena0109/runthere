@@ -187,7 +187,7 @@ In order: it reads what is on the other machine; shows what it will do; installs
 | Option | Meaning |
 |---|---|
 | `--name NAME` | What to call the saved worker (default: its hostname) |
-| `--ip ADDRESS` | Address to reach the worker at. By default the host name `ssh -G` gives for the target, then the address the SSH connection arrived at |
+| `--ip ADDRESS` | Address to reach the worker at. By default, setup tries the host name `ssh -G` gives for the target, then the address the SSH connection arrived at, then the specific address or host name the worker listens on, if it is neither a wildcard nor a loopback address |
 | `--port`, `--boot`, `--docker IMAGE` | Passed to `service install`, when a service is installed. If the background service is already serving without what you ask for, `setup` installs it again; a `serve` started in a terminal cannot be changed, so `setup` stops |
 | `--no-service` | Install no background service |
 | `--source SPEC` | What `uv` or `pipx` installs there. Default: the latest release on PyPI (runthere 0.1.0 installs the newest code on GitHub; pass `--source runthere` there for the release). For the newest code, pass `--source git+https://github.com/ApoorvSaxena0109/runthere`, which needs git on that machine |

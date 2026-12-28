@@ -25,7 +25,7 @@ from unittest import mock
 
 import runthere
 from runthere import (RunthereError, agent, blobs, cli, download, jobs, limits, manifest, portable,
-                      processes, report, results, store, system)
+                      processes, remote, report, results, security, store, system)
 from runthere import report as report_module
 from runthere.server import WorkerServer
 
@@ -678,6 +678,98 @@ def stand_in_for_posix(case: unittest.TestCase) -> None:
 def python(source: str) -> list:
     """A job command that means the same on every system."""
     return ["--", sys.executable, "-c", textwrap.dedent(source)]
+
+
+class SetupAddressTests(unittest.TestCase):
+    def setUp(self):
+        self.ssh = mock.Mock(spec=remote.Ssh)
+        self.ssh.hostname.return_value = "box.example"
+        self.pair = mock.Mock()
+        self.answer = "yes"
+
+    def setup_(self, bind, *options):
+        token = security.encode_token("box.example", 7723, "0" * 64, "test-secret")
+        config = {"default": "box", "hosts": {"box": {"token": token}}}
+        status = {"data": {"serving": True, "server": {"bind": bind, "port": 7723}}}
+        self.ssh.script.side_effect = [
+            f"os=Linux\nrunthere=/r\nstatus={json.dumps(status)}\nserver_ip=192.0.2.1",
+            "Pairing code: 1234-5678",
+        ]
+        with mock.patch.object(remote, "Ssh", return_value=self.ssh), \
+                mock.patch.object(remote, "_interactive", return_value=True), \
+                mock.patch.object(remote, "_ask", return_value=self.answer), \
+                mock.patch.object(cli, "load_hosts", return_value=config), \
+                mock.patch.object(cli, "client_secret", return_value="test-secret"), \
+                mock.patch.object(cli, "pair_and_save", self.pair), \
+                mock.patch.dict(os.environ, {"RUNTHERE_JOB_ID": ""}), \
+                mock.patch.object(sys, "stderr", new_callable=io.StringIO) as errors:
+            code = cli.main(["setup", "me@box", *options])
+        return code, errors.getvalue()
+
+    def attempted(self):
+        return [call.args[0] for call in self.pair.call_args_list]
+
+    def test_setup_falls_back_to_the_workers_bound_address(self):
+        for bound in ("192.0.2.2", "worker.vpn.example."):
+            with self.subTest(bound=bound):
+                self.pair.reset_mock()
+
+                def pair(address, port, code, label, secret, name):
+                    if address != bound:
+                        raise RunthereError("unreachable", "unreachable")
+                    self.assertEqual((port, code, secret), (7723, "1234-5678", "test-secret"))
+                    return "box", None, {}
+
+                self.pair.side_effect = pair
+                code, errors = self.setup_(bound)
+                self.assertEqual(code, 0, errors)
+                self.assertEqual(self.attempted(), ["box.example", "192.0.2.1", bound])
+
+    def test_setup_keeps_existing_successful_addresses_first(self):
+        self.pair.return_value = ("box", None, {})
+        code, errors = self.setup_("192.0.2.2")
+        self.assertEqual(code, 0, errors)
+        self.assertEqual(self.attempted(), ["box.example"])
+
+    def test_setup_tries_only_the_explicit_address_when_given(self):
+        self.pair.side_effect = RunthereError("unreachable", "unreachable")
+        code, _ = self.setup_("192.0.2.2", "--ip", "192.0.2.3")
+        self.assertEqual(code, 125)
+        self.assertEqual(self.attempted(), ["192.0.2.3"])
+        self.ssh.hostname.assert_not_called()
+
+    def test_setup_does_not_add_an_unusable_bind_address(self):
+        self.pair.side_effect = RunthereError("unreachable", "unreachable")
+        for bind in (None, "", "0.0.0.0", "::", "::1", "localhost", "LocalHost.",
+                     "127.0.0.2", "::ffff:127.0.0.2", "127.1", "0", "bad..example",
+                     "https://worker.example", "worker.example:7723"):
+            with self.subTest(bind=bind):
+                self.pair.reset_mock()
+                code, errors = self.setup_(bind)
+                self.assertEqual(code, 125)
+                if bind in ("localhost", "127.0.0.2", "127.1"):
+                    self.assertIn("listens to that machine only", errors)
+                    self.pair.assert_not_called()
+                else:
+                    self.assertEqual(self.attempted(), ["box.example", "192.0.2.1"])
+
+    def test_setup_does_not_retry_after_an_identity_error(self):
+        self.pair.side_effect = [
+            RunthereError("unreachable", "unreachable"),
+            RunthereError("wrong certificate", "certificate"),
+        ]
+        code, errors = self.setup_("192.0.2.2")
+        self.assertEqual(code, 125)
+        self.assertIn("wrong certificate", errors)
+        self.assertEqual(self.attempted(), ["box.example", "192.0.2.1"])
+
+    def test_setup_does_not_pair_without_confirmation(self):
+        self.answer = "no"
+        code, errors = self.setup_("192.0.2.2")
+        self.assertEqual(code, 125)
+        self.assertIn("Nothing was changed", errors)
+        self.ssh.script.assert_called_once_with(remote.PROBE)
+        self.pair.assert_not_called()
 
 
 class ClientCommandTests(unittest.TestCase):

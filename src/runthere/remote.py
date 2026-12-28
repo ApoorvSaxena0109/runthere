@@ -12,6 +12,7 @@ background service asks its own question there before it is installed.
 from __future__ import annotations
 
 import contextlib
+import ipaddress
 import json
 import os
 import re
@@ -131,8 +132,9 @@ def _server(there: dict) -> dict | None:
             return None
         server = data["server"] or {}
         port = server.get("port")
+        bind = server.get("bind")
         return {"port": port if type(port) is int else DEFAULT_PORT,
-                "bind": str(server.get("bind", "")), "service": bool(data.get("service"))}
+                "bind": bind if isinstance(bind, str) else "", "service": bool(data.get("service"))}
     except (ValueError, KeyError, TypeError, AttributeError):
         return None
 
@@ -215,6 +217,28 @@ def _later(args) -> None:
     cli.say(f"To finish: run `{serve}` on {args.target}, then `runthere pair` here.")
 
 
+def _usable_bind(bind: str) -> bool:
+    try:
+        address = ipaddress.ip_address(bind)
+    except ValueError:
+        try:
+            host = bind.encode("idna").decode("ascii").removesuffix(".")
+        except UnicodeError:
+            return False
+        label = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+        if host.lower() == "localhost" or len(host) > 253:
+            return False
+        if not all(re.fullmatch(label, part) for part in host.split(".")):
+            return False
+        try:
+            address = ipaddress.IPv4Address(socket.inet_aton(host))
+        except OSError:
+            return True
+    if isinstance(address, ipaddress.IPv6Address):
+        address = address.ipv4_mapped or address
+    return not (address.is_unspecified or address.is_loopback)
+
+
 def _pair(args, ssh: Ssh, there: dict, server: dict) -> int:
     program = shlex.quote(there["runthere"])
     said = ssh.script(_PATH + f"{program} code --code-ttl {CODE_SECONDS} 2>&1\n")
@@ -224,11 +248,13 @@ def _pair(args, ssh: Ssh, there: dict, server: dict) -> int:
                             f"{download.printable(said.strip())[-300:]}")
     terms = re.search(r"Whoever pairs with it gets access that (.+)\.", said)
 
+    bind = server["bind"]
     addresses = [args.ip] if args.ip else [ssh.hostname(), there.get("server_ip")]
+    if not args.ip and _usable_bind(bind):
+        addresses.append(bind)
     addresses = list(dict.fromkeys(a for a in addresses if a))
     if not addresses:
         raise RunthereError("could not tell which address to use; give it with --ip")
-    bind = server["bind"]
     if (bind == "localhost" or bind.startswith("127.")) and bind not in addresses:
         raise RunthereError(f"the worker on {args.target} listens to that machine only; use "
                             "`runthere tunnel` there, or serve on the network")
