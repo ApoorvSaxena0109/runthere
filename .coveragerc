@@ -2,3 +2,8 @@
 branch = True
 parallel = True
 source = runthere
+
+[paths]
+source =
+    src
+    */site-packages

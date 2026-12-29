@@ -175,6 +175,23 @@ class LiveTests(Live):
         self.until(lambda: self.state(second) == "succeeded")
         self.assertEqual(self.submit(client, ["true"])[0], 201)
 
+    def test_timed_pause_releases_pending_work(self):
+        client = self.worker()
+        first = self.start(client)
+        second = self.start(client, ["true"], state="queued")
+        code, _, said = invoke("pause", "--for", "2h")
+        self.assertEqual(code, 0, said)
+        report = json.loads(invoke("status", "--json")[1])["data"]["paused"]
+        self.assertEqual(report["until"] - report["since"], 7200)
+        self.assertIn("automatically resumes at", invoke("status")[1])
+        self.assertEqual(self.submit(client, ["echo", "blocked"])[0], 503)
+        self.assertEqual(invoke("cancel", first)[0], 0)
+
+        store.write_json(self.control.pause_path, {"since": report["since"] - 7200,
+                                                   "until": time.time() - 1})
+        self.until(lambda: self.state(second) == "succeeded")
+        self.assertEqual(self.submit(client, ["echo", "accepted"])[0], 201)
+
     def test_pause_now_cancels_what_runs_and_nothing_else(self):
         client = self.worker()
         first = self.start(client)
@@ -202,6 +219,45 @@ class LiveTests(Live):
         self.assertIn("already finished: cancelled", said)
         self.assertNotIn("requested", said)
         self.assertIn(("cancel", first), self.events())
+
+    def test_cancel_jobs_for_one_token_only(self):
+        first_client = self.worker()
+        other_client = self.worker()
+        first_token = self.server.auth.authenticate(first_client.secret, renew=False)
+        other_token = self.server.auth.authenticate(other_client.secret, renew=False)
+        self.assertNotEqual(first_token, other_token)
+
+        first_id = self.start(first_client)
+        second, reply2 = self.submit(first_client, ["true"])
+        self.assertEqual(second, 201)
+        other, reply3 = self.submit(other_client, ["sleep", "30"])
+        self.assertEqual(other, 201)
+        second_id, other_id = reply2["job"]["id"], reply3["job"]["id"]
+
+        code, _, said = invoke("cancel", "--token", first_token)
+        self.assertEqual(code, 0, said)
+        self.assertIn(f"Job {first_id}: cancelled", said)
+        self.assertIn(f"Job {second_id}: cancelled", said)
+        self.assertEqual(self.state(first_id), "cancelled")
+        self.assertEqual(self.state(second_id), "cancelled")
+        self.until(lambda: self.state(other_id) == "running")
+        self.assertEqual(self.state(other_id), "running")
+        self.assertTrue(self.server.auth.is_active(first_token))
+
+        self.assertEqual(invoke("cancel", other_id)[0], 0)
+        status, reply = self.submit(first_client, ["true"])
+        self.assertEqual(status, 201, reply)
+        self.until(lambda: self.state(reply["job"]["id"]) == "succeeded")
+
+    def test_cancel_with_an_unknown_token_fails(self):
+        code, _, said = invoke("cancel", "--token", "ffffffffffff")
+        self.assertEqual(code, 125)
+        self.assertIn("no token with ID ffffffffffff", said)
+
+    def test_cancel_token_requires_a_single_selection(self):
+        token_id = next(iter(self.server.auth.list_tokens()), "abcd1234")
+        self.assertEqual(invoke("cancel", "--token", token_id, "--all")[0], 125)
+        self.assertEqual(invoke("cancel", "aaaaaaaaaaaa", "--token", token_id)[0], 125)
 
     def test_stop_through_the_flag(self):
         client = self.worker()
@@ -233,6 +289,44 @@ class LiveTests(Live):
         self.assertNotIn("at next login", said)
         self.assertIn("starts at the next boot", said)
         self.assertIn("it starts again at boot", status)
+
+    def test_opening_a_pairing_code_is_logged_without_the_code(self):
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            self.assertEqual(cli.main(["code"]), 0)
+        code = store.read_json(self.server.auth.pairing_path, {})["code"]
+        self.assertIn(code, said.getvalue())
+        entries = self.control.read_log(100)[0]
+        self.assertEqual([e["event"] for e in entries], ["code-open"])
+        self.assertEqual(set(entries[0]), {"time", "event"})
+        raw = self.control.log_path.read_text()
+        self.assertNotIn(code, raw)
+        self.assertNotIn(code.replace("-", ""), raw)
+        self.assertIn("code-open", invoke("log")[1])
+
+    def test_only_successful_client_removal_is_logged(self):
+        client, stranger = self.worker(), self.worker()
+        running = self.start(client)
+        finished = self.start(client, ["true"], state="queued")
+        token_id = self.server.jobs.jobs[running]["token_id"]
+        with self.assertRaises(RunthereError):
+            client.remove(running)
+        client.cancel(running)
+        self.wait(client, running)
+        self.wait(client, finished)
+        with self.assertRaises(RunthereError):
+            stranger.remove(finished)
+        with mock.patch.object(self.server.jobs, "remove", return_value=False):
+            with self.assertRaises(RunthereError):
+                client.remove(finished)
+        self.assertFalse(any(e["event"] == "removed" for e in self.control.read_log(100)[0]))
+        self.assertEqual(client.remove(finished), {"removed": finished})
+        entries = [e for e in self.control.read_log(100)[0] if e["event"] == "removed"]
+        self.assertEqual(len(entries), 1)
+        self.assertEqual((entries[0]["job"], entries[0]["token"], entries[0]["by"]),
+                         (finished, token_id, "client"))
+        self.assertNotIn(client.secret, self.control.log_path.read_text())
+        text = invoke("log")[1]
+        self.assertIn(f"removed   job={finished} token={token_id} by=client", text)
 
     def test_the_log_tells_the_life_of_a_job(self):
         client = self.worker()
@@ -302,6 +396,40 @@ class FlagTests(unittest.TestCase):
         self.assertEqual(invoke("cancel", "../x")[0], 125)
         self.assertFalse(self.control.cancel_path.exists())
 
+    def test_timed_pause_is_loaded_from_disk_and_can_end_early(self):
+        code, _, said = invoke("pause", "--for", "15m")
+        self.assertEqual(code, 0, said)
+        restarted = owner.Control(self.directory)
+        pause = restarted.paused()
+        self.assertEqual(pause["until"] - pause["since"], 900)
+        self.assertEqual(invoke("resume")[0], 0)
+        self.assertIsNone(restarted.paused())
+
+        self.assertEqual(invoke("pause", "--for", "0s")[0], 2)
+        self.assertFalse(self.control.pause_path.exists())
+
+    def test_pause_now_keeps_an_existing_timer(self):
+        self.assertEqual(invoke("pause", "--for", "15m")[0], 0)
+        pause = self.control.paused()
+        self.assertEqual(invoke("pause", "--now")[0], 0)
+        self.assertEqual(self.control.paused(), pause)
+
+    def test_plain_pause_can_replace_a_timed_pause(self):
+        self.assertEqual(invoke("pause", "--for", "15m")[0], 0)
+        self.assertEqual(invoke("pause")[0], 0)
+        self.assertNotIn("until", self.control.paused())
+
+    def test_cleanup_has_its_own_pause_when_the_owners_timer_expires(self):
+        self.assertEqual(invoke("pause", "--for", "15m")[0], 0)
+        pause = self.control.paused()
+        self.assertTrue(self.control.pause_for_cleaning())
+        self.assertEqual(self.control.paused(), pause)
+        store.write_json(self.control.pause_path, {"since": pause["since"] - 900,
+                                                   "until": time.time() - 1})
+        self.assertIsNotNone(self.control.paused())
+        self.control.resume_after_cleaning()
+        self.assertIsNone(self.control.paused())
+
     def test_a_damaged_pause_flag_still_pauses(self):
         self.control.pause()
         self.control.pause_path.write_text('{"since": ')
@@ -320,6 +448,28 @@ class FlagTests(unittest.TestCase):
             self.assertTrue(self.control.is_serving())
             self.assertEqual(self.control.report()["server"]["port"], 7722)
         self.assertFalse(self.control.is_serving())
+
+    def test_status_shows_the_running_version_and_warns_on_mismatch(self):
+        path = self.control.running_path
+        path.write_text(json.dumps({"version": "0.0.0-old"}))
+        stopped = owner.render(self.control.report())
+        self.assertNotIn("0.0.0-old", stopped)
+        self.assertNotIn("restart", stopped)
+        with serve_lock(self.directory):
+            text = owner.render(self.control.report())
+            self.assertIn("0.0.0-old", text.splitlines()[0])
+            self.assertIn(owner.__version__, text)
+            self.assertIn("restart the worker", text)
+
+            self.control.mark_running("localhost", 7722)
+            current = owner.render(self.control.report())
+            self.assertIn(owner.__version__, current.splitlines()[0])
+            self.assertNotIn("restart", current)
+
+            path.write_text(json.dumps({"pid": 123}))
+            unknown = owner.render(self.control.report())
+            self.assertNotIn("version", unknown)
+            self.assertNotIn("restart", unknown)
 
     def test_a_probe_does_not_make_serve_think_another_runs(self):
         (self.directory / "serve.lock").touch()
@@ -470,6 +620,35 @@ class ReportTests(unittest.TestCase):
         self.assertIn("from 192.0.2.7", text)
         self.assertIn("Jobs: 1 running, 1 queued", text)
 
+    def test_report_counts_disk_by_token_and_counts_shared_store_once(self):
+        auth = WorkerAuth(self.directory)
+        first, _, _ = auth.issue("first")
+        second, _, _ = auth.issue("same computer again")
+        tokens = store.read_json(auth.tokens_path, {})
+        tokens[second]["store"] = first
+        store.write_json(auth.tokens_path, tokens)
+
+        (record(self.directory, "aaaaaaaaaaaa", token_id=first) / "work" / "file").write_bytes(
+            b"a" * 2048)
+        (record(self.directory, "bbbbbbbbbbbb", token_id=second) / "work" / "file").write_bytes(
+            b"b" * 4096)
+        for name, count in (("cache", 8192), ("blobs", 16384)):
+            folder = self.directory / name / first
+            folder.mkdir(parents=True)
+            (folder / "data").write_bytes(b"x" * count)
+        workspace = self.directory / "workspaces" / first / "project"
+        workspace.mkdir(parents=True)
+        (workspace / "file").write_bytes(b"w" * 32768)
+
+        report = self.control.report()
+        by_id = {token["id"]: token["disk"] for token in report["tokens"]}
+        self.assertGreaterEqual(by_id[first]["jobs"], 2048 + 32768)
+        self.assertGreaterEqual(by_id[second]["jobs"], 4096)
+        self.assertEqual(sum(disk["cache"] for disk in by_id.values()), 8192)
+        self.assertEqual(sum(disk["blobs"] for disk in by_id.values()), 16384)
+        self.assertIn("JOBS", owner.render(report))
+        self.assertIn("UPLOADS", owner.render(report))
+
     def test_only_a_live_code_counts_as_open(self):
         self.assertIsNone(self.control.pairing())
         WorkerAuth(self.directory).create_code(ttl=-1)
@@ -576,6 +755,15 @@ class LogTests(unittest.TestCase):
         self.assertEqual([json.loads(line)["event"] for line in lines], ["pause", "resume"])
         self.assertEqual(self.control.log_path.stat().st_mode & 0o777, 0o600)
 
+    def test_finished_jobs_ignores_a_non_string_state(self):
+        job_id = "a" * 12
+        self.control.log("finished", job=job_id, token="token", state="failed", exit_code=7)
+        with open(self.control.log_path, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps({"event": "finished", "job": job_id,
+                                     "state": ["failed"], "exit_code": 0}) + "\n")
+
+        self.assertEqual(self.control.finished_jobs()[job_id]["exit_code"], 7)
+
     def test_rotation_keeps_one_old_file(self):
         with mock.patch.object(owner, "LOG_BYTES", 2000):
             for number in range(200):
@@ -631,6 +819,36 @@ class LogTests(unittest.TestCase):
             code, _, said = invoke("log", "--tail", wrong)
             self.assertEqual(code, 2)
             self.assertIn("give a number, 1 or more", said)
+
+
+class ServeLockTests(unittest.TestCase):
+    def test_second_serve_is_refused_and_leaves_state_untouched(self):
+        import socket
+
+        isolate(self)
+        directory = store.server_dir()
+        sentinel_files = {
+            directory / "server.json": b'{"pid": 999999, "bind": "127.0.0.1", "port": 7722}\n',
+            directory / "events.log": b'{"event": "started"}\n',
+        }
+        for path, content in sentinel_files.items():
+            path.write_bytes(content)
+
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = str(sock.getsockname()[1])
+
+        with serve_lock(directory):
+            result = subprocess.run(
+                [sys.executable, "-m", "runthere", "serve", "--bind", "127.0.0.1",
+                 "--port", port, "--no-code", "--no-keep-awake", "--allow-battery"],
+                env=dict(os.environ), capture_output=True, text=True, timeout=15,
+            )
+
+        self.assertEqual(result.returncode, 125, result.stderr)
+        self.assertIn("`runthere serve` is already running on this machine", result.stderr)
+        for path, content in sentinel_files.items():
+            self.assertEqual(path.read_bytes(), content)
 
 
 if __name__ == "__main__":

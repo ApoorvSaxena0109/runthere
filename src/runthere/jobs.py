@@ -5,7 +5,6 @@ from __future__ import annotations
 import contextlib
 import itertools
 import os
-import queue
 import re
 import secrets
 import shutil
@@ -191,13 +190,19 @@ class JobManager:
         self.store_of = store_of or (lambda token_id: token_id)
         self.keeps_cache = keeps_cache or is_active
         self.lock = threading.RLock()
-        self.pending: queue.Queue = queue.Queue()
+        self.pending: dict[str, list[str]] = {}
+        self.ready_tokens: list[str] = []
+        self.ready_set: set[str] = set()
+        self.dispatching_tokens: set[str] = set()
+        self.last_served: dict[str, float] = {}
+        self.pending_condition = threading.Condition(self.lock)
         self.cancel_requested: set[str] = set()
         self.cancelled_by_owner: set[str] = set()
         self.closing = False
         self.tools_lock = threading.Lock()
         self.image_tools: tuple[str, dict] | None = None  # of the image with that ID
         self.control = owner.Control(self.root.parent)  # the owner's pause and log
+        self.control.clear_active_jobs()
         self.jobs = self._load()
         self.threads = [threading.Thread(target=self._work, daemon=True) for _ in range(slots)]
         for thread in self.threads:
@@ -205,6 +210,7 @@ class JobManager:
 
     def _load(self) -> dict:
         jobs = {}
+        finished = self.control.finished_jobs()
         for path in self.root.glob("*/job.json"):
             job_id = path.parent.name
             try:
@@ -216,16 +222,30 @@ class JobManager:
                 print(f"runthere: skipping a damaged job record: {path}", file=sys.stderr)
                 continue
             if job["state"] not in FINISHED:
-                self._stop_leftovers(job_id, job)
-                with contextlib.suppress(OSError):
-                    self._park(job)
-                began = "it never started" if job["started"] is None else "it had started"
-                self._note(job, "the worker stopped or restarted before this job finished; "
-                                + began)
-                job.update(state="lost", finished=time.time())
-                owner.note_job_state(self.control, job, {"state": "lost"})
-                with contextlib.suppress(OSError):
-                    self._save(job)
+                event = finished.get(job_id)
+                began = owner._number(job.get("started"))
+                if began is None:
+                    began = owner._number(job.get("created"))
+                ended = owner._number(event.get("time")) if event else None
+                code = event.get("exit_code") if event else None
+                recovered = (event and event.get("token") == job.get("token_id")
+                             and ended is not None and began is not None
+                             and ended >= began - 0.001 and type(code) is int)
+                if recovered:
+                    job.update(state=event["state"], exit_code=code, finished=ended)
+                    with contextlib.suppress(OSError):
+                        self._save(job)
+                else:
+                    self._stop_leftovers(job_id, job)
+                    with contextlib.suppress(OSError):
+                        self._park(job)
+                    began_text = "it never started" if job["started"] is None else "it had started"
+                    self._note(job, "the worker stopped or restarted before this job finished; "
+                                    + began_text)
+                    job.update(state="lost", finished=time.time())
+                    owner.note_job_state(self.control, job, {"state": "lost"})
+                    with contextlib.suppress(OSError):
+                        self._save(job)
             jobs[job_id] = job
         return jobs
 
@@ -431,12 +451,47 @@ class JobManager:
         return job
 
     def enqueue(self, job: dict) -> None:
-        with self.lock:
+        token_id = job["token_id"]
+        with self.pending_condition:
             if job["state"] != "uploading":  # cancelled while the upload was arriving
                 return
             with contextlib.suppress(OSError):  # disk full: run it anyway, from memory
                 self._update(job, state="queued")
-        self.pending.put(job["id"])
+            self.pending.setdefault(token_id, []).append(job["id"])
+            self._ready(token_id)
+            self.pending_condition.notify()
+
+    def _ready(self, token_id: str) -> None:
+        if (not self.closing and token_id in self.pending and token_id not in self.ready_set
+                and token_id not in self.dispatching_tokens):
+            self.ready_tokens.append(token_id)
+            self.ready_set.add(token_id)
+
+    def _take_pending(self) -> tuple[str | None, str | None]:
+        with self.pending_condition:
+            while not self.closing and not self.ready_tokens:
+                self.pending_condition.wait(0.2)
+            if self.closing:
+                return None, None
+            index = min(range(len(self.ready_tokens)),
+                        key=lambda n: self.last_served.get(self.ready_tokens[n], 0.0))
+            token_id = self.ready_tokens.pop(index)
+            self.ready_set.remove(token_id)
+            job_id = self.pending[token_id].pop(0)
+            if not self.pending[token_id]:
+                del self.pending[token_id]
+            self.dispatching_tokens.add(token_id)
+            return job_id, token_id
+
+    def _release_token(self, token_id: str, started: bool = False) -> None:
+        with self.pending_condition:
+            if token_id not in self.dispatching_tokens:
+                return
+            self.dispatching_tokens.remove(token_id)
+            if started:
+                self.last_served[token_id] = time.monotonic()
+            self._ready(token_id)
+            self.pending_condition.notify_all()
 
     def get(self, job_id: str, token_id: str, earlier: frozenset = frozenset()) -> dict | None:
         job = self.jobs.get(job_id)
@@ -511,19 +566,20 @@ class JobManager:
                 _delete(cache)
 
     def shutdown(self) -> None:
-        self.closing = True
+        with self.pending_condition:
+            self.closing = True
+            self.pending_condition.notify_all()
         deadline = time.monotonic() + SHUTDOWN_SECONDS
         for thread in self.threads:
             thread.join(timeout=max(0, deadline - time.monotonic()))
 
     def _work(self) -> None:
         while not self.closing:
+            job_id, token_id = self._take_pending()
+            if job_id is None:
+                return
             try:
-                job_id = self.pending.get(timeout=0.2)
-            except queue.Empty:
-                continue
-            try:
-                self._process(job_id)
+                self._process(job_id, token_id)
             except Exception as exc:  # a broken job must not take the queue down
                 try:
                     self._fail(job_id, exc)
@@ -532,26 +588,37 @@ class JobManager:
                     if job:
                         job.update(state="failed", exit_code=127, finished=time.time())
 
-    def _process(self, job_id: str) -> None:
+    def _process(self, job_id: str, token_id: str) -> None:
+        job = None
+        try:
+            job = self._start(job_id)
+        finally:
+            # Once only: as soon as this job has started, another thread may hold the token.
+            self._release_token(token_id, started=job is not None)
+        if job:
+            self._run(job)
+
+    def _start(self, job_id: str) -> dict | None:
+        """Mark the job running, or None if it must not start."""
         # While the owner has paused the worker, or it runs on a battery it must not use,
         # this thread holds the job it took.
         while True:
             if not owner.wait_until_resumed(self.control, lambda: self.closing):
-                return  # still queued
+                return None  # still queued
             if not self.holding_for_power():
                 break
             if self.closing:
-                return
+                return None
             time.sleep(0.2)
         with self.lock:
             job = self.jobs.get(job_id)
             if self.closing or not job or job["state"] != "queued":
-                return
+                return None
             if not self.is_active(job["token_id"]):
                 self._cancel_inactive(job)
-                return
+                return None
             self._update(job, state="running", started=time.time())
-        self._run(job)
+        return job
 
     def _fail(self, job_id: str, exc: Exception) -> None:
         job = self.jobs.get(job_id)
@@ -658,7 +725,7 @@ class JobManager:
                 outcome = self._supervise(job, process, stopped, work)
             finally:
                 try:
-                    self._clean_up(job, process)
+                    left_running = self._clean_up(job, process)
                 finally:
                     if keeper:
                         keeper.finish()
@@ -673,6 +740,8 @@ class JobManager:
         if not outcome and self.limits.memory_mb and code in (-signal.SIGKILL, 128 + signal.SIGKILL):
             stopped.append("the job was killed (SIGKILL). The worker's owner limits it to "
                            f"{self.limits.memory_mb} MB of memory, which may be why")
+        if left_running and not outcome:
+            self._note(job, "processes the job left running were stopped when it ended")
         for reason in stopped:
             self._say(job, reason)
         if self.docker_image and state == "failed" and code == 127:
@@ -700,9 +769,13 @@ class JobManager:
     def _note(self, job: dict, text: str) -> None:
         """A line of runthere's own in a job's output."""
         with contextlib.suppress(OSError):
-            with open(self.directory(job["id"]) / "output.log", "a", encoding="utf-8",
-                      errors="backslashreplace") as log:
-                log.write(f"runthere: {text}\n")
+            with open(self.directory(job["id"]) / "output.log", "a+b") as log:
+                separator = b""
+                if log.seek(0, os.SEEK_END):
+                    log.seek(-1, os.SEEK_END)
+                    if log.read(1) != b"\n":
+                        separator = b"\n"
+                log.write(separator + f"runthere: {text}\n".encode("utf-8", "backslashreplace"))
 
     def _changes_made(self, job: dict) -> dict | None:
         """The counts of what the job changed; None if they could not be worked out."""
@@ -772,11 +845,13 @@ class JobManager:
                 return
             time.sleep(0.1)
 
-    def _clean_up(self, job: dict, process: subprocess.Popen) -> None:
-        # Stop anything the job left running in the background.
+    def _clean_up(self, job: dict, process: subprocess.Popen) -> bool:
+        """Stop anything the job left running in the background; whether there was any."""
+        found = bool(processes.of_job(job["id"], process.pid))
         processes.kill_job(job["id"], process.pid)
         if self.docker_image and self.docker:
             self._docker_cleanup(["rm", "-f", f"runthere-{job['id']}"])
+        return found
 
 
 def env_file_problem(settings: dict) -> str | None:

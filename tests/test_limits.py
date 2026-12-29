@@ -13,7 +13,6 @@ from unittest import mock
 from workercase import WorkerCase
 
 from runthere import RunthereError, check, cli, jobs, limits, service
-from runthere.client import Worker
 from runthere.limits import Limits
 
 PYTHON = sys.executable
@@ -81,14 +80,19 @@ class OutputTests(JobCase):
     def test_what_a_job_leaves_behind_does_not_hold_it_open(self):
         began = time.monotonic()
         job, log = self.run_job(["sh", "-c", "sleep 30 & echo done"])
-        self.assertEqual((job["state"], log), ("succeeded", b"done\n"))
+        self.assertEqual((job["state"], log), ("succeeded", b"done\nrunthere: processes the job "
+                                               b"left running were stopped when it ended\n"))
         self.assertLess(time.monotonic() - began, 15)
 
 
 class PriorityTests(JobCase):
     def test_jobs_run_at_a_lower_priority(self):
         wanted = max(10, os.getpriority(os.PRIO_PROCESS, 0))
-        code = "import os, time; time.sleep(0.5); print(os.getpriority(os.PRIO_PROCESS, 0))"
+        # The worker lowers it after the job has started, later on a busy machine.
+        code = ("import os, time\nfor _ in range(100):\n"
+                "    seen = os.getpriority(os.PRIO_PROCESS, 0)\n"
+                f"    if seen == {wanted}: break\n"
+                "    time.sleep(0.1)\nprint(seen)")
         self.assertEqual(self.run_job([PYTHON, "-c", code])[1].strip(), str(wanted).encode())
 
     @unittest.skipUnless(os.path.exists("/proc/self/autogroup"), "no scheduler autogroups")
@@ -107,6 +111,11 @@ class TimeTests(JobCase):
             job, log = self.run_job(["sleep", str(30 + bool(timeout))], timeout=timeout)
             self.assertEqual(job["state"], "timeout")
             self.assertIn(b"allows a job at most 1 s", log)
+
+    def test_timeout_note_starts_on_a_new_line(self):
+        job, log = self.run_job(["sh", "-c", "printf 'epoch 1'; sleep 30"])
+        self.assertEqual(job["state"], "timeout")
+        self.assertEqual(log, b"epoch 1\nrunthere: stopped: the worker's owner allows a job at most 1 s\n")
 
 
 class ShortTimeoutTests(JobCase):
@@ -252,11 +261,12 @@ class ScopeTests(JobCase):
 class EnforceTests(unittest.TestCase):
     both = Limits(memory_mb=100, cpus=2)
 
-    def problem(self, script: str, wanted: Limits = both, platform: str = "linux"):
+    def problem(self, script: str, wanted: Limits = both, platform: str = "linux",
+                controllers: str = "memory cpu\n"):
         stand_in(self, script)
         cgroup = tempfile.TemporaryDirectory()
         self.addCleanup(cgroup.cleanup)
-        (Path(cgroup.name) / "cgroup.controllers").write_text("memory cpu\n")
+        (Path(cgroup.name) / "cgroup.controllers").write_text(controllers)
         with mock.patch.object(limits, "CGROUP_ROOT", Path(cgroup.name)):
             return limits.cannot_enforce(wanted, None, dict(os.environ), platform)
 
@@ -270,6 +280,18 @@ class EnforceTests(unittest.TestCase):
         self.assertNotIn("--max-memory-mb", said)
         self.assertIn("--max-memory-mb", self.problem("echo memory=max\n",
                                                       Limits(memory_mb=100)))
+
+    def test_a_memory_controller_that_the_kernel_has_turned_off(self):
+        said = self.problem("echo memory=; echo 'cpu=200000 100000'\n", controllers="cpu io\n")
+        self.assertIn("kernel does not offer", said)
+        self.assertIn("cgroup_enable=memory", said)
+        self.assertNotIn("Delegate", said)
+        self.assertIsNone(self.problem("echo memory=max; echo 'cpu=200000 100000'\n",
+                                       Limits(cpus=2), controllers="cpu io\n"))
+
+    def test_an_unreadable_controllers_file_leaves_it_to_the_probe(self):
+        with mock.patch.object(Path, "read_text", side_effect=OSError("denied")):
+            self.assertIsNone(self.problem("echo memory=104857600; echo 'cpu=200000 100000'\n"))
 
     def test_systemd_that_does_not_answer(self):
         said = self.problem("echo 'Failed to connect to bus' >&2; exit 1\n")
@@ -328,7 +350,7 @@ class OptionTests(unittest.TestCase):
     def test_the_service_keeps_the_limits(self):
         wanted = Limits(max_timeout=60, allow_battery=False)
         args = cli.parse(["service", "install", "--max-timeout", "60"])
-        self.assertEqual(limits.from_args(args), wanted)
+        self.assertEqual(limits.given(args), {"max_timeout": 60})
         plan = service.Plan(Path("/h"), "0.0.0.0", 7722, 1, None, False, False, False, None,
                             None, "/usr/bin/python3", {}, 0, wanted)
         self.assertEqual(plan.serve_argv()[-2:], ["--max-timeout", "60"])

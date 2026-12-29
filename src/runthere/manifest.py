@@ -13,6 +13,7 @@ import stat
 import sys
 import time
 import unicodedata
+from collections.abc import Callable
 from pathlib import Path
 
 from . import OutOfTime, RunthereError, portable
@@ -20,12 +21,13 @@ from .store import home, private_dir, write_json
 
 # Files that usually hold secrets.
 SECRETS = (
-    ".env", ".env.*", "*.pem", "*.key", "id_rsa*", "id_ed25519*",
+    ".env", ".env.*", "*.pem", "*.key", "id_rsa*", "id_dsa*", "id_ecdsa*", "id_ed25519*",
+    "*.p12", "*.pfx", "*.ppk",
     ".ssh", ".aws", ".netrc", ".npmrc", ".pypirc", ".runthere",
 )
 # Version control, local environments, caches and secrets.
 DEFAULT_IGNORES = (
-    ".git", "node_modules", "__pycache__", "*.pyc", ".venv", "venv", ".DS_Store",
+    ".git", ".hg", ".svn", "node_modules", "__pycache__", "*.pyc", ".venv", "venv", ".DS_Store",
     *SECRETS,
     "*.runthere-part", ".pytest_cache", ".mypy_cache", ".ruff_cache",
 )
@@ -73,15 +75,35 @@ def _ignore_lines(data: bytes) -> list[str]:
     return text.splitlines()
 
 
-def load_ignores(root: Path) -> list[str]:
+def _require_utf8(line: str, number: int) -> bool:
+    """False for a line that is matched byte for byte, as Linux names it. Windows and
+    macOS names are text, so there such a line would match nothing: stop."""
+    if not re.search("[\udc80-\udcff]", line):  # what `surrogateescape` made of a byte
+        return True
+    if portable.WINDOWS or sys.platform == "darwin":
+        raise RunthereError(f"cannot read {IGNORE_FILE}: line {number} is not valid UTF-8. "
+                            "Save the file as UTF-8 and run again; nothing was uploaded.",
+                            "usage")
+    return False
+
+
+def load_ignores(root: Path, notice: Callable[[str], None] | None = None) -> list[str]:
     """The patterns in force. One with a final slash is for folders only."""
     patterns = list(DEFAULT_IGNORES)
     ignore_file = root / IGNORE_FILE
     if ignore_file.is_file():
-        # Whatever its bytes are, read it; an editor's byte order mark is not part of a pattern.
-        for line in _ignore_lines(ignore_file.read_bytes()):
+        # An editor's byte order mark is not part of a pattern.
+        warned = told = False
+        for number, line in enumerate(_ignore_lines(ignore_file.read_bytes()), 1):
             line = line.strip()
+            if line.startswith("!") and notice is not None and not warned:
+                notice(f"{IGNORE_FILE}: lines starting with ! do not override ignore rules")
+                warned = True
             if line and not line.startswith("#"):
+                if not _require_utf8(line, number) and notice is not None and not told:
+                    notice(f"{IGNORE_FILE}: line {number} is not valid UTF-8; it only matches "
+                           "names with the same bytes")
+                    told = True
                 line = portable.typed_path(line)  # `data\\` is `data/` on Windows
                 if line.startswith("./"):  # from the top folder
                     line = line[1:]
@@ -96,6 +118,16 @@ def _rooted(relative: str, pattern: str) -> bool:
     return len(parts) == len(wanted) and all(map(fnmatch.fnmatch, parts, wanted))
 
 
+def _spellings(pattern: str) -> list[str]:
+    """A pattern, and it with no folder for each `/**/`: `a/**/b` also means `a/b`.
+    A final `**/` stays, or `a/**/` would be `a/`."""
+    first, *rest = re.split(r"/\*\*(?=/.)", pattern)
+    spelled = [first]
+    for piece in rest:
+        spelled = [start + middle + piece for start in spelled for middle in ("/**", "")]
+    return spelled
+
+
 @functools.lru_cache(maxsize=8)
 def _compiled(patterns: tuple[str, ...]):
     """The patterns as two expressions and a list, so that a large project is not
@@ -104,12 +136,12 @@ def _compiled(patterns: tuple[str, ...]):
     anywhere, below, rooted = [], [], []
     for pattern in patterns:
         if pattern.startswith("/"):
-            rooted.append(pattern)
+            rooted += _spellings(pattern)
             continue
         if pattern.startswith("**/"):  # in any folder, the top one included
             pattern = pattern[3:]
-            below.append("*/" + pattern)
-        anywhere.append(pattern)
+            below += ["*/" + spelled for spelled in _spellings(pattern)]
+        anywhere += _spellings(pattern)
 
     def one_of(globs: list):
         if not globs:
@@ -130,12 +162,30 @@ def ignored(relative: str, patterns: list[str]) -> bool:
     return bool(rooted) and any(_rooted(relative, pattern) for pattern in rooted)
 
 
+def tag(path: str) -> str:
+    """What a worker is told of a path that was left out, instead of its name."""
+    return hashlib.sha256(path.encode("utf-8", "surrogatepass")).hexdigest()[:32]
+
+
 def _left_out(relative: str, patterns: list[str]) -> bool:
     """Whether an upload leaves this out."""
     if ignored(relative, patterns):
         return True
     # A Mac's disk usually ignores case: what opens `.env` gets `.ENV`.
     return sys.platform == "darwin" and ignored(relative.casefold(), SECRETS)
+
+
+def home_held(root: Path) -> str | None:
+    """Where the home directory is inside `root`, unless an upload of `root` leaves it
+    out. A home that does not exist has nothing to upload."""
+    home = Path.home().resolve()
+    if home == root or not os.path.isdir(home) or not home.is_relative_to(root):
+        return None
+    patterns = [pattern.rstrip("/") for pattern in load_ignores(root)]
+    parts = home.relative_to(root).parts
+    if any(_left_out("/".join(parts[:end]), patterns) for end in range(1, len(parts) + 1)):
+        return None
+    return "/".join(parts)
 
 
 def check_path(path) -> str:
@@ -145,7 +195,9 @@ def check_path(path) -> str:
     try:
         encoded = path.encode("utf-8")
     except UnicodeEncodeError:
-        raise RunthereError(f"file name is not valid UTF-8: {path!r}") from None
+        readable = re.sub(r"[\ud800-\udfff]", "\ufffd", path)
+        raise RunthereError(f"file name is not valid UTF-8: {readable!r}. Rename it, or exclude it "
+                            f"with a pattern in {IGNORE_FILE}.") from None
     parts = path.split("/")
     if "\0" in path or any(part in ("", ".", "..") for part in parts):
         raise RunthereError(f"path must be relative and stay inside the project: {path!r}")
@@ -386,12 +438,13 @@ def _unlistable(error: OSError) -> None:
 
 
 def scan(root: Path, cache: StatCache | None = None, until: float | None = None,
-         left_out: list | None = None) -> tuple[list, list, list[str]]:
+         left_out: list | None = None, *,
+         notice: Callable[[str], None] | None = None) -> tuple[list, list, list[str]]:
     """The files and otherwise empty folders of a project, and the links and special
     files in it. `left_out` receives what the ignore rules excluded, a folder with a
     final slash. Raises OutOfTime at `until` (monotonic)."""
     root = root.resolve()
-    patterns = load_ignores(root)
+    patterns = load_ignores(root, notice)
     of_files = [pattern for pattern in patterns if not pattern.endswith("/")]
     patterns = [pattern.rstrip("/") for pattern in patterns]
     top = portable.extended(str(root))  # or deep files are silently missed on Windows
@@ -411,7 +464,8 @@ def scan(root: Path, cache: StatCache | None = None, until: float | None = None,
                 skipped.append(relative)
                 continue
             # A virtual environment of any name; it would not run on another machine.
-            if os.path.isfile(os.path.join(current, name, "pyvenv.cfg")):
+            if (os.path.isfile(os.path.join(current, name, "pyvenv.cfg"))
+                    or os.path.isdir(os.path.join(current, name, "conda-meta"))):
                 if left_out is not None:
                     left_out.append(relative + "/")
                 continue
@@ -436,6 +490,16 @@ def scan(root: Path, cache: StatCache | None = None, until: float | None = None,
                 files.append(file_entry(path, relative, info, cache))
             except FileNotFoundError:  # deleted while we were looking
                 continue
+    # agent install --project creates this redundant alias. Only omit the warning
+    # when the link has the exact target the installer writes and the real skill
+    # file is included in the upload. Neither this nor any other link is followed.
+    alias = ".claude/skills/runthere"
+    if alias in skipped and any(entry[0] == ".agents/skills/runthere/SKILL.md" for entry in files):
+        try:
+            if Path(os.readlink(root / alias)).as_posix() == "../../.agents/skills/runthere":
+                skipped.remove(alias)
+        except OSError:
+            pass  # the link changed during the scan: keep the warning
     occupied: set[str] = set()
     for entry in files:
         parent = entry[0].rpartition("/")[0]

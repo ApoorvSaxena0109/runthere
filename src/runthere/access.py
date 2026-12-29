@@ -64,15 +64,18 @@ def touched(entry: dict, now: float, address: str | None,
     if not is_live(entry, now):
         return entry, False
     expires = entry["expires"]
-    window, hard = entry.get("window"), entry.get("hard_expires")
+    window = _number(entry.get("window"))
+    hard = _number(entry.get("hard_expires"))
     later = expires
-    if extend and entry.get("how") == "pair" and expires is not None and window \
+    if extend and entry.get("how") == "pair" and expires is not None and window is not None \
             and hard is not None:
         later = max(expires, min(now + window, hard))  # never earlier, never past the cap
     last = _number(entry.get("last_used"))
     due = last is None or abs(now - last) >= WRITE_INTERVAL
-    urgent = (later != expires and expires - now <= WRITE_INTERVAL
-              and later - expires >= min(MIN_GAIN, window / 10))
+    urgent = False
+    if later != expires and window is not None:
+        urgent = (expires - now <= WRITE_INTERVAL
+                  and later - expires >= min(MIN_GAIN, window / 10))
     if not (due or urgent):
         return entry, False
     source = _clean(address)[:64] if address else None
@@ -145,7 +148,7 @@ def warning(expires, hard_expires, now: float) -> str | None:
     if not at_cap and hard is not None and hard > end:
         return (f"access to this worker ends {_date(end)} ({_left(end - now)}) "
                 "unless it is used again before then")
-    final = hard if at_cap else end
+    final = hard if at_cap and hard is not None else end
     return (f"access to this worker ends {_date(final)} ({_left(final - now)}) and will not be "
             "renewed past that. Download the results you need, then pair again: `runthere code` "
             "on the worker, `runthere pair` here")
@@ -160,9 +163,20 @@ def token_report(reply, now: float) -> dict | None:
     return {"expires": expires, "hard_expires": hard, "warning": warning(expires, hard, now)}
 
 
+def same_client(tokens: dict) -> dict:
+    """For each token that a computer paired, the other tokens of that computer."""
+    groups: dict = {}
+    for token_id, entry in tokens.items():
+        client = entry.get("client") if isinstance(entry, dict) else None
+        if isinstance(client, str) and client:
+            groups.setdefault(client, []).append(token_id)
+    return {token_id: [other for other in group if other != token_id]
+            for group in groups.values() for token_id in group}
+
+
 def token_rows(tokens: dict, now: float) -> list[dict]:
     """Only the public fields shared by the table and tokens --json."""
-    rows = []
+    rows, others = [], same_client(tokens)
     for token_id, entry in tokens.items():
         expires, hard = _number(entry.get("expires")), _number(entry.get("hard_expires"))
         renews = bool(entry.get("window")) and hard is not None and expires is not None
@@ -171,32 +185,51 @@ def token_rows(tokens: dict, now: float) -> list[dict]:
             "state": "active" if is_live(entry, now) else "expired",
             "created": _number(entry.get("created")),
             "expires": expires,
-            "renews_until": hard if renews and hard > expires else None,
+            "renews_until": (
+                hard if renews and hard is not None and expires is not None and hard > expires
+                else None
+            ),
             "how": _clean(entry.get("how") or "-"),
             "last_used": _number(entry.get("last_used")),
             "last_from": _clean(entry["last_from"]) if entry.get("last_from") else None,
             "label": _clean(entry.get("label") or ""),
+            "same_client": [_clean(other) for other in others.get(token_id, [])],
         })
     return rows
 
 
 def table(tokens: dict, now: float) -> str:
     """The issued tokens, for the owner of the worker."""
-    rows = [("ID", "STATE", "CREATED", "EXPIRES", "RENEWABLE TO", "HOW", "LAST USED", "FROM",
-             "LABEL")]
-    for item in token_rows(tokens, now):
-        rows.append((
+    rows = [["ID", "STATE", "CREATED", "EXPIRES", "RENEWABLE TO", "HOW", "LAST USED", "FROM",
+             "LABEL"]]
+    items = token_rows(tokens, now)
+    for item in items:
+        rows.append([
             item["id"], item["state"], _date(item["created"]),
             "never" if item["expires"] is None else _date(item["expires"]),
             "-" if item["renews_until"] is None else _date(item["renews_until"]),
             item["how"],
             "-" if item["last_used"] is None else _date(item["last_used"]),
             item["last_from"] or "-", item["label"],
-        ))
+        ])
+    numbers: dict = {}  # one for each computer that has several tokens
+    for item in items:
+        if item["same_client"]:
+            group = frozenset([item["id"], *item["same_client"]])
+            numbers.setdefault(group, len(numbers) + 1)
+    if numbers:  # a column before the label
+        rows[0].insert(-1, "COMPUTER")
+        for row, item in zip(rows[1:], items):
+            group = frozenset([item["id"], *item["same_client"]])
+            row.insert(-1, str(numbers.get(group, "-")))
     widths = [max(len(row[column]) for row in rows) for column in range(len(rows[0]))]
-    return "\n".join(
+    text = "\n".join(
         "  ".join(cell.ljust(width) for cell, width in zip(row, widths)).rstrip() for row in rows
     )
+    if numbers:
+        text += ("\n\nTokens with the same number under COMPUTER were paired by one computer. "
+                 "`runthere revoke ID --same-client` revokes them together.")
+    return text
 
 
 def _number(value) -> float | None:

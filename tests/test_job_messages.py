@@ -87,6 +87,43 @@ class FinishedRecordTests(Case):
                 self.assertIn("could not save the finished job record", output)
                 self.assertNotIn("could not run the job", output)
 
+    def test_a_finished_result_is_recovered_after_restart(self):
+        manager = self.server.jobs
+        save = manager._save
+
+        def fail_final_record(job):
+            if job["state"] in ("succeeded", "failed"):
+                raise OSError(errno.ENOSPC, "No space left on device")
+            save(job)
+
+        with mock.patch.object(manager, "_save", side_effect=fail_final_record):
+            job = self.client.submit(self.project, ["sh", "-c", "echo work-done; exit 23"]).job
+            job = self.wait(self.client, job["id"])
+            self.assertEqual((job["state"], job["exit_code"]), ("failed", 23))
+            self.assertIn("could not save the finished job record", self.output(job["id"]))
+
+        manager.shutdown()
+        reloaded = JobManager(manager.root, manager.cache_root)
+        self.addCleanup(reloaded.shutdown)
+        recovered = reloaded.jobs[job["id"]]
+        self.assertEqual((recovered["state"], recovered["exit_code"]), ("failed", 23))
+
+    def test_restart_does_not_trust_a_finished_event_for_another_token(self):
+        manager = self.server.jobs
+        job = self.client.submit(self.project, ["sh", "-c", "exit 0"]).job
+        job = self.wait(self.client, job["id"])
+        record = manager.directory(job["id"]) / "job.json"
+        saved = json.loads(record.read_text())
+        saved.update(state="running", exit_code=None, finished=None)
+        manager._save(saved)
+        self.server.control.log("finished", job=job["id"], token="other-token",
+                                state="succeeded", exit_code=0)
+
+        manager.shutdown()
+        reloaded = JobManager(manager.root, manager.cache_root)
+        self.addCleanup(reloaded.shutdown)
+        self.assertEqual(reloaded.jobs[job["id"]]["state"], "lost")
+
 
 @unittest.skipUnless(workspace.supported(), "the worker needs Linux or macOS")
 class DockerMessageTests(Case):

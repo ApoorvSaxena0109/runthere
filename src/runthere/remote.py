@@ -22,7 +22,7 @@ import subprocess
 import sys
 import tempfile
 
-from . import DEFAULT_PORT, RunthereError, __version__, access, cli, download, portable
+from . import DEFAULT_PORT, RunthereError, __version__, access, check, cli, download, portable
 
 # The latest release on PyPI. Not pinned to this version: `uv tool upgrade` keeps to a pin.
 SOURCE = "runthere"
@@ -32,7 +32,8 @@ CODE_SECONDS = 120
 _PATH = 'PATH="$HOME/.local/bin:$PATH:/opt/homebrew/bin:/usr/local/bin"; export PATH\n'
 # Runs "$1" as after logging in, so that the service gets the PATH that jobs would have
 # under a `serve` typed there. Other shells than these may not take `-l -c`.
-_LOGIN = ('case ${SHELL##*/} in bash|zsh|sh|dash|ksh|fish) exec "$SHELL" -l -c "$1";; esac; '
+_LOGIN = ('case ${SHELL##*/} in fish) exec "$SHELL" -l -c \'sh -c "$argv[1]"\' "$1";; '
+          'bash|zsh|sh|dash|ksh) exec "$SHELL" -l -c "$1";; esac; '
           'exec sh -c "$1"')
 # Reads only. `worker status` is asked only where there is a worker folder already,
 # because it would otherwise make one.
@@ -83,10 +84,14 @@ class Ssh:
             shutil.rmtree(self.folder, ignore_errors=True)
 
     def script(self, text: str, show: bool = False) -> str:
-        """Run shell commands there. stderr is left alone: ssh talks to the person on it,
-        and a shared connection left behind would keep a captured one open."""
-        done = subprocess.run([self.program, *self.options, "--", self.target, "sh", "-s"],
-                              input=text.encode(), stdout=None if show else subprocess.PIPE)
+        """Run shell commands there in the login environment used by `talk`.
+
+        stderr is left alone: ssh talks to the person on it, and a shared connection left
+        behind would keep a captured one open.
+        """
+        command = shlex.join(["sh", "-c", _LOGIN, "sh", text])
+        done = subprocess.run([self.program, *self.options, "--", self.target, command],
+                              stdin=subprocess.DEVNULL, stdout=None if show else subprocess.PIPE)
         if done.returncode:
             raise RunthereError(f"a step on {self.target} failed (exit status "
                                 f"{done.returncode}); what ssh or the command said is above",
@@ -178,6 +183,9 @@ def _summary(there: dict, args) -> list:
         lines.append(f"  - use the runthere already installed: "
                      f"{download.printable(there.get('version') or 'version unknown')}"
                      f" (this computer has {__version__})")
+        found = download.printable(there.get("version", "")).rpartition(" ")[2]
+        if found and found != __version__:
+            lines.append(f"    {check.version_advice(__version__, found, args.target)}")
     else:
         lines.append(f"  - install runthere: {shlex.join(_install_command(there, args))}")
     if server and not change:
@@ -220,7 +228,8 @@ def _pair(args, ssh: Ssh, there: dict, server: dict) -> int:
     addresses = list(dict.fromkeys(a for a in addresses if a))
     if not addresses:
         raise RunthereError("could not tell which address to use; give it with --ip")
-    if server["bind"].startswith("127.") and server["bind"] not in addresses:
+    bind = server["bind"]
+    if (bind == "localhost" or bind.startswith("127.")) and bind not in addresses:
         raise RunthereError(f"the worker on {args.target} listens to that machine only; use "
                             "`runthere tunnel` there, or serve on the network")
     secret = cli.client_secret()
@@ -244,7 +253,7 @@ def _pair(args, ssh: Ssh, there: dict, server: dict) -> int:
                  *(["--docker", args.docker] if args.docker else [])]
         cli.say(f"\nThe worker on {args.target} stops when your last login there ends, which "
                 f"may be now. To keep it running:  {shlex.join(again)}")
-    cli.say(f"\nNext, try it from an empty folder:\n    {cli.first_job()}")
+    cli.say(f"\nNext, try it from an empty folder:\n    {cli.first_job(name)}")
     return 0
 
 

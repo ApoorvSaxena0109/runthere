@@ -16,8 +16,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from test_cli import environment, free_port
-from test_next import JsonCase
+from commandcase import JsonCase
+from helpers import environment, free_port
 from test_review_fixes import second_server
 from workercase import WorkerCase
 
@@ -63,6 +63,20 @@ class EnvironmentTokenTests(JsonCase):
         self.assertNotIn("RUNTHERE_TOKEN", result.stderr)
         result = self.cli("jobs")
         self.assertNotIn("RUNTHERE_TOKEN", result.stderr)
+
+    def test_use_and_hosts_warn_about_the_token_without_changing_stdout(self):
+        env = {"RUNTHERE_TOKEN": "testing-only"}
+        use = self.cli("use", "box", env=env)
+        self.assertEqual(use.returncode, 0, use.stderr)
+        self.assertIn("RUNTHERE_TOKEN is set", use.stderr)
+        for args in (("hosts",), ("hosts", "--json")):
+            with self.subTest(args=args):
+                result = self.cli(*args, env=env)
+                default = self.cli(*args)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, default.stdout)
+                self.assertIn("RUNTHERE_TOKEN is set", result.stderr)
+                self.assertNotIn("RUNTHERE_TOKEN", default.stderr)
 
     def test_login_and_pair_say_that_the_variable_still_wins(self):
         env = {"RUNTHERE_TOKEN": self.revoked()}

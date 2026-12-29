@@ -76,8 +76,10 @@ class WorkerAuth:
                     raise RunthereError("too many wrong attempts; the code has been cancelled. "
                                         "Run `runthere code` on the worker")
                 write_json(self.pairing_path, pairing)
+                left = pairing["attempts_left"]
                 raise RunthereError("wrong pairing code; check it on that machine and run "
-                                    "`runthere pair` again")
+                                    f"`runthere pair` again ({left} "
+                                    f"{'try' if left == 1 else 'tries'} left)")
 
             self.pairing_path.unlink()
             # From the owner's record only: the client has no say in how long it lasts.

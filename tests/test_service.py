@@ -22,8 +22,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from runthere import RunthereError, service
+from runthere import RunthereError, cli, service
 from runthere import limits as bounds
+from helpers import free_port
 
 # One program that stands in for all of them, told apart by the name it is run as.
 FAKE = r'''
@@ -164,12 +165,6 @@ SECRETS = {
 }
 
 
-def free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
-
-
 def calls_to(calls, *start):
     return [call for call in calls if call[:len(start)] == list(start)]
 
@@ -212,6 +207,13 @@ class ServiceCase(unittest.TestCase):
 
         self.said, self.asked, self.answer = [], [], "yes"
         self.port = free_port()
+        # Other test files bind ports at the same time, so whether this one is still free
+        # is looked at only where a test about busy ports sets `probe_ports`.
+        self.probe_ports, probe = False, service._port_problem
+        patch = mock.patch.object(service, "_port_problem",
+                                  lambda *where: probe(*where) if self.probe_ports else None)
+        patch.start()
+        self.addCleanup(patch.stop)
         self.host = service.Host(
             platform=self.platform, environ=self.environ, executable=str(self.bin / "python3"),
             uid=4242, run=self.guarded_run, interactive=lambda: True, ask=self.ask,
@@ -295,6 +297,12 @@ class ServiceCase(unittest.TestCase):
 
 
 class LinuxTests(ServiceCase):
+    def test_localhost_install_explains_where_to_pair(self):
+        self.assertEqual(self.install(bind="localhost"), 0)
+        text = "\n".join(self.said)
+        self.assertIn("pair from this computer: runthere pair --ip localhost", text)
+        self.assertNotIn("Then on the other machine", text)
+
     def unit(self, name="runthere.service") -> Path:
         return self.config / "systemd" / "user" / name
 
@@ -383,11 +391,23 @@ class LinuxTests(ServiceCase):
             '"--docker" "python:3.12-slim" "--docker-gpus" "--stay-awake"'), line)
         self.assertIn("in the Docker image python:3.12-slim", self.text())
 
-    def test_a_docker_host_that_will_be_lost_is_pointed_out(self):
+    def test_docker_host_is_carried_only_with_docker(self):
+        from runthere import jobs as jobs_module
+
         self.environ["DOCKER_HOST"] = "unix:///elsewhere.sock"
         self.install(docker="img")
-        self.assertIn("DOCKER_HOST is set here but is not carried", self.text())
-        self.assertNotIn("elsewhere", self.unit().read_text() + self.text())
+        self.assertIn("DOCKER_HOST=unix:///elsewhere.sock", self.unit().read_text())
+        self.assertIn("DOCKER_HOST", self.text())
+        self.assertNotIn("is not carried", self.text())
+
+        with mock.patch.dict(os.environ, {"DOCKER_HOST": "unix:///elsewhere.sock"}):
+            self.assertNotIn("DOCKER_HOST", jobs_module.job_environment())
+
+    def test_docker_host_is_not_carried_without_docker(self):
+        self.environ["DOCKER_HOST"] = "unix:///elsewhere.sock"
+        self.install()
+        self.assertNotIn("DOCKER_HOST", self.unit().read_text())
+        self.assertNotIn("DOCKER_HOST", self.text())
 
     def test_port_and_bind_default_to_what_serve_last_used(self):
         self.server.mkdir(parents=True)
@@ -440,6 +460,12 @@ class LinuxTests(ServiceCase):
         self.assertIn("1 whose name looks like a secret left out", self.text())
         self.assertIn("CONDA_PREFIX, LANG, PATH, RUNTHERE_HOME", self.text())
 
+    def test_a_port_taken_meanwhile_does_not_matter(self):
+        with socket.socket() as other:  # another test file, running at the same time
+            other.bind(("0.0.0.0", 0))
+            other.listen()
+            self.assertEqual(self.install(port=other.getsockname()[1]), 0, self.text())
+
     def test_refusals_write_nothing(self):
         self.host.uid = 0
         self.assert_refused("as root")
@@ -467,6 +493,7 @@ class LinuxTests(ServiceCase):
         (self.bin / "docker").unlink()
         self.assert_refused("not installed", docker="python")
 
+        self.probe_ports = True
         with socket.socket() as taken:
             taken.bind(("127.0.0.1", 0))
             taken.listen()
@@ -480,11 +507,13 @@ class LinuxTests(ServiceCase):
             self.assert_refused("cannot reliably start")
 
     def test_the_address_can_change_while_our_service_listens(self):
-        self.install()
         with socket.socket() as ours:  # stands for the running service's socket
             ours.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            ours.bind(("0.0.0.0", self.port))
+            ours.bind(("0.0.0.0", 0))
+            self.port = ours.getsockname()[1]
+            self.install()
             ours.listen()
+            self.probe_ports = True
             self.assertEqual(self.install(bind="127.0.0.1"), 0)
 
     def test_saying_no_installs_nothing(self):
@@ -560,10 +589,57 @@ class LinuxTests(ServiceCase):
         self.assertFalse(self.config.exists())
         self.assertFalse(self.state()["active"]["runthere.service"])
 
+    def test_reinstalling_without_options_keeps_the_recorded_settings(self):
+        limits = bounds.Limits(nice=3, max_timeout=600, allow_battery=False)
+        self.install(slots=3, docker="img", docker_gpus=True, docker_network="none",
+                     stay_awake=True, boot=True, tunnel="me@server", limits=limits)
+        record = json.loads((self.server / "service.json").read_text())
+        units = self.lines(), self.lines("runthere-tunnel.service")
+        self.said.clear()
+        self.assertEqual(service.install(service.Options(), self.host), 0, self.text())
+        self.assertEqual(json.loads((self.server / "service.json").read_text()), record)
+        self.assertEqual((self.lines(), self.lines("runthere-tunnel.service")), units)
+        self.assertIn("Slots        3 job(s) at once", self.text())
+
+    def test_an_option_given_on_reinstall_changes_only_that_setting(self):
+        self.install(slots=3, docker="img", stay_awake=True,
+                     limits=bounds.Limits(nice=3, allow_battery=False))
+        self.said.clear()
+        self.install(slots=2, limits={"max_timeout": 60})
+        record = json.loads((self.server / "service.json").read_text())
+        self.assertEqual((record["slots"], record["docker"], record["stay_awake"]),
+                         (2, "img", True))
+        self.assertEqual((record["limits"]["nice"], record["limits"]["max_timeout"]), (3, 60))
+        self.assertIn("slots change from 3 to 2", self.text())
+
+    def test_recorded_settings_can_be_turned_off(self):
+        self.install(slots=3, docker="img", docker_gpus=True, docker_network="none",
+                     stay_awake=True, boot=True, tunnel="me@server")
+        self.said.clear()
+        self.install(docker=False, stay_awake=False, boot=False, tunnel=False)
+        record = json.loads((self.server / "service.json").read_text())
+        self.assertEqual([record[k] for k in ("slots", "docker", "docker_gpus", "docker_network",
+                                              "stay_awake", "boot", "tunnel")],
+                         [3, None, False, None, False, False, None])
+        for said in ("jobs no longer run in img", "no longer kept awake when idle",
+                     "lingering, which runthere turned on, is turned off",
+                     "Add --bind 0.0.0.0 to listen on the network"):
+            self.assertIn(said, self.text())
+
+    def test_reset_goes_back_to_the_defaults(self):
+        self.install(slots=3, stay_awake=True, limits=bounds.Limits(nice=3, allow_battery=False))
+        self.said.clear()
+        self.install(reset=True)
+        record = json.loads((self.server / "service.json").read_text())
+        self.assertEqual((record["slots"], record["stay_awake"], record["limits"]["nice"]),
+                         (1, False, 10))
+        self.assertIn("slots change from 3 to 1", self.text())
+        self.assertIn("no longer kept awake when idle", self.text())
+
     def test_reinstalling_says_what_changes(self):
         self.install(docker="img", tunnel="me@server")
         self.said.clear()
-        self.install()
+        self.install(reset=True)
         text = self.text()
         self.assertIn("Replaces", text)
         self.assertIn("the tunnel to me@server is removed", text)
@@ -607,7 +683,7 @@ class LinuxTests(ServiceCase):
     def test_reinstalling_without_boot_undoes_our_lingering(self):
         self.install(boot=True)
         self.said.clear()
-        self.install()
+        self.install(boot=False)
         self.assertIn("Starts       when you log in", self.text())
         self.assertIn("lingering, which runthere turned on, is turned off", self.text())
         self.assertFalse(self.state()["linger"])
@@ -702,6 +778,29 @@ class LinuxTests(ServiceCase):
         self.assertEqual(self.state()["enabled"], [])
         self.assertFalse(self.state()["active"]["runthere.service"])
 
+    def test_status_reports_installed_job_settings(self):
+        limits = bounds.Limits(nice=3, max_timeout=600, allow_battery=False)
+        self.install(slots=3, docker="img", docker_gpus=True, docker_network="none",
+                     limits=limits)
+        with mock.patch.object(service, "Host", return_value=self.host), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(cli.main(["service", "status", "--json"]), 0)
+        status = json.loads(out.getvalue())["data"]
+        self.assertEqual((status["slots"], status["docker"], status["docker_network"],
+                          status["docker_gpus"], status["limits"]),
+                         (3, "img", "none", True, limits.public()))
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(service.show_status(self.host), 0)
+        for value in ("3 job(s) at once", "Docker image img", "network: none",
+                      "GPUs: yes", limits.summary()):
+            self.assertIn(value, out.getvalue())
+
+        (self.server / "service.json").write_text("{}")
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(service.show_status(self.host), 0)
+        self.assertNotIn("Jobs run", out.getvalue())
+        self.assertNotIn("Limits", out.getvalue())
+
     def test_status(self):
         status = service.gather_status(self.host)
         self.assertEqual((status["installed"], status["running"]), (False, False))
@@ -714,6 +813,8 @@ class LinuxTests(ServiceCase):
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(service.show_status(self.host), 0)
         self.assertIn("runthere service: running", out.getvalue())
+        self.assertIn("on the host", out.getvalue())
+        self.assertNotIn("GPUs:", out.getvalue())
         self.assertEqual(json.loads(json.dumps(service.gather_status(self.host)))["port"],
                          self.port)
 
@@ -877,6 +978,12 @@ class MacTests(ServiceCase):
             self.install()
         self.assertFalse(self.plist().exists())
         self.assertEqual(self.state()["active"], {})
+
+    def test_a_port_taken_meanwhile_does_not_matter(self):
+        with socket.socket() as other:  # another test file, running at the same time
+            other.bind(("0.0.0.0", 0))
+            other.listen()
+            self.assertEqual(self.install(port=other.getsockname()[1]), 0, self.text())
 
     def test_refusals_write_nothing(self):
         self.state(no_manager=True)

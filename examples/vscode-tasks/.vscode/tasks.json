@@ -1,0 +1,55 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "runthere: run tests on the worker",
+      "type": "shell",
+      "command": "runthere",
+      "args": [
+        "run",
+        "--dir",
+        "${workspaceFolder}",
+        "--",
+        "python3",
+        "-m",
+        "unittest",
+        "-v"
+      ],
+      "group": {
+        "kind": "test",
+        "isDefault": true
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "runthere: build on the worker and fetch the result",
+      "type": "shell",
+      "command": "runthere",
+      "args": [
+        "run",
+        "--dir",
+        "${workspaceFolder}",
+        "-o",
+        "dist/",
+        "--",
+        "make",
+        "build"
+      ],
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      },
+      "problemMatcher": [
+        "$gcc"
+      ]
+    }
+  ]
+}

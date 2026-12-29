@@ -6,7 +6,6 @@ import json
 import os
 import re
 import signal
-import socket
 import subprocess
 import sys
 import tempfile
@@ -15,24 +14,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import runthere
-from runthere import cli, security
+from runthere import cli, report, security
 from runthere.cli import load_hosts, save_host
-
-PACKAGE_PARENT = str(Path(runthere.__file__).resolve().parents[1])
-
-
-def environment(home: Path, **extra) -> dict:
-    env = {k: v for k, v in os.environ.items() if not k.startswith("RUNTHERE_")}
-    env.update({"RUNTHERE_HOME": str(home), "PYTHONPATH": PACKAGE_PARENT, **extra})
-    return env
-
-
-def free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
-
+from helpers import environment, free_port
 
 class PairingCodeDisplayTests(unittest.TestCase):
     def test_pairing_code_lifetime_keeps_remainder_seconds(self):
@@ -42,6 +26,15 @@ class PairingCodeDisplayTests(unittest.TestCase):
             with self.subTest(ttl=ttl), contextlib.redirect_stderr(io.StringIO()) as output:
                 cli.print_code("ABCD-EFGH", ttl, "stay valid")
             self.assertIn(f"Works once, for {duration}.", output.getvalue())
+
+
+class ReportInputTests(unittest.TestCase):
+    def test_non_mapping_changes_do_not_break_empty_result_detection(self):
+        for changes in (None, [], "unexpected"):
+            self.assertFalse(report.nothing_to_list("failed", {"changes": changes}, []))
+
+        changes = {"added": [], "modified": [], "unlisted": []}
+        self.assertTrue(report.nothing_to_list("failed", {"changes": changes}, []))
 
 
 class CliTests(unittest.TestCase):
@@ -137,7 +130,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         row = rows[0]
         self.assertEqual(set(row), {"id", "state", "created", "expires", "renews_until",
-                                    "how", "last_used", "last_from", "label"})
+                                    "how", "last_used", "last_from", "label", "same_client"})
         self.assertEqual((row["state"], row["how"], row["label"]), ("active", "new-token", "agent"))
         self.assertIn(row["id"], self.ok("tokens", home=self.worker_home))
 
@@ -353,6 +346,30 @@ class PullArgumentTests(unittest.TestCase):
         message = str(caught.exception)
         self.assertIn("job_id", message)
         self.assertNotIn("path", message)
+
+
+class HelpCommandTests(unittest.TestCase):
+    def _run_cli(self, *args: str) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [sys.executable, "-m", "runthere", *args],
+            capture_output=True, text=True, timeout=30,
+        )
+
+    def test_help_matches_dash_dash_help(self):
+        self.assertEqual(self._run_cli("help").stdout, self._run_cli("--help").stdout)
+        self.assertEqual(self._run_cli("help").returncode, 0)
+        self.assertEqual(self._run_cli("help", "run").stdout, self._run_cli("run", "--help").stdout)
+        self.assertEqual(self._run_cli("help", "run").returncode, 0)
+
+    def test_help_rejects_unknown_command(self):
+        result = self._run_cli("help", "nonsense")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("not a runthere command", result.stderr)
+
+    def test_run_dash_dash_help_still_runs_program_named_help(self):
+        args = cli.parse(["run", "--", "help"])
+        self.assertEqual(args.command_name, "run")
+        self.assertEqual(args.command, ["--", "help"])
 
 
 if __name__ == "__main__":

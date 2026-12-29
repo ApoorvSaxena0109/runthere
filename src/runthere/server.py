@@ -265,6 +265,8 @@ def _submission(data: bytes, fold: bool) -> dict:
             and (spec.get("workspace") is None
                  or (isinstance(spec["workspace"], str)
                      and workspace.KEY.fullmatch(spec["workspace"]) is not None))
+            and isinstance(spec.get("left_out", []), list)
+            and all(isinstance(path, str) for path in spec.get("left_out", []))
         )
     except (zlib.error, ValueError, KeyError, TypeError, AttributeError, RecursionError):
         valid = False
@@ -348,6 +350,7 @@ class Handler(BaseHTTPRequestHandler):
                 **system.describe(jobs.root),
                 "version": __version__,
                 "slots": jobs.slots,
+                "keep_days": self.server.keep_days,
                 "active_jobs": queued + running,
                 "running": running,
                 "queued": queued,
@@ -382,7 +385,7 @@ class Handler(BaseHTTPRequestHandler):
         query = parse_qs(url.query)
 
         if method == "GET" and action is None:
-            return self._json(_public(job))
+            return self._json({**_public(job), "keep_days": self.server.keep_days})
         if method == "GET" and action == "log":
             return self._log(job, query)
         if method == "POST" and action in ("files", "fetch"):
@@ -403,6 +406,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not jobs.remove(job["id"]):
                     raise ApiError(500, "some files of this job could not be deleted on the "
                                         "worker; delete them there, then remove it again")
+            self.server.control.log("removed", job=job["id"], token=token_id, by="client")
             return self._json({"removed": job["id"]})
         raise ApiError(404, "not found")
 
@@ -488,8 +492,8 @@ class Handler(BaseHTTPRequestHandler):
     def _create_job(self, token_id: str, spec: dict) -> None:
         """Answer a submission: the job, or the contents that have to be uploaded first."""
         jobs, store = self.server.jobs, self.server.blobs
-        command, env, timeout = spec["command"], spec["env"], spec["timeout"]
-        files, dirs = spec["files"], spec["dirs"]
+        command, env = spec["command"], spec["env"]
+        files = spec["files"]
         key = self.server.auth.store_of(token_id)
         total = sum(entry[1] for entry in files)
         if total > self.server.max_upload:
@@ -566,6 +570,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             record, bad = store.materialise(key, files, dirs, directory / "work")
             write_json(directory / "files.json", record, compact=True)
+            if kept:
+                write_json(directory / workspace.LEFT_OUT, spec.get("left_out", []), compact=True)
         except OSError as exc:
             jobs.remove(job["id"])
             status = 507 if exc.errno in DISK_FULL else 400

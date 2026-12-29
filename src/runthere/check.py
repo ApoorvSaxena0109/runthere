@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import os
+import re
 import secrets
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import RunthereError, Unreachable, __version__, access, system, upload
+from . import RunthereError, Unreachable, __version__, access, manifest, system, upload
 from .client import ADDRESS_REPLACED
 from .download import printable
 from .report import size_text
@@ -59,7 +60,8 @@ def _link(worker) -> dict:
 def _project(worker, directory: Path, limit: int) -> dict | None:
     """What a run from `directory` would upload; None where run refuses to."""
     directory = directory.resolve()
-    if directory in (Path.home().resolve(), Path(directory.anchor)):
+    if (directory in (Path.home().resolve(), Path(directory.anchor))
+            or manifest.home_held(directory)):
         return None
     project = upload.Project(directory)
     facts = {"files": len(project.files), "bytes": project.size(), "upload_bytes": None}
@@ -94,7 +96,8 @@ def detail(worker, name: str, directory: Path) -> dict:
     try:
         data["project"] = _project(worker, directory, int(data["there"]["max_upload_bytes"]))
         if data["project"] is None:
-            data["project_note"] = "not looked at in a home or root directory"
+            data["project_note"] = ("not looked at in a home or root directory, or one that "
+                                    "holds your home directory")
     except (RunthereError, OSError, KeyError, TypeError, ValueError) as exc:
         data["project"] = None
         data["project_note"] = str(exc)
@@ -114,6 +117,8 @@ def overview(workers: list, directory: Path) -> dict:
                         "running", "queued", "slots"):
                 found[key] = status[key]
             version = status.get("version")
+            if "keep_days" in status:
+                found["keep_days"] = status["keep_days"]
             found["version"] = version if isinstance(version, str) and version else None
             found["paused"] = status.get("paused") is True
             found["refusing_on_battery"] = status.get("refusing_on_battery") is True
@@ -125,9 +130,10 @@ def overview(workers: list, directory: Path) -> dict:
             found["limits"] = limits if isinstance(limits, dict) else None
             found["token"] = access.token_report(status, time.time())
         except RunthereError as exc:
-            found.update(reachable=not isinstance(exc, Unreachable), error=str(exc))
+            found.update(reachable=not isinstance(exc, Unreachable), error=str(exc), error_type=exc.kind)
         except (KeyError, TypeError, ValueError, AttributeError):
             found["error"] = NONSENSE
+            found["error_type"] = "internal"
         return found
 
     with ThreadPoolExecutor(max_workers=min(8, len(workers))) as pool:
@@ -174,10 +180,30 @@ def _state(facts: dict) -> str:
     return f"{word} ({facts['running']} running, {facts['queued']} queued)"
 
 
+UPDATE_GUIDE = "https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#update"
+
+
+def version_advice(here: str, there: str, name: str = "The worker") -> str:
+    """Which of two differing versions to upgrade, and how."""
+    mine, theirs = (tuple(int(n) for n in re.findall(r"\d+", v)) for v in (here, there))
+    # A development or pre-release version is not ordered by its numbers alone.
+    plain = all(re.fullmatch(r"\d+(\.\d+)*", v) for v in (here, there))
+    if plain and theirs < mine:
+        advice = (f"{name} is older: upgrade runthere there, then restart `runthere serve` or "
+                  "run `runthere service install` again there.")
+    elif plain and mine < theirs:
+        advice = "This computer is older: upgrade runthere here."
+    else:
+        advice = ("Upgrade the older one; on a worker, then restart `runthere serve` or run "
+                  "`runthere service install` again.")
+    return f"{advice} See {UPDATE_GUIDE}"
+
+
 def _version_warning(mine: dict, there: dict) -> str | None:
     local, remote = mine.get("version"), there.get("version")
     if isinstance(local, str) and isinstance(remote, str) and local and remote and local != remote:
-        return f"Warning: runthere versions differ (here {local}, there {remote})."
+        return (f"Warning: runthere versions differ (here {local}, there {remote}). "
+                + version_advice(local, printable(remote)))
     return None
 
 
@@ -197,6 +223,17 @@ def _limits(there: dict) -> str:
     return ", ".join(found)
 
 
+def retention(info: dict) -> str:
+    """Older workers do not report the cleanup interval."""
+    days = info.get("keep_days")
+    if type(days) not in (float, int) or not 0 <= days <= 100_000:
+        return ""
+    if days == 0:
+        return "Jobs can be removed as soon as they finish."
+    unit = "day" if days == 1 else "days"
+    return f"Finished jobs can be removed after {days:g} {unit}."
+
+
 def render(data: dict) -> list[str]:
     """The detailed report as lines of text."""
     there, mine = data["there"], data["here"]
@@ -213,6 +250,8 @@ def render(data: dict) -> list[str]:
     lines = [f"worker '{there['name']}' ({there['address']}): {_state(there)}, "
              f"{there['slots']} slot(s)"]
     lines += [f"  {label:<8}{left:<{width}}{right}" for label, left, right in rows]
+    if note := retention(there):
+        lines.append(f"  {note}")
     warning = _version_warning(mine, there)
     if warning:
         lines.append(warning)
@@ -266,6 +305,8 @@ def render_overview(data: dict) -> list[str]:
             except (KeyError, TypeError, ValueError):
                 text = f"error: {NONSENSE}"
         lines.append(f"{mark} {worker['name']:<{width}}{text}")
+        if note := retention(worker):
+            lines.append(f"    {note}")
         warning = _version_warning(data["here"], worker)
         if warning:
             lines.append(f"    {warning}")

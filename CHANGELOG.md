@@ -4,13 +4,118 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-28
+
+**Upgrade both machines** to get all of this: several changes are on the worker. Upgrade with `pipx upgrade runthere`, `uv tool upgrade runthere` or `brew upgrade runthere`, then restart `runthere serve`.
+
 ### Added
 
+- A terminal shows one line of progress while files are uploaded and downloaded ([#53](https://github.com/ApoorvSaxena0109/runthere/issues/53)).
+- A job's output says when processes it left running were stopped ([#81](https://github.com/ApoorvSaxena0109/runthere/issues/81)).
+- A mistyped pairing code is caught before it reaches the worker, and a wrong one says how many tries are left ([#76](https://github.com/ApoorvSaxena0109/runthere/issues/76)).
+- `pull` accepts `-o`, like `run` and `wait`, and `pair` says which address it is connecting to.
+- `runthere run --dry-run` lists what would be uploaded, largest first, with what is left out, and sends nothing. It needs no pairing ([#54](https://github.com/ApoorvSaxena0109/runthere/issues/54)).
+- `runthere tokens` and `runthere worker status` mark the tokens that one computer got by pairing more than once, and `runthere revoke ID --same-client` revokes them together. `revoke ID` names the others that are still active.
+- `runthere worker cancel --token ID` cancels the running and queued jobs of one token and leaves the token active ([#130](https://github.com/ApoorvSaxena0109/runthere/issues/130)). Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#317](https://github.com/ApoorvSaxena0109/runthere/pull/317)).
+- The worker event log records when `runthere code` opens a pairing code (never the code itself) and successful client job removals with the job and token IDs ([#131](https://github.com/ApoorvSaxena0109/runthere/issues/131)). Thanks to [ramlokesh05](https://github.com/ramlokesh05) ([#314](https://github.com/ApoorvSaxena0109/runthere/pull/314)).
+- On Windows, `runthere run` warns when a script in the command uses UTF-16 or starts with a UTF-8 byte order mark ([#107](https://github.com/ApoorvSaxena0109/runthere/issues/107)). Thanks to [lord7a7](https://github.com/lord7a7) ([#300](https://github.com/ApoorvSaxena0109/runthere/pull/300)).
+- `runthere rm --finished` removes every finished job on the chosen worker, leaving queued and running jobs alone ([#47](https://github.com/ApoorvSaxena0109/runthere/issues/47)). Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#304](https://github.com/ApoorvSaxena0109/runthere/pull/304)).
+- `runthere worker pause --for 2h` resumes the worker automatically when the time is up ([#167](https://github.com/ApoorvSaxena0109/runthere/issues/167)). Thanks to [sws168](https://github.com/sws168) ([#307](https://github.com/ApoorvSaxena0109/runthere/pull/307)).
+- `runthere jobs` can filter by state and current folder, and show the newest N matches across workers ([#79](https://github.com/ApoorvSaxena0109/runthere/issues/79)). Thanks to [leofratu](https://github.com/leofratu) ([#303](https://github.com/ApoorvSaxena0109/runthere/pull/303)).
+- `runthere service status` shows the installed job slots, limits and Docker settings in text and JSON ([#114](https://github.com/ApoorvSaxena0109/runthere/issues/114)).
+- `runthere check` says when an installed copy of the agent skill is out of date, and how to update it ([#95](https://github.com/ApoorvSaxena0109/runthere/issues/95)). Thanks to [sws168](https://github.com/sws168) ([#287](https://github.com/ApoorvSaxena0109/runthere/pull/287)).
+- Examples of an incremental `make` build in a retained workspace ([#69](https://github.com/ApoorvSaxena0109/runthere/issues/69)). Thanks to [leofratu](https://github.com/leofratu) ([#292](https://github.com/ApoorvSaxena0109/runthere/pull/292)).
+- An example of reusing an offline Python environment on the worker ([#94](https://github.com/ApoorvSaxena0109/runthere/issues/94)). Thanks to [sws168](https://github.com/sws168) ([#289](https://github.com/ApoorvSaxena0109/runthere/pull/289)).
+- A short checklist for lending a machine to someone else and taking access back. Thanks to [zaiduuxd](https://github.com/zaiduuxd) ([#277](https://github.com/ApoorvSaxena0109/runthere/pull/277)).
+
+### Changed
+
+- DSA and ECDSA private keys and `.p12`, `.pfx` and `.ppk` files are now left out of uploads and changed-file downloads, like other secret files. `.runthereignore` cannot bring them back; a job that needs one must get it another way ([#24](https://github.com/ApoorvSaxena0109/runthere/issues/24)). Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#306](https://github.com/ApoorvSaxena0109/runthere/pull/306)).
+
+### Fixed
+
+- After `runthere worker reset`, the certificate error names the saved worker and gives the `runthere pair --name NAME` command that replaces it. When `pair` saves a new entry next to one with the same address and another certificate, it says how to remove the old one, and the first job it suggests goes to the new one ([#29](https://github.com/ApoorvSaxena0109/runthere/issues/29)).
+- `run` and `wait` say when a queued job is not starting because the worker's owner paused it or it is on battery ([#82](https://github.com/ApoorvSaxena0109/runthere/issues/82)).
+- On Windows and macOS, a `.runthereignore` pattern line that is not valid UTF-8 now stops the upload with a message naming the line, where it used to match nothing. On Linux it is still matched byte for byte, and a note says so.
+- In `.runthereignore`, `a/**/b` now also leaves out `a/b`, with or without a leading `/` or `./`.
+- `runthere run` refuses a folder that contains your home directory, and `runthere check` does not look at one. If your home directory is inside the project, leave it out with a line in `.runthereignore`; the message names the line.
+- `runthere tunnel` says that ssh is missing before it prints any instructions, forwards the port `serve` last listened on unless you give `--port`, and warns if nothing answers on that port ([#150](https://github.com/ApoorvSaxena0109/runthere/issues/150)).
+- `runthere find` says when a saved address answers with a different certificate, and what to check before pairing again ([#112](https://github.com/ApoorvSaxena0109/runthere/issues/112)). Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#312](https://github.com/ApoorvSaxena0109/runthere/pull/312)).
+- Uploads no longer report the skill link made by `agent install --project` as skipped when the original skill file is included ([#74](https://github.com/ApoorvSaxena0109/runthere/issues/74)). Thanks to [Pyara-Singh](https://github.com/Pyara-Singh) ([#301](https://github.com/ApoorvSaxena0109/runthere/pull/301)).
+- `run --workspace` removes empty uploaded folders that are gone from the project, while keeping folders made or populated by jobs ([#153](https://github.com/ApoorvSaxena0109/runthere/issues/153)). Thanks to [SimplyMar](https://github.com/SimplyMar) ([#293](https://github.com/ApoorvSaxena0109/runthere/pull/293)).
+- On Windows, suggested commands preserve apostrophes in Git Bash and quote worker names with spaces for Command Prompt ([#151](https://github.com/ApoorvSaxena0109/runthere/issues/151)). Thanks to [lord7a7](https://github.com/lord7a7) ([#295](https://github.com/ApoorvSaxena0109/runthere/pull/295)).
+- `serve --max-memory-mb` says when the kernel does not offer the memory controller, and how it may be enabled ([#136](https://github.com/ApoorvSaxena0109/runthere/issues/136)). Thanks to [AtharvKhanna](https://github.com/AtharvKhanna) ([#296](https://github.com/ApoorvSaxena0109/runthere/pull/296)).
+- `wait`, `logs`, `pull`, `cancel`, `rm` and `jobs ID` say when a job was sent to a worker that is no longer saved, and which ([#59](https://github.com/ApoorvSaxena0109/runthere/issues/59)). Thanks to [AtharvKhanna](https://github.com/AtharvKhanna) ([#297](https://github.com/ApoorvSaxena0109/runthere/pull/297)).
+- A job's message about its state starts on its own line, even when its output did not end one ([#55](https://github.com/ApoorvSaxena0109/runthere/issues/55)). Thanks to [sws168](https://github.com/sws168) ([#291](https://github.com/ApoorvSaxena0109/runthere/pull/291)).
+- `jobs --json` keeps unfinished jobs listed even after 20 newer jobs finish ([#70](https://github.com/ApoorvSaxena0109/runthere/issues/70)). Thanks to [leofratu](https://github.com/leofratu) ([#283](https://github.com/ApoorvSaxena0109/runthere/pull/283)).
+- `serve`, `service install` and `setup` say that a worker bound to `localhost` can only be reached from the same machine ([#111](https://github.com/ApoorvSaxena0109/runthere/issues/111)). Thanks to [sws168](https://github.com/sws168) ([#282](https://github.com/ApoorvSaxena0109/runthere/pull/282)).
+- `check --json` keeps the error type when all saved workers fail for the same reason ([#58](https://github.com/ApoorvSaxena0109/runthere/issues/58)). Thanks to [sws168](https://github.com/sws168) ([#281](https://github.com/ApoorvSaxena0109/runthere/pull/281)).
+- `use` and `hosts` remind you when `RUNTHERE_TOKEN` overrides the saved worker ([#60](https://github.com/ApoorvSaxena0109/runthere/issues/60)). Thanks to [sws168](https://github.com/sws168) ([#280](https://github.com/ApoorvSaxena0109/runthere/pull/280)).
+- A full temporary folder or disk quota during upload says so and what to do ([#98](https://github.com/ApoorvSaxena0109/runthere/issues/98)). Thanks to [sws168](https://github.com/sws168) ([#290](https://github.com/ApoorvSaxena0109/runthere/pull/290)).
+- A file name that is not UTF-8 is shown readably, with how to get past it ([#99](https://github.com/ApoorvSaxena0109/runthere/issues/99)). Thanks to [sws168](https://github.com/sws168) ([#288](https://github.com/ApoorvSaxena0109/runthere/pull/288)).
+- On Windows, a drive path or wildcard given to `-o` or `pull` gets a message that says what to give instead ([#108](https://github.com/ApoorvSaxena0109/runthere/issues/108)). Thanks to [sws168](https://github.com/sws168) ([#286](https://github.com/ApoorvSaxena0109/runthere/pull/286)).
+- `run` warns that `!` lines in `.runthereignore` do nothing ([#100](https://github.com/ApoorvSaxena0109/runthere/issues/100)). Thanks to [sws168](https://github.com/sws168) ([#285](https://github.com/ApoorvSaxena0109/runthere/pull/285)).
+- On Windows, `check` finds Python that is only reachable through the `py` launcher ([#109](https://github.com/ApoorvSaxena0109/runthere/issues/109)). Thanks to [sws168](https://github.com/sws168) ([#284](https://github.com/ApoorvSaxena0109/runthere/pull/284)).
+
+## [0.1.3] - 2026-12-27
+
+**Upgrade both machines.** Several fixes, among them the one that keeps `run --workspace` from deleting a file you add to `.runthereignore`, need the new version on the computer you work on and on the worker. Upgrade with `pipx upgrade runthere`, `uv tool upgrade runthere` or `brew upgrade runthere`, then restart `runthere serve`.
+
+### Added
+
+- The README is now also in Korean and Brazilian Portuguese. Thanks to [Song-d-s](https://github.com/Song-d-s) ([#253](https://github.com/ApoorvSaxena0109/runthere/pull/253)) and [0lucasf](https://github.com/0lucasf) ([#260](https://github.com/ApoorvSaxena0109/runthere/pull/260)).
+- A support page, `SUPPORT.md`, says where to ask and what to include. Thanks to [zaiduuxd](https://github.com/zaiduuxd) ([#274](https://github.com/ApoorvSaxena0109/runthere/pull/274)).
+- Uploads now leave out `.hg`, `.svn` and environments containing a `conda-meta/` directory. Thanks to [karabarez](https://github.com/karabarez) ([#269](https://github.com/ApoorvSaxena0109/runthere/pull/269)).
+- `run --json` includes capped lists and total counts of ignored and skipped upload paths in `data.project`. Thanks to [karabarez](https://github.com/karabarez) ([#268](https://github.com/ApoorvSaxena0109/runthere/pull/268)).
+- `worker status` shows the running worker's version and suggests a restart when it differs from the installed command. Thanks to [leofratu](https://github.com/leofratu) ([#262](https://github.com/ApoorvSaxena0109/runthere/pull/262)).
+- `check` shows how long each worker keeps finished jobs. `run` and `wait` also mention it when you leave changes on the worker. Thanks to [leofratu](https://github.com/leofratu) ([#252](https://github.com/ApoorvSaxena0109/runthere/pull/252)).
+- `runthere help` and `runthere help COMMAND` work like `--help`. Thanks to [MFTTT11](https://github.com/MFTTT11) ([#241](https://github.com/ApoorvSaxena0109/runthere/pull/241)).
+- `serve` prints timestamped job starts and final states with exit codes and elapsed time. Thanks to [karabarez](https://github.com/karabarez) ([#270](https://github.com/ApoorvSaxena0109/runthere/pull/270)).
+- `check` reports the versions of `git`, `uv` and `ffmpeg`. Thanks to [MFTTT11](https://github.com/MFTTT11) ([#242](https://github.com/ApoorvSaxena0109/runthere/pull/242)).
+- `worker status` shows the disk space that each token uses. Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#247](https://github.com/ApoorvSaxena0109/runthere/pull/247)).
+- The website's front page shows the Homebrew install command. Thanks to [MFTTT11](https://github.com/MFTTT11) ([#229](https://github.com/ApoorvSaxena0109/runthere/pull/229)).
+- The version warning of `check`, and the summary of `setup`, say which side is older and point to the update steps.
+- The update steps in the guide say how to restart or refresh the worker, background service included.
+- Examples for several workers, a `uv` project and VS Code tasks, and a guide to running a Jupyter notebook. Thanks to [MFTTT11](https://github.com/MFTTT11) ([#232](https://github.com/ApoorvSaxena0109/runthere/pull/232)).
+- The website links to the README in Traditional Chinese, Simplified Chinese, Japanese and Spanish ([#174](https://github.com/ApoorvSaxena0109/runthere/issues/174)). Thanks to [sahillshah](https://github.com/sahillshah) ([#249](https://github.com/ApoorvSaxena0109/runthere/pull/249)).
 - `check` shows the runthere version here and on the worker, and warns when they differ. Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#225](https://github.com/ApoorvSaxena0109/runthere/pull/225)).
 - `run --json` says in `data.attached` whether it joined a job that was already unfinished. Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#226](https://github.com/ApoorvSaxena0109/runthere/pull/226)).
 - `jobs --json` includes the local project folder for each job, or `null` if this computer has no record of it. Thanks to [leofratu](https://github.com/leofratu) ([#218](https://github.com/ApoorvSaxena0109/runthere/pull/218)).
 - `run`, `wait` and `pull` show examples in `--help`, and `runthere --help` links to the guide and troubleshooting ([#144](https://github.com/ApoorvSaxena0109/runthere/issues/144)). Thanks to [sogav21](https://github.com/sogav21) ([#221](https://github.com/ApoorvSaxena0109/runthere/pull/221)).
 - An example of a long data analysis whose input stays on the worker ([#217](https://github.com/ApoorvSaxena0109/runthere/issues/217)). Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#222](https://github.com/ApoorvSaxena0109/runthere/pull/222)).
+- `runthere code` prints the address of the running worker and the `pair` command to use on the other machine.
+- `pull --max-wait SECONDS` returns within that time with exit 75 and the files written so far; running the same `pull` again gets the rest.
+
+### Fixed
+
+- A job whose final record could not be saved recovers its finished state after a restart from the matching owner-log event ([#257](https://github.com/ApoorvSaxena0109/runthere/issues/257)). Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#258](https://github.com/ApoorvSaxena0109/runthere/pull/258)).
+- Queued jobs take turns across tokens, so one token cannot hold up the others ([#168](https://github.com/ApoorvSaxena0109/runthere/issues/168)). Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#250](https://github.com/ApoorvSaxena0109/runthere/pull/250)).
+- A successful download removes leftover `.runthere-part` files of the same file ([#155](https://github.com/ApoorvSaxena0109/runthere/issues/155)). Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#254](https://github.com/ApoorvSaxena0109/runthere/pull/254)).
+- `worker clean` names a finished job whose record cannot be read as damaged, and removes it, also while `serve` runs ([#157](https://github.com/ApoorvSaxena0109/runthere/issues/157)). Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#256](https://github.com/ApoorvSaxena0109/runthere/pull/256)).
+- The Windows guide now says that all client commands run natively, including `cancel` and `rm`. Thanks to [sogav21](https://github.com/sogav21) ([#275](https://github.com/ApoorvSaxena0109/runthere/pull/275)).
+- `jobs` no longer lists the same job more than once when its worker is saved under several names ([#103](https://github.com/ApoorvSaxena0109/runthere/issues/103)). Thanks to [SimplyMar](https://github.com/SimplyMar) ([#272](https://github.com/ApoorvSaxena0109/runthere/pull/272)).
+- Failed jobs killed by a signal show its name and the client exit status in `run` and `wait`. Thanks to [karabarez](https://github.com/karabarez) ([#267](https://github.com/ApoorvSaxena0109/runthere/pull/267)).
+- `address` rejects malformed ports before replacing saved addresses. `pair --ip` explains how to remove a username and `RUNTHERE_ADDRESS` accepts a pasted URL with a port. Thanks to [CyberKun](https://github.com/CyberKun) ([#263](https://github.com/ApoorvSaxena0109/runthere/pull/263)).
+- Empty `--host` and `--into` values now stop the command with a usage error so an unset shell variable cannot select the default worker or download folder. Thanks to [sws168](https://github.com/sws168) ([#259](https://github.com/ApoorvSaxena0109/runthere/pull/259)).
+- `--changed` no longer counts a virtual environment the job made, whatever its folder is named, so the real results still come back. A folder asked for by name is still fetched whole. This needs the new version on the worker. Thanks to [gravion-ux](https://github.com/gravion-ux) ([#271](https://github.com/ApoorvSaxena0109/runthere/pull/271)).
+- Running `service install` again, or `setup` on a worker that already has the service, keeps the installed slots, Docker options, stay-awake, boot, tunnel and limits unless you say otherwise. `--reset` goes back to the defaults, and `--no-boot`, `--no-tunnel`, `--no-stay-awake` and `--no-docker` turn one setting off. The summary shows the slots and what changes.
+- Troubleshooting gives the firewalld commands for opening the worker's port.
+- The uninstall steps say to revoke a client's tokens on each worker.
+- `run --workspace` no longer deletes the worker's copy of a file that you add to `.runthereignore`. This needs the new version on both machines.
+- `wait --into DIR` now asks you to select files with `-o` or `--changed` instead of silently ignoring the destination. Thanks to [leofratu](https://github.com/leofratu) ([#255](https://github.com/ApoorvSaxena0109/runthere/pull/255)).
+- `service install --docker` carries `DOCKER_HOST` into the background service. Thanks to [MFTTT11](https://github.com/MFTTT11) ([#243](https://github.com/ApoorvSaxena0109/runthere/pull/243)).
+- The worker no longer offers the addresses of Podman, LXD, LXC and Incus bridges. Thanks to [MFTTT11](https://github.com/MFTTT11) ([#240](https://github.com/ApoorvSaxena0109/runthere/pull/240)).
+- The uninstall guide includes Homebrew and Windows commands and the default Windows data folder. Thanks to [sogav21](https://github.com/sogav21) ([#276](https://github.com/ApoorvSaxena0109/runthere/pull/276)).
+- `setup` runs its steps with the environment of a login shell on the other machine. Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#197](https://github.com/ApoorvSaxena0109/runthere/pull/197)).
+- A download that meets a read-only file on Windows says how to clear it. Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#204](https://github.com/ApoorvSaxena0109/runthere/pull/204)).
+- A progress bar no longer pushes earlier lines out of the output shown by `--tail` ([#87](https://github.com/ApoorvSaxena0109/runthere/issues/87)). Thanks to [SimplyMar](https://github.com/SimplyMar) ([#228](https://github.com/ApoorvSaxena0109/runthere/pull/228)).
+- On Windows, runthere now writes its redirected messages in UTF-8 so file names and suggested commands keep characters outside the local code page ([#83](https://github.com/ApoorvSaxena0109/runthere/issues/83)). Thanks to [ARTA-MA](https://github.com/ARTA-MA) ([#246](https://github.com/ApoorvSaxena0109/runthere/pull/246)).
+- `run` and `logs -f` no longer drop the rest of the output when a job ended while the connection was lost and much of it was still unread.
+- The `wait` commands in `next` and in the messages that say how to resume keep your `--tail N`.
+- `pull --json` on a queued or running job now gives a `wait` command in `next`.
+- `agent show --short` forbids the same commands as the full skill, names `-o` and `--host`, and says that exit code 75 can be a failed job's own.
+- The agent skill says when to pass `run --timeout` and how to stop a stuck job.
+- The agent skill says how to search the whole output of a finished job.
 
 ## [0.1.2] - 2026-12-26
 
@@ -148,6 +253,8 @@ First release.
 - The worker needs Linux or macOS. Windows can only be the client.
 - Memory and CPU limits without Docker need Linux with systemd and delegated cgroup controllers. macOS has neither.
 
+[0.1.4]: https://github.com/ApoorvSaxena0109/runthere/releases/tag/v0.1.4
+[0.1.3]: https://github.com/ApoorvSaxena0109/runthere/releases/tag/v0.1.3
 [0.1.2]: https://github.com/ApoorvSaxena0109/runthere/releases/tag/v0.1.2
 [0.1.1]: https://github.com/ApoorvSaxena0109/runthere/releases/tag/v0.1.1
 [0.1.0]: https://github.com/ApoorvSaxena0109/runthere/releases/tag/v0.1.0

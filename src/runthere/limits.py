@@ -109,6 +109,18 @@ def add_options(sub: argparse.ArgumentParser) -> None:
                        help="take new jobs while this computer runs on battery")
 
 
+# Each option of `add_options`, and the field of `Limits` that it sets.
+OPTIONS = {"max_log_mb": "log_mb", "nice": "nice", "max_timeout": "max_timeout",
+           "max_job_disk_mb": "job_disk_mb", "min_free_mb": "min_free_mb",
+           "max_memory_mb": "memory_mb", "max_cpus": "cpus", "allow_battery": "allow_battery"}
+
+
+def given(args) -> dict:
+    """The limits named on a command line whose options default to None."""
+    return {field: getattr(args, option) for option, field in OPTIONS.items()
+            if getattr(args, option) is not None}
+
+
 def from_args(args) -> Limits:
     return Limits(args.max_log_mb, args.nice, args.max_timeout, args.max_job_disk_mb,
                   args.min_free_mb, args.max_memory_mb, args.max_cpus, args.allow_battery)
@@ -162,8 +174,18 @@ def cannot_enforce(limits: Limits, docker_image: str | None, env: dict,
         return ("this system has no way to hold a job and everything it starts to a memory or "
                 f"CPU limit. {instead}")
     program = find_systemd_run()
-    if not program or not (CGROUP_ROOT / "cgroup.controllers").exists():
+    controllers = CGROUP_ROOT / "cgroup.controllers"
+    if not program or not controllers.exists():
         return f"{names} needs systemd and cgroup v2, which this system does not have. {instead}"
+    try:
+        offered = controllers.read_text().split()
+    except OSError:
+        offered = None  # the probe below still tells whether the limit holds
+    if limits.memory_mb and offered is not None and "memory" not in offered:
+        return ("the kernel does not offer the memory controller that --max-memory-mb needs here. It "
+                "may need enabling on the boot command line (for example `cgroup_enable=memory`), then "
+                "a restart; in a container, the host may not have passed it down. Use --docker IMAGE, "
+                "or leave out --max-memory-mb.")
     try:
         done = subprocess.run([*scope(limits, program), "/bin/sh", "-c", PROBE], env=env,
                               stdin=subprocess.DEVNULL, capture_output=True, text=True,

@@ -15,7 +15,7 @@ runthere check --json
 
 - With one machine, `data.here` and `data.there` compare this machine with it (CPU, memory, disk, GPU, power, tool versions), `data.link` is the connection and `data.project.upload_bytes` what a run would send.
 - With several, `data.workers` lists them all, each with its cores, memory, GPUs and limits but not its tools. Pick one that is reachable, free and has what the task needs, and pass `--host NAME` to `run`, which otherwise uses the default even when it is busy or paused. `runthere check --host NAME --json` shows one in detail.
-- `data.there.tools` lists only a few common tools (`python3`, `node`, `gcc`, `make`, `docker` and the like). A tool that is not listed, such as `git` or `ffmpeg`, may well be there: try it, as in `runthere run --json -- sh -c 'command -v git'`, before you say it is missing.
+- `data.there.tools` lists only a few common tools (`python3`, `node`, `gcc`, `make`, `docker`, `git`, `uv`, `ffmpeg` and the like). A tool that is not listed, such as `rustc` or `pandoc`, may well be there: try it, as in `runthere run --json -- sh -c 'command -v pandoc'`, before you say it is missing.
 
 Quick commands are faster here. If `runthere` is missing, or no machine is reachable or suitable, tell the user. When the command is missing, also tell them how to get it, but do not install or pair it yourself: `uv tool install runthere` or `pipx install runthere` on both machines (the one that does the work must be Linux or macOS), then `runthere serve` there and `runthere pair` on this one, as https://github.com/ApoorvSaxena0109/runthere explains.
 
@@ -29,22 +29,27 @@ runthere run --json --max-wait 90 -o dist -- make release
 
 Keep `--max-wait` below your own command timeout. Options go before `--`; for pipes or `&&` use `-- sh -c '...'`.
 
+`--max-wait` limits only how long you wait: the job goes on. For a command that might hang or never end, such as a test suite or one that may start a server, also pass `--timeout SECONDS`, well above the time it should need. The worker then stops it: `state` is `timeout` and the reply's `exit_code` is 124. `runthere cancel JOB_ID --json` stops a job that is already stuck.
+
 The reply is one JSON object. **While `next` is not null, run it, as given.** Then read `state`, `job.exit_code`, `output_tail` and `error`. Note `ok`, `error`, `conflicts` and `skipped` of each `run`, `wait` or `pull` reply before you run its `next`: a `jobs`, `logs` or `check` reply only adds detail and does not repeat them. Exit code 75 means not finished, not failed: do not submit the command again. Only with `state` `failed` is 75 the job's own exit code.
+
+In `run --json`, `data.project.left_out` lists paths excluded by ignore rules and `data.project.skipped` lists links and special files omitted from the upload. Each list shows at most 50 entries. Read `data.project.left_out_total` and `data.project.skipped_total` for the full counts.
 
 `data.project` names the folder `run` sent. If the job misses a file, check that it is the right one (`--dir` sets it) and that the file is not one of those left out, below.
 
 ## 3. Results
 
 - `-o PATH` (repeatable) downloads a file or folder when the job ends. `--changed` downloads everything the job added or modified, if it succeeded. Otherwise files stay on that machine.
-- If `state` is `succeeded` but `exit_code` is 125, the job did its work and only the download is incomplete (`error` says why). Do not run it again: fetch what is missing with `runthere pull JOB_ID PATH --json`.
+- If `state` is `succeeded` but `exit_code` is 125, the job did its work and only the download is incomplete (`error` says why). Do not run it again: fetch what is missing with `runthere pull JOB_ID PATH --json --max-wait 90`.
 - Once `run --detach` has submitted the job (`job` is set), `next` is null. Pick the job up with `runthere wait JOB_ID --json --max-wait 90`, where `JOB_ID` is `job.id`; give it the same `-o`.
 - A local file that differs from what the job started with is not overwritten; `error.type` is `conflict`. To compare, fetch the job's version into a new folder: `runthere pull JOB_ID PATH --into DIR --json`.
-- `runthere jobs JOB_ID --json` lists what a job changed. `runthere cancel JOB_ID --json` stops it. `runthere jobs --json` lists the newest 20 jobs, the latest last.
+- `output_tail` holds only the end of the output. The first compile error or failing test is often further up: once the job has finished, `runthere logs JOB_ID` (without `--json`) prints the whole log, so search it before guessing at the cause or running the job again, for example by piping it to `grep -n -m 20 -i error`.
+- `runthere jobs JOB_ID --json` lists what a job changed. `runthere cancel JOB_ID --json` stops it. `runthere jobs --json` lists every unfinished job and the newest finished ones that fit within 20, the latest last.
 - While a job is running, `output_tail` contains at most the last 10 lines and 2 KB, even with `runthere logs JOB_ID --tail 200 --json`. Run that command again after the job finishes to see more.
 
 ## What the job sees
 
-- A copy of the project folder. `.git`, `node_modules`, virtual environments, tool caches, `.ssh`, `.aws` and files named `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`, `.netrc`, `.npmrc` or `.pypirc` are not uploaded. Other secret or key files are uploaded unless listed in `.runthereignore`; list large data there too (`.gitignore` is not read).
+- A copy of the project folder. `.git`, `.hg`, `.svn`, `node_modules`, virtual environments (including folders containing `pyvenv.cfg` or a `conda-meta/` directory), tool caches, `.ssh`, `.aws` and files named `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`, `*.p12`, `*.pfx`, `*.ppk`, `.netrc`, `.npmrc` or `.pypirc` are not uploaded. Other secret or key files are uploaded unless listed in `.runthereignore`; list large data there too (`.gitignore` is not read).
 - Linux or macOS, even when this machine runs Windows. Write the command for that machine, with `/` in paths.
 - The software installed on that machine. If something is missing, choose another machine or tell the user.
 - `$RUNTHERE_CACHE`, a folder that stays between your jobs: keep datasets and environments there.

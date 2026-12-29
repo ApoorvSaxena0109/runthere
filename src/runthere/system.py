@@ -18,7 +18,8 @@ from . import portable
 
 TOOLS_SCRIPT = Path(__file__).with_name("tools.sh")
 TOOL_NAMES = ("python3", "venv", "torch", "tensorflow", "jax", "numpy", "node", "gcc", "g++",
-              "clang", "make", "cmake", "cargo", "go", "java", "docker", "nvcc")
+              "clang", "make", "cmake", "cargo", "go", "java", "docker", "nvcc",
+              "git", "uv", "ffmpeg")
 TOOLS_SECONDS = 20
 POWER_SUPPLIES = Path("/sys/class/power_supply")
 
@@ -209,7 +210,8 @@ _VERSION = re.compile(r"[0-9]+\.[0-9]+(?:\.[0-9]+)*")
 _WINDOWS_TOOLS = (("node", "--version"), ("gcc", "--version"), ("g++", "--version"),
                   ("clang", "--version"), ("make", "--version"), ("cmake", "--version"),
                   ("cargo", "--version"), ("go", "version"), ("java", "-version"),
-                  ("docker", "--version"), ("nvcc", "--version"))
+                  ("docker", "--version"), ("nvcc", "--version"),
+                  ("git", "--version"), ("uv", "--version"), ("ffmpeg", "-version"))
 _PACKAGES = """
 from importlib.metadata import version
 
@@ -240,19 +242,19 @@ def _windows_tools(env: dict, folder: str, timeout: float) -> tuple[dict, bool]:
             output.seek(0)
             return code, output.read(64 << 10).decode("utf-8", "replace")
 
-    def report(name: str, program: str, argument: str) -> bool:
-        version = _VERSION.search(ask(program, argument)[1])
+    def report(name: str, program: str, *arguments: str) -> bool:
+        version = _VERSION.search(ask(program, *arguments)[1])
         if version:
             found[name] = version[0][:40]
         return bool(version)
 
     try:
         # `python3` may be the stand-in that only points at the Microsoft Store.
-        for name in ("python3", "python"):
+        for name, prefix in (("python3", ()), ("python", ()), ("py", ("-3",))):
             python = portable.find_program(name, env.get("PATH"))
-            if python and report("python3", python, "--version"):
-                found["venv"] = "no" if ask(python, "-I", "-c", "import ensurepip, venv")[0] else "yes"
-                packages = ask(python, "-I", "-c", _PACKAGES)[1].splitlines()
+            if python and report("python3", python, *prefix, "--version"):
+                found["venv"] = "no" if ask(python, *prefix, "-I", "-c", "import ensurepip, venv")[0] else "yes"
+                packages = ask(python, *prefix, "-I", "-c", _PACKAGES)[1].splitlines()
                 found.update(parse_tools("".join(line.strip() + "\n" for line in packages).encode()))
                 break
         for name, argument in _WINDOWS_TOOLS:
@@ -275,7 +277,7 @@ def tools(env: dict | None = None, timeout: float = TOOLS_SECONDS) -> tuple[dict
 
 # Interfaces that lead only to containers and virtual machines on this computer.
 INTERNAL_INTERFACES = ("lo", "docker", "br-", "veth", "virbr", "vmnet", "vboxnet", "cni",
-                       "flannel", "cali")
+                       "flannel", "cali", "podman", "lxdbr", "lxcbr", "incusbr")
 # A Mac's bridges for virtual machines and Internet Sharing; `bridge0` is Thunderbolt.
 INTERNAL_BRIDGE = re.compile(r"bridge\d{3}")
 

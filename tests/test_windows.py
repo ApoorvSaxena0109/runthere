@@ -84,6 +84,50 @@ class NameRuleTests(unittest.TestCase):
     def setUp(self):
         as_windows(self)
 
+    def test_find_explains_a_different_certificate_at_a_saved_address(self):
+        config = {"hosts": {"box": {"token": "unused",
+                                     "addresses": [["192.168.1.8", 7722]]}},
+                  "default": "box"}
+        args = mock.Mock()
+        args.name, args.network, args.port = "box", [], None
+        with mock.patch.object(cli, "load_hosts", return_value=config), \
+                mock.patch.object(cli.security, "decode_token",
+                                  return_value={"fingerprint": "expected"}), \
+                mock.patch.object(cli.reach, "saved", return_value=[("192.168.1.8", 7722)]), \
+                mock.patch.object(cli.reach, "probe", return_value="other"), \
+                mock.patch.object(cli.reach, "nearby", return_value=["192.168.1.0/24"]), \
+                mock.patch.object(cli.system, "local_addresses", return_value=[]), \
+                mock.patch.object(cli.reach, "search", return_value=None), \
+                mock.patch.object(cli, "say"), self.assertRaises(RunthereError) as error:
+            cli.cmd_find(args)
+        self.assertEqual(error.exception.kind, "certificate")
+        self.assertIn("a different certificate answers at saved address 192.168.1.8:7722",
+                      str(error.exception))
+        self.assertIn("If 'box' was reset, pair again with `runthere pair --name box`",
+                      str(error.exception))
+
+    def test_find_still_accepts_the_worker_at_a_new_address(self):
+        config = {"hosts": {"box": {"token": "unused",
+                                     "addresses": [["192.168.1.8", 7722]]}},
+                  "default": "box"}
+        args = mock.Mock()
+        args.name, args.network, args.port = "box", [], None
+        new_address = ("192.168.1.9", 7722)
+        with mock.patch.object(cli, "load_hosts", return_value=config), \
+                mock.patch.object(cli.security, "decode_token",
+                                  return_value={"fingerprint": "expected"}), \
+                mock.patch.object(cli.reach, "saved", return_value=[("192.168.1.8", 7722)]), \
+                mock.patch.object(cli.reach, "probe", return_value="other"), \
+                mock.patch.object(cli.reach, "nearby", return_value=["192.168.1.0/24"]), \
+                mock.patch.object(cli.system, "local_addresses", return_value=[]), \
+                mock.patch.object(cli.reach, "search", return_value=new_address), \
+                mock.patch.object(cli, "put_first") as put_first, \
+                mock.patch.object(cli, "say") as say:
+            self.assertEqual(cli.cmd_find(args), 0)
+        put_first.assert_called_once_with("box", new_address)
+        self.assertTrue(any("192.168.1.9:7722; saved." in call.args[0]
+                            for call in say.call_args_list if call.args))
+
     def test_names_windows_cannot_hold(self):
         for name in ("a\\b", "..\\..\\evil", "C:", "C:x", "notes.txt:hidden", "a<b", "a|b", "a?",
                      "a*", 'a"b', "tab\there", "end.", "end ", "CLAUDE.md.", ".git ",
@@ -106,6 +150,32 @@ class NameRuleTests(unittest.TestCase):
         self.assertEqual(portable.name_key("Results/Caf\u00e9"), portable.name_key("RESULTS/CAF\u00c9"))
         self.assertNotEqual(portable.name_key("stra\u00dfe"), portable.name_key("strasse"))
 
+    def test_script_encoding_note_names_the_file_and_leaves_it_alone(self):
+        folder = temporary_directory(self)
+        for name, data in (
+            ("start.sh", "echo hi\n".encode("utf-16")),
+            ("build", b"\xfe\xff" + "#!/bin/sh\n".encode("utf-16-be")),
+            ("deploy", b"\xef\xbb\xbf#!/bin/sh\n"),
+            ("tool", "#!/bin/sh\n".encode("utf-16-le")),
+        ):
+            with self.subTest(name=name):
+                path = folder / name
+                path.write_bytes(data)
+                with mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+                    cli.note_windows_habits(folder, ["sh", name])
+                self.assertIn(name, err.getvalue())
+                self.assertIn("UTF-8 without a byte order mark", err.getvalue())
+                self.assertEqual(path.read_bytes(), data)
+
+    def test_script_encoding_note_ignores_data_and_plain_utf8(self):
+        folder = temporary_directory(self)
+        (folder / "notes.txt").write_bytes("hello".encode("utf-16"))
+        (folder / "data.csv").write_bytes(b"\xef\xbb\xbfname,value\n")
+        (folder / "build.sh").write_bytes(b"#!/bin/sh\necho hi\n")
+        with mock.patch.object(cli, "say") as say:
+            cli.note_windows_habits(folder, ["build.sh", "notes.txt", "data.csv"])
+        say.assert_not_called()
+
     def test_typed_paths(self):
         self.assertEqual(download.requested("out\\model.pt"), "out/model.pt")
         self.assertEqual(download.requested("out\\"), "out")
@@ -121,6 +191,52 @@ class NameRuleTests(unittest.TestCase):
                          "--env \"D=C:\\data dir\" 'a\\\\b' 'end \\'")
         self.assertIn("--into C:/me/project",
                       report.wait_command("abc", None, ["a"], "C:\\me\\project"))
+
+    def test_suggestions_preserve_apostrophes_in_both_shells(self):
+        words = ["sh", "-c", "echo 'a b' $HOME"]
+        with mock.patch.dict(os.environ, MSYSTEM="MINGW64"):
+            self.assertEqual(shlex.split(portable.join_command(words)), words)
+            self.assertEqual(portable.join_command(["runthere", "use", "my pc"]),
+                             'runthere use "my pc"')
+        with mock.patch.dict(os.environ, MSYSTEM=""):
+            self.assertEqual(portable.join_command(words), "sh -c 'echo ''a b'' $HOME'")
+
+    def test_suggested_worker_commands_quote_spaces(self):
+        name = "my pc"
+        config = {"hosts": {name: {"token": "unused", "addresses": [["localhost", 7723]]}},
+                  "default": "other"}
+        with mock.patch.object(cli, "Worker") as worker:
+            cli.saved_worker(config, name)
+            hint = worker.call_args.kwargs["hint"]
+            self.assertIn('runthere find "my pc"', hint)
+            self.assertIn('runthere address "my pc" <address>', hint)
+
+        args = mock.Mock(name="pair", ip="localhost", port=7723, code="ABCD-EFGH")
+        args.name = name
+        with mock.patch.object(cli, "load_hosts", return_value=config), \
+                mock.patch.object(cli, "client_secret", return_value="unused"), \
+                mock.patch.object(cli, "pair_and_save", return_value=(name, "", {"token_id": "1"})), \
+                mock.patch.object(cli, "say") as say:
+            cli.cmd_pair(args)
+            self.assertTrue(any('runthere token --host "my pc"' in call.args[0]
+                                for call in say.call_args_list if call.args))
+
+        args.network = ["127.0.0.0/24"]
+        with mock.patch.object(cli, "load_hosts", return_value=config), \
+                mock.patch.object(cli.security, "decode_token", return_value={"fingerprint": "unused"}), \
+                mock.patch.object(cli.reach, "search", return_value=None), \
+                mock.patch.object(cli, "say"), self.assertRaises(RunthereError) as error:
+            cli.cmd_find(args)
+        self.assertIn('runthere address "my pc" <address>', str(error.exception))
+
+    def test_requested_paths_explain_windows_drive_unc_and_wildcard_errors(self):
+        for typed in (r"C:\data\x", r"C:x", r"\\server\share\x"):
+            with self.subTest(typed=typed), self.assertRaisesRegex(RunthereError, "relative to the project"):
+                download.requested(typed)
+        for typed in ("out/*.txt", r"out\job?.log"):
+            with self.subTest(typed=typed), self.assertRaisesRegex(
+                    RunthereError, "patterns are not supported. Name a file or folder"):
+                download.requested(typed)
 
     def test_closed_pipe(self):
         self.assertTrue(portable.closed_pipe(OSError(22, "Invalid argument")))
@@ -211,20 +327,23 @@ class DownloadTests(unittest.TestCase):
 
     @unittest.skipUnless(ON_WINDOWS, "a POSIX rename replaces read-only files")
     def test_a_read_only_file_is_left_and_reported_at_once(self):
-        target = self.out / "locked"
+        target = self.out / "read only file"
         target.write_bytes(b"old")
         os.chmod(target, 0o444)
         self.addCleanup(os.chmod, target, 0o666)
-        worker = FakeWorker({"locked": b"new"})
+        worker = FakeWorker({"read only file": b"new"})
         worker.files = lambda job, request: {
-            "files": [{"path": "locked", "size": 3, "mode": 0o644, "sha256": digest_of(b"new"),
+            "files": [{"path": "read only file", "size": 3, "mode": 0o644, "sha256": digest_of(b"new"),
                        "status": "modified", "before": digest_of(b"old")}],
             "deleted": [], "unmatched": []}
         started = time.monotonic()
-        report = self.fetch(worker, "locked")
+        report = self.fetch(worker, "read only file")
         self.assertLess(time.monotonic() - started, 5)
-        self.assertEqual([path for path, _ in report.conflicts], ["locked"])
-        self.assertEqual(self.written(), {"locked": b"old"})
+        self.assertEqual([path for path, _ in report.conflicts], ["read only file"])
+        self.assertIn("local file is read-only", report.conflicts[0][1])
+        target_text = str(target).replace("/", "\\")
+        self.assertIn(f'attrib -r "{target_text}"', report.conflicts[0][1])
+        self.assertEqual(self.written(), {"read only file": b"old"})
 
     def test_a_second_download_of_a_file_is_turned_away(self):
         data = b"new contents"
@@ -475,6 +594,33 @@ class AgentInstallTests(unittest.TestCase):
         self.assertEqual([p.name for p in self.other.iterdir()], ["SKILL.md"])
 
 
+class OutputEncodingTests(unittest.TestCase):
+    def test_redirected_job_details_keep_file_names(self):
+        as_windows(self)
+        name = "\u5831\u544a.txt"
+        worker = mock.Mock()
+        worker.job.return_value = dict(command=["test"], state="succeeded", exit_code=0, created=1)
+        changes = ([], [name], ["link-" + name])
+        with io.TextIOWrapper(io.BytesIO(), encoding="cp1252") as out, \
+                io.TextIOWrapper(io.BytesIO(), encoding="cp1252") as err, \
+                mock.patch.object(sys, "stdout", out), mock.patch.object(sys, "stderr", err), \
+                mock.patch.object(cli, "connect_for", return_value=(worker, None)), \
+                mock.patch.object(download, "changes", return_value=changes):
+            self.assertEqual(cli.main(["jobs", JOB, "--host", "test"]), 0)
+            self.assertIn(name.encode("utf-8"), out.buffer.getvalue())
+            self.assertIn(("link-" + name).encode("utf-8"), err.buffer.getvalue())
+
+    def test_redirecting_one_stream_keeps_the_console_encoding(self):
+        as_windows(self)
+        with io.TextIOWrapper(io.BytesIO(), encoding="cp1252") as out, \
+                io.TextIOWrapper(io.BytesIO(), encoding="cp1252") as err, \
+                mock.patch.object(sys, "stdout", out), mock.patch.object(sys, "stderr", err), \
+                mock.patch.object(out, "isatty", return_value=True):
+            self.assertEqual(cli.main(["serve"]), 125)
+            self.assertEqual(out.encoding, "cp1252")
+            self.assertEqual(err.encoding, "utf-8")
+
+
 class WorkerCommandTests(unittest.TestCase):
     def test_the_first_job_it_suggests_suits_windows_shells(self):
         as_windows(self)
@@ -504,7 +650,7 @@ def open_folder(root, relative: str = "") -> int:
     return os.open(os.devnull, os.O_RDONLY)
 
 
-def walk(work, top, ignores, problem, skip, cancelled=None):
+def walk(work, top, ignores, problem, skip, cancelled=None, venvs=None):
     for current, _, names in os.walk(os.path.join(work, top)):
         for name in names:
             path = os.path.join(current, name)
@@ -581,6 +727,40 @@ class ClientCommandTests(unittest.TestCase):
     def pair_as(self, name: str) -> None:
         self.ok("pair", "--ip", "127.0.0.1", "--port", self.port, "--name", name,
                 "--code", self.server.auth.create_code())
+
+    def test_bad_address_leaves_all_saved_addresses_alone(self):
+        self.pair_as("box")
+        before = self.ok("address", "box").stdout
+        for bad in ("localhost:abc", "localhost:", "[::1]:47921", ":7722", "localhost:65536"):
+            with self.subTest(address=bad):
+                result = self.cli("address", "box", "localhost", bad)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("host:port", result.stderr)
+                self.assertEqual(self.ok("address", "box").stdout, before)
+        self.ok("address", "box", "localhost")
+        self.assertEqual(self.ok("address", "box").stdout.strip(), f"localhost:{self.port}")
+
+    def test_a_bare_ipv6_address_still_takes_the_default_port(self):
+        self.assertEqual(cli.split_address("fd00::5", 7722), ("fd00::5", 7722))
+        self.assertEqual(cli.split_address("fd00::5:7722"), ("fd00::5", 7722))
+        for bad in ("[::1]", "[::1]:7722", "not:an:address"):
+            with self.assertRaisesRegex(RunthereError, "host:port"):
+                cli.split_address(bad, 7722)
+
+    def test_pair_rejects_a_username_before_connecting(self):
+        result = self.cli("pair", "--ip", "user@127.0.0.1", "--code", "AAAA-AAAA")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("leave out user@", result.stderr)
+
+    def test_address_override_accepts_a_pasted_url_but_still_needs_a_port(self):
+        token = self.pair()
+        address = f"http://127.0.0.1:{self.port}/"
+        with mock.patch.dict(os.environ, RUNTHERE_ADDRESS=address):
+            worker = cli.saved_worker({"hosts": {"box": {"token": token}}, "default": "box"}, "box")
+        self.assertEqual(worker.addresses, [("127.0.0.1", int(self.port))])
+        for bad in ("localhost", "localhost:abc", "https://host:443/path", "localhost:" + "1" * 5000):
+            with self.assertRaisesRegex(RunthereError, "host:port"):
+                cli.Worker(token, bad)
 
     def test_pair_login_status_and_hosts(self):
         token = self.pair()
@@ -713,6 +893,15 @@ class ClientCommandTests(unittest.TestCase):
         job = result.stdout.strip()
         self.cli("wait", job)
         self.assertIn("write src/go.sh", result.stderr)
+        self.assertIn("Windows line endings", result.stderr)
+
+    @unittest.skipUnless(ON_WINDOWS, "Windows habits")
+    def test_run_warns_about_script_encoding(self):
+        self.pair()
+        (self.project / "go.sh").write_bytes("echo hi\r\n".encode("utf-16"))
+        result = self.ok("run", *python("print('ok')"), "go.sh")
+        self.assertIn("go.sh", result.stderr)
+        self.assertIn("UTF-8 without a byte order mark", result.stderr)
         self.assertIn("Windows line endings", result.stderr)
 
     @unittest.skipUnless(ON_WINDOWS, "test_cli covers Ctrl+C on Linux and macOS")

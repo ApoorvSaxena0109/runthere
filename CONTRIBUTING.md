@@ -12,6 +12,7 @@ Do not report security problems in an issue or a pull request. See [Reporting se
 - [Where things are](#where-things-are)
 - [The website](#the-website)
 - [Translations](#translations)
+- [Type and shell checks](#type-and-shell-checks)
 - [What makes a good change](#what-makes-a-good-change)
 - [Pull requests](#pull-requests)
 - [Releases](#releases)
@@ -104,10 +105,19 @@ When you are done, press Ctrl+C in the first terminal, close both, and remove th
 | In `src/runthere/` | What is in it |
 |---|---|
 | `cli.py` | Commands, options, messages and exit codes |
+| `hosts.py`, `reach.py` | Saved workers, pairing identity and finding a worker after an address change |
+| `remote.py` | Setting up a worker over SSH |
 | `client.py` | Pairing and requests to a worker over a certificate-pinned connection |
 | `server.py` | The HTTPS API that `runthere serve` provides |
 | `jobs.py`, `processes.py` | The job queue on the worker, and finding and stopping a job's processes |
 | `auth.py`, `security.py` | Pairing codes, tokens and TLS certificates |
+| `access.py` | Token lifetimes and renewal |
+| `awake.py` | Keeping the worker awake while jobs run |
+| `limits.py` | Owner-defined limits on jobs |
+| `owner.py` | Local worker status, logs and queue controls |
+| `cleanup.py` | Freeing worker storage and resetting a worker |
+| `service.py` | Installing, checking and removing the background service |
+| `workspace.py` | Reusing a project directory between jobs |
 | `manifest.py` | What a project consists of: ignore rules, path checks, scanning |
 | `upload.py`, `blobs.py` | Sending a project to the worker, and the worker's store of file contents |
 | `results.py`, `download.py` | What a job changed, and writing results on the client safely |
@@ -117,6 +127,8 @@ When you are done, press Ctrl+C in the first terminal, close both, and remove th
 | `agent.py`, `SKILL.md` | Installing the instructions for AI agents, and the instructions |
 | `store.py` | Files under `RUNTHERE_HOME` |
 | `portable.py` | What differs between Windows and the other systems |
+
+The instructions for AI agents exist twice. Edit `src/runthere/SKILL.md`, then copy it over `skills/runthere/SKILL.md`: a test in `tests/test_docs.py` fails if the two differ.
 
 Tests are in `tests/`. User documentation is in `README.md` and `docs/`; translations of `README.md` are in `i18n/`.
 
@@ -156,6 +168,31 @@ To write or update a translation:
 
 A new language is one more entry in `LANGUAGES` in `i18n/check_translations.py`, one more file, and `--fix-bars`.
 
+## Type and shell checks
+
+CI also checks the types of some modules, lints the Python code for unused names and similar mistakes, and lints the shell scripts. To run the type check as the `typecheck` job does, in your environment:
+
+```bash
+python -m pip install mypy==1.19.1
+python -m mypy src/runthere/access.py src/runthere/records.py src/runthere/report.py src/runthere/store.py
+```
+
+With uv, use `uv pip install` for the first line. CI runs it with Python 3.9.
+
+To lint the Python code as the `package` job does:
+
+```bash
+python -m pip install ruff==0.15.7
+python -m ruff check
+```
+
+For the shell scripts, install [ShellCheck](https://www.shellcheck.net/) and run what the `package` job runs:
+
+```bash
+shellcheck -s sh src/runthere/tools.sh
+shellcheck -x -P SCRIPTDIR install.sh examples/common.sh examples/*/run.sh
+```
+
 ## What makes a good change
 
 - It solves one problem and is as small as it can be.
@@ -170,7 +207,7 @@ Out of scope for now: an MCP server, splitting one job across several workers, a
 
 ## Pull requests
 
-Create a branch from `main` in your fork and open a pull request against `main`. Say what changes, why, and how you tested it, including the operating system. CI runs the tests on Linux and macOS with each supported Python version, runs the client's tests on Windows, and builds and checks the package. All of it has to pass.
+Create a branch from `main` in your fork and open a pull request against `main`. Say what changes, why, and how you tested it, including the operating system. CI runs the tests on Linux and macOS with each supported Python version, runs the client's tests on Windows, checks types (the `typecheck` job), lints the Python code, and builds and checks the package, shell scripts included. All of it has to pass. On your first pull request from a fork, CI does not start until a maintainer approves it; until then it shows as waiting for approval, which does not mean that anything is wrong.
 
 ## Releases
 
@@ -197,7 +234,12 @@ For the website, set Settings > Pages > Source to "GitHub Actions".
 
 ### Each release
 
-1. Set the version in `pyproject.toml` and `src/runthere/__init__.py`.
+1. Set the version in `pyproject.toml` and `src/runthere/__init__.py`. It is also written by hand in the places below, and `tests/test_release.py` fails until they agree:
+   - the status note and the sample output in `README.md` and in each `i18n/README.<language>.md`;
+   - `docs/assets/demo.svg`;
+   - `examples/several-workers/README.md`;
+   - `.github/ISSUE_TEMPLATE/bug_report.yml`;
+   - the recordings in `website/demo/` (step 3).
 2. In `CHANGELOG.md`, head the entry `## [X.Y.Z] - YYYY-MM-DD` and add its link at the end of the file. Write links inside the entry in full, because the entry becomes the release notes.
 3. If the output of the program changed, the version included, record the website's examples again with `python3 website/demo/capture.py`.
 4. Merge to `main` and wait until CI passes there.

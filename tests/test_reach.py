@@ -15,12 +15,7 @@ from workercase import WorkerCase
 
 from runthere import RunthereError, cli, reach, security
 from runthere.client import Unreachable, Worker
-
-
-def free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
+from helpers import free_port
 
 
 def invoke(*argv):
@@ -148,7 +143,7 @@ class SavedAddressTests(ReachCase):
     def test_setting_showing_and_resetting(self):
         dead = free_port()
         cli.save_host("box", self.token_at(dead))
-        self.assertIn(f"runthere find box", invoke("jobs")[2])
+        self.assertIn("runthere find box", invoke("jobs")[2])
         code, _, err = invoke("address", "box", f"127.0.0.1:{self.port}")
         self.assertEqual(code, 0, err)
         self.assertIn("answers there", err)

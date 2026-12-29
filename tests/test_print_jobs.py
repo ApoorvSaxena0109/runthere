@@ -19,7 +19,8 @@ class JobsTableTests(unittest.TestCase):
         for multiple in (False, True):
             config = {"hosts": {"one": {}, "two": {}}}
             for as_json in (False, True):
-                args = SimpleNamespace(job_id=None, json=as_json, out=SimpleNamespace(data={}))
+                args = cli.parse(["jobs", "--json"] if as_json else ["jobs"])
+                args.out = SimpleNamespace(data={})
                 output = io.StringIO()
                 with patch.object(cli, "load_hosts", return_value=config), \
                         patch.object(cli, "several_workers", return_value=multiple), \

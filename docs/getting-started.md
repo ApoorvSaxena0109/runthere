@@ -1,6 +1,6 @@
 # Getting started
 
-The [quick start](../README.md#quick-start) gets one job running. This page explains the rest.
+The [quick start](../README.md#quick-start) gets one job running. This page explains the rest. To read the overview in another language, choose a language on the [website](https://apoorvsaxena0109.github.io/runthere/).
 
 Two words are used throughout: the **worker** is the machine that does the work, the **client** is the machine you type on. One machine can be both.
 
@@ -14,6 +14,7 @@ Two words are used throughout: the **worker** is the machine that does the work,
 - [What is sent to the worker](#what-is-sent-to-the-worker)
 - [Get results back](#get-results-back)
 - [Long jobs](#long-jobs)
+- [Run a Jupyter notebook](#run-a-jupyter-notebook)
 - [Dependencies and large data](#dependencies-and-large-data)
 - [Run jobs in Docker](#run-jobs-in-docker)
 - [When the client cannot reach the worker](#when-the-client-cannot-reach-the-worker)
@@ -85,13 +86,22 @@ pipx upgrade runthere
 brew upgrade runthere
 ```
 
-Restart `runthere serve` afterwards. Commands may still change between versions, so install the same code on both machines.
+Commands may still change between versions, so install the same code on both machines.
 
-A background service that runthere 0.1.0 set up from a Homebrew install points at a folder that `brew upgrade` removes. After upgrading, run `runthere service install` there again, with the same options.
+If you installed the agent instructions, run `runthere agent install` again on each machine where you used it. Upgrading the package leaves installed copies unchanged. Repeat `runthere agent install --project` from each project root and `runthere agent install --dir DIR` for each custom skills folder you used.
+
+A worker that is already running keeps the old code until it is restarted. After upgrading the worker:
+
+- If you started `runthere serve` in a terminal, stop it with Ctrl+C and start it again.
+- If it runs as a [background service](#keep-the-worker-running) (`runthere service status` says), run `runthere service install` there again. It keeps the service's settings and asks before it restarts it.
+
+Unfinished jobs are lost by the restart, so let them finish first. Then run `runthere check` on the client: it shows the version here and on the worker, and warns if they differ.
+
+A background service that runthere 0.1.0 set up from a Homebrew install points at a folder that `brew upgrade` removes. After upgrading, run `runthere service install` there again.
 
 ## Windows
 
-Windows can be the client: `pair`, `login`, `check`, `run`, `jobs`, `wait`, `logs`, `pull` and `agent install` run natively, in PowerShell, Command Prompt or Git Bash. It cannot be the worker. To lend a Windows PC's compute, install runthere inside [WSL2](https://learn.microsoft.com/windows/wsl/install) and start the worker there.
+All client commands run natively on Windows in PowerShell, Command Prompt or Git Bash, including `cancel` to stop a job and `rm` to remove one. Windows itself cannot be the worker. To lend a Windows PC's compute, install runthere inside [WSL2](https://learn.microsoft.com/windows/wsl/install) and start the worker there.
 
 For a worker inside WSL2:
 
@@ -128,15 +138,18 @@ print("made on the worker", file=open("result.txt", "w"))
 
 Your command runs on the worker, so write it for Linux or macOS:
 
+- Paste a suggested command into PowerShell or Git Bash, whichever you ran runthere in. An argument holding `"`, `$`, a backtick, `%`, `!`, a doubled or a final backslash is quoted for Git Bash when `MSYSTEM` is set and for PowerShell otherwise. A PowerShell started from Git Bash inherits `MSYSTEM`, so run `Remove-Item Env:MSYSTEM` there first. Command Prompt does not read single quotes, so a suggestion that has them does not work there as printed.
 - Windows PowerShell 5.1 loses double quotes inside a command, as in `-- sh -c 'echo "$HOME dir"'`. Use PowerShell 7 or Git Bash, or put the command in a `.sh` file and run `-- sh that-file.sh`.
 - Git Bash rewrites an argument that starts with `/` into a Windows path, so `-- ls /etc/hostname` arrives as `C:/Program Files/Git/etc/hostname`. Put `MSYS_NO_PATHCONV=1` in front of the command to stop that.
 - Use `/` in paths inside the command: `python3 src/train.py`. In `-o` and `pull`, either slash works.
-- Save shell scripts with LF line endings. With git, add `*.sh text eol=lf` to `.gitattributes`.
+- Save shell scripts as UTF-8 without a byte order mark, with LF line endings. Windows PowerShell 5.1 can write UTF-16 with `>`, which hides the first `#!` from the worker. With git, add `*.sh text eol=lf` to `.gitattributes`.
 - Windows records no execute permission, so files that start with `#!` are uploaded as executable and other files are not.
 - Your own `.runthereignore` patterns ignore letter case on Windows: `build/` also leaves out `Build/`.
 - runthere 0.1.0 does not read a `.runthereignore` as Windows PowerShell 5.1 writes it with `>` or `>>`, and uploads what it lists. With that version, write the file with `Set-Content -Encoding ascii .runthereignore 'data/','secret.txt'` or in an editor saved as UTF-8.
 
 A result whose name Windows cannot hold (such as `run:1.log` or `nul`), or that differs from another only in capitals, is not written, and runthere says which. The other files are downloaded.
+
+When you pipe or redirect stdout or stderr on Windows, runthere writes its own text to that stream in UTF-8, even if `PYTHONIOENCODING` selects another encoding. The console keeps its encoding. Job output passes through as the worker sent it.
 
 Without Developer Mode, Windows may not allow links: `agent install` then writes a copy of the skill for Claude Code instead of linking it.
 
@@ -197,13 +210,14 @@ The token contains the worker's address. `new-token` uses the address of the wor
 
 ## What is sent to the worker
 
-`runthere run` sends the current folder, or the one given with `--dir`. It refuses your home folder and `/`. After the first time, only contents the worker does not already hold are sent, and an interrupted upload continues on the next run.
+`runthere run` sends the current folder, or the one given with `--dir`. It refuses your home folder, `/` and any folder that contains your home folder, unless the ignore rules leave the home folder out. After the first time, only contents the worker does not already hold are sent, and an interrupted upload continues on the next run.
 
 Never sent:
 
-- `.git`, `.DS_Store`, `node_modules`, `.venv`, `venv`
+- `.git`, `.hg`, `.svn`, `.DS_Store`, `node_modules`, `.venv`, `venv`
+- Any subfolder containing a `pyvenv.cfg` file or a `conda-meta/` directory, whatever the environment is called
 - caches: `__pycache__`, `*.pyc`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`
-- files that usually hold secrets: `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`, `.ssh`, `.aws`, `.netrc`, `.npmrc`, `.pypirc`
+- files that usually hold secrets: `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`, `*.p12`, `*.pfx`, `*.ppk`, `.ssh`, `.aws`, `.netrc`, `.npmrc`, `.pypirc`
 - runthere's own `.runthere` folder and partial downloads
 - symbolic links and special files
 
@@ -258,10 +272,32 @@ Other things to know:
 - A dropped connection does not stop a job. Ctrl+C in `runthere run` does.
 - Running the same command on the same files while a job is unfinished attaches to it. `--new` starts another.
 - One job runs at a time and others wait in a queue. `runthere serve --slots 2` runs two; `--no-queue` fails instead of waiting.
+  Queues take turns between tokens and stay in submission order within each token.
 - `--timeout SECONDS` stops a job that runs too long.
 - `--tail N` shows only the last N lines of output, at the end.
 - `--workspace` keeps the project's folder on the worker, so that a build continues from the last one. See [Keeping a workspace](reference.md#keeping-a-workspace).
 - The worker deletes finished jobs after 7 days (`serve --keep-days`). Fetch what you need before then.
+
+## Run a Jupyter notebook
+
+You can execute a notebook on the worker with `jupyter nbconvert` and bring the executed copy back with `-o`:
+
+```bash
+runthere run -o out.ipynb -- jupyter nbconvert --to notebook --execute analysis.ipynb --output out.ipynb
+```
+
+Jupyter (`jupyter` / `nbconvert`) and the libraries the notebook imports (such as `numpy` or `pandas`) must be installed in the environment that `runthere serve` sees on the worker.
+
+How you see a failing cell depends on whether you pass `--allow-errors`:
+
+- **Without `--allow-errors` (default):** `nbconvert` stops at the first failing cell, prints the failing cell's traceback in the job output, exits with a non-zero exit code (which `runthere run` passes through), and does not write `out.ipynb`. Because `-o out.ipynb` was not produced, runthere reports that the output file is missing.
+- **With `--allow-errors`:** `nbconvert` runs every cell to the end, writes `out.ipynb` with the error traceback embedded inside the failing cell's output, and exits `0`:
+
+```bash
+runthere run -o out.ipynb -- jupyter nbconvert --to notebook --execute --allow-errors analysis.ipynb --output out.ipynb
+```
+
+In this mode `runthere run` exits `0` and downloads `out.ipynb` so you can open it locally and inspect the failing cell. Because the exit code is `0` even when a cell raised an exception, do not rely on the exit code alone when using `--allow-errors` in scripts.
 
 ## Dependencies and large data
 
@@ -357,7 +393,7 @@ runthere service status    # is it running, and will it survive a logout or rest
 runthere service remove    # stop it and delete its files; tokens and job files stay
 ```
 
-What it cannot do: a closed lid, a flat battery, the desktop's own power settings or a person can still suspend the machine, and nothing can reach it then. Without `--stay-awake` an idle machine may also go to sleep. Without `--boot`, and always on macOS, it starts only once you log in. A machine that asks for a disk password at startup waits for someone to type it. After upgrading runthere, run `service install` again, with the same options.
+What it cannot do: a closed lid, a flat battery, the desktop's own power settings or a person can still suspend the machine, and nothing can reach it then. Without `--stay-awake` an idle machine may also go to sleep. Without `--boot`, and always on macOS, it starts only once you log in. A machine that asks for a disk password at startup waits for someone to type it. After upgrading runthere, run `service install` again. It keeps the settings of the installed service, except those you give anew: `--no-boot`, `--no-tunnel`, `--no-stay-awake` and `--no-docker` turn one off, and `--reset` goes back to the defaults.
 
 The service is new. Check `runthere service status` after the first restart and the first sleep of the worker.
 
@@ -372,12 +408,12 @@ runthere worker status          # is it shared, is a pairing code open, who hold
 runthere worker pause           # accept and start nothing new; running jobs carry on
 runthere worker pause --now     # the same, and cancel the running jobs
 runthere worker resume
-runthere worker cancel <job-id> # or --all
+runthere worker cancel <job-id> # or --all, or --token <token-id>
 runthere worker stop            # shut down without finding the window it runs in
 runthere worker log             # pairings, jobs, cancellations, pauses
 ```
 
-A pause lasts until you resume, also across restarts. Jobs that are waiting stay waiting while `serve` runs; if it stops, they are marked lost. A client that asks for new work meanwhile is told that the owner has paused the worker.
+A pause lasts until you resume, also across restarts. With `runthere worker pause --for 2h` it also ends by itself after two hours. Jobs that are waiting stay waiting while `serve` runs; if it stops, they are marked lost. A client that asks for new work meanwhile is told that the owner has paused the worker.
 
 These commands are for you, not a fence against the jobs. Without `--docker` a job runs as you and can undo a pause or edit the log.
 
@@ -399,18 +435,22 @@ runthere tokens
 runthere revoke <token-id>
 ```
 
-Revoking refuses new requests and cancels that token's jobs. `runthere revoke --all` withdraws every token and cancels a pairing code that has not been used.
+Revoking refuses new requests and cancels that token's jobs. A computer that paired more than once has a token from each time; `runthere revoke <token-id> --same-client` revokes them together. `runthere revoke --all` withdraws every token and cancels a pairing code that has not been used.
+
+Handing the worker to someone else? See the [worker handover checklist](worker-handover-checklist.md).
 
 ## Uninstall
 
+Uninstalling on a client does not end its access: the tokens it was given stay valid on the workers until they expire, and one made with `--token-days 0` never does. So before you uninstall a client, on each worker it was paired with, run `runthere tokens`, find that computer's tokens and end each with `runthere revoke <token-id>`, or all that it paired with `runthere revoke <token-id> --same-client`. See [Take access back](#take-access-back).
+
 1. If you installed the background service, run `runthere service remove` first: once runthere is gone, the command that removes it is gone too. Otherwise stop `runthere serve` with Ctrl+C. Uninstalling stops neither.
-2. Remove the program: `uv tool uninstall runthere` or `pipx uninstall runthere`.
-3. Delete `~/.runthere` (or your `RUNTHERE_HOME` folder). It holds the keys, tokens, job files and caches.
+2. Remove the program with the tool you installed it with: `uv tool uninstall runthere`, `pipx uninstall runthere`, `brew uninstall runthere` for Homebrew, or `py -m pipx uninstall runthere` for pipx on Windows.
+3. Delete `~/.runthere` on Linux or macOS, or `%USERPROFILE%\.runthere` on Windows. If you set `RUNTHERE_HOME`, delete that folder instead. It holds the keys, tokens, job files and caches.
 4. If you installed the agent skill, delete `~/.agents/skills/runthere` and `~/.claude/skills/runthere` (under `CLAUDE_CONFIG_DIR` if you set it), and the same two folders in any project where you used `--project`.
 
 ## Why not just SSH?
 
-A coding agent can use SSH too, once you have set up an SSH server and keys. It then has to work out what to copy, how long to wait and what to bring back. runthere does that in one command:
+A coding agent can use SSH too, once you have set up an SSH server and keys. It then has to work out what to copy, how long to wait and what to bring back. `rsync` can copy the files, but what to leave out and what to bring back without overwriting your edits is still yours to script. runthere does that in one command:
 
 - the worker needs no SSH server;
 - only changed files are sent, common secret files are left behind, and results do not overwrite what you edited meanwhile;

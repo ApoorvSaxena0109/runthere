@@ -1,51 +1,36 @@
 """`runthere run`, `wait`, `pull` and `jobs` as a person uses them to get results."""
 
 import json
+import os
 import re
 import shlex
-import subprocess
-import sys
 import threading
 import unittest
+from unittest import mock
 
-from test_cli import environment, free_port
-from workercase import WorkerCase
+from commandcase import ResultCommandCase
+from helpers import free_port
 
-from runthere import security
+from runthere import cli, security
 from runthere.server import WorkerServer
 
 
-class ResultCommandCase(WorkerCase):
-    def setUp(self):
-        super().setUp()
-        self.user_home = self.root / "user"
-        self.user_home.mkdir()
-        self.login("box", self.server)
-
-    def login(self, name, server):
-        secret = server.auth.issue(name)[1]
-        token = security.encode_token("127.0.0.1", server.server_address[1], server.fingerprint,
-                                      secret)
-        self.ok("login", "--name", name, stdin=token)
-
-    def cli(self, *args, stdin="", cwd=None, env=None):
-        return subprocess.run(
-            [sys.executable, "-m", "runthere", *args], cwd=cwd or self.project, input=stdin,
-            env=environment(self.root / "home", HOME=str(self.user_home), **(env or {})),
-            capture_output=True, text=True, timeout=60,
-        )
-
-    def ok(self, *args, **kwargs) -> str:
-        result = self.cli(*args, **kwargs)
+class JobOutputTests(ResultCommandCase):
+    def test_status_starts_on_a_new_line_without_changing_stdout(self):
+        result, job = self.run_job("printf 'no newline'")
         self.assertEqual(result.returncode, 0, result.stderr)
-        return result.stdout
+        self.assertEqual(result.stdout, "no newline")
+        self.assertIn(f"\n\nrunthere: job {job} succeeded", result.stderr)
 
-    def run_job(self, script, *options):
-        """`runthere run` to the end; the result and the job ID."""
-        result = self.cli("run", *options, "--", "sh", "-c", script)
-        found = re.search(r"job ([0-9a-f]{12}) on", result.stderr)
-        self.assertTrue(found, result.stderr)
-        return result, found[1]
+        waited = self.cli("wait", job)
+        self.assertEqual(waited.stdout, "no newline")
+        self.assertTrue(waited.stderr.startswith(f"\nrunthere: job {job} succeeded"), waited.stderr)
+
+    def test_a_message_after_the_tail_starts_on_a_new_line(self):
+        result = self.cli("run", "--tail", "5", "--", "sh", "-c", "echo x > made; printf 'no newline'")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "no newline")
+        self.assertIn("succeeded\n\nrunthere: ", result.stderr)
 
 
 class NamedOutputTests(ResultCommandCase):
@@ -99,11 +84,16 @@ class ChangedTests(ResultCommandCase):
         self.assertIn("--changed", result.stderr)
 
     def test_the_run_says_what_was_left_on_the_worker(self):
+        self.server.keep_days = 1
         result, job = self.run_job("echo r > out")
         self.assertIn(f"runthere pull {job} --changed", result.stderr)
+        waited = self.cli("wait", job)
+        self.assertEqual(waited.returncode, 0, waited.stderr)
+        self.assertIn("after 1 day.", waited.stderr)
         self.assertFalse((self.project / "out").exists())
         result, _ = self.run_job("true")
         self.assertNotIn("--changed", result.stderr)
+        self.assertNotIn("after 1 day.", result.stderr)
 
 
 class ExitCodeTests(ResultCommandCase):
@@ -256,6 +246,30 @@ class SeveralWorkerTests(ResultCommandCase):
             self.assertIn("--host", result.stderr, command)
             self.assertIn("gpu", result.stderr, command)
 
+    def test_a_job_of_a_forgotten_worker_names_that_worker(self):
+        _, job = self.run_job("true", "--host", "gpu")
+        self.ok("forget", "gpu")
+        for command, *options in (["wait"], ["logs"], ["pull", "--changed"], ["cancel"], ["rm"],
+                                  ["jobs"]):
+            result = self.cli(command, job, *options)
+            self.assertEqual(result.returncode, 125, result.stderr)
+            self.assertIn("was sent to 'gpu', which is no longer saved", result.stderr, command)
+            self.assertIn("Pair with that worker again", result.stderr, command)
+        self.login("renamed", self.second)
+        self.assertIn("--host NAME (renamed)", self.cli("wait", job).stderr)
+        # A worker the user names is the one to ask, whatever the record says.
+        self.assertNotIn("was sent to", self.cli("wait", job, "--host", "box").stderr)
+
+    def test_with_a_token_in_the_environment_every_saved_worker_is_a_choice(self):
+        _, job = self.run_job("true", "--host", "gpu")
+        self.ok("forget", "gpu")
+        self.login("renamed", self.second)
+        self.ok("use", "renamed")
+        token = security.encode_token("127.0.0.1", self.server.server_address[1],
+                                      self.server.fingerprint, self.server.auth.issue("env")[1])
+        said = self.cli("wait", job, env={"RUNTHERE_TOKEN": token}).stderr
+        self.assertIn("renamed", said)
+
     def test_jobs_lists_every_worker(self):
         _, first = self.run_job("true")
         _, second = self.run_job("true", "--host", "gpu")
@@ -271,12 +285,86 @@ class SeveralWorkerTests(ResultCommandCase):
         self.assertRegex(result.stdout, rf"box +{first}")
         self.assertRegex(result.stdout, rf"gpu +{second}")
         self.assertIn("asleep", result.stderr)
-        listed = json.loads(self.ok("jobs", "--json"))["data"]["jobs"]
+        payload = json.loads(self.ok("jobs", "--json"))["data"]
+        listed = payload["jobs"]
         self.assertEqual({(j["worker"], j["id"]) for j in listed},
                          {("box", first), ("gpu", second)})
+        skipped = payload["skipped_workers"]
+        self.assertEqual([w["name"] for w in skipped], ["asleep"])
+        self.assertTrue(skipped[0]["error"])
         only = self.ok("jobs", "--host", "gpu")
         self.assertIn(second, only)
         self.assertNotIn(first, only)
+
+    def test_jobs_filters_before_limiting_across_workers(self):
+        _, first = self.run_job("true", "--host", "box")
+        _, second = self.run_job("false", "--host", "gpu")
+        elsewhere = self.root / "other-project"
+        elsewhere.mkdir()
+        self.ok("run", "--host", "box", "--", "true", cwd=elsewhere)
+        filters = ("--here", "--state", "failed", "--state", "succeeded", "-n", "1")
+        rows = self.ok("jobs", *filters).splitlines()[1:]
+        self.assertEqual([row.split()[:2] for row in rows], [["gpu", second]])
+        data = json.loads(self.ok("jobs", *filters, "--json"))["data"]
+        self.assertEqual(data["jobs_total"], 2)
+        self.assertEqual([j["id"] for j in data["jobs"]], [second])
+        self.assertEqual(data["jobs"][0]["project"], str(self.project.resolve()))
+        self.assertIn(first, self.ok("jobs", "--here", "--host", "box"))
+        for args in (("-n", "0"), ("--state", "unknown"), (first, "--here")):
+            self.assertEqual(self.cli("jobs", *args).returncode, 2)
+
+    def test_jobs_lists_aliases_once_under_the_default_name(self):
+        # Duplicates would fill the 20 places in JSON and hide some real jobs.
+        ids = [self.run_job(f"echo {n}")[1] for n in range(11)]
+        config = json.loads((self.root / "home" / "hosts.json").read_text())
+        self.ok("login", "--name", "alias", stdin=config["hosts"]["box"]["token"])
+        self.ok("use", "alias")
+        # Another token for the very same worker has its own jobs.
+        self.login("other", self.server)
+        _, other = self.run_job("true", "--host", "other")
+        expected = [("alias", job) for job in ids] + [("other", other)]
+
+        with self.subTest(output="table"):
+            rows = self.ok("jobs").splitlines()[1:]
+            self.assertEqual([tuple(row.split()[:2]) for row in rows], expected)
+        with self.subTest(output="json"):
+            payload = json.loads(self.ok("jobs", "--json"))["data"]
+            self.assertEqual(payload["jobs_total"], len(expected))
+            self.assertEqual([(j["worker"], j["id"]) for j in payload["jobs"]], expected)
+
+    def test_jobs_keeps_same_job_id_on_different_workers(self):
+        _, first = self.run_job("echo first")
+        # Deliberately make the second worker generate the same ID as the first.
+        with mock.patch("runthere.jobs.secrets") as generator:
+            generator.token_hex.return_value = first
+            _, second = self.run_job("echo second", "--host", "gpu")
+        self.assertEqual(first, second)
+        self.assertNotEqual(self.server.fingerprint, self.second.fingerprint)
+
+        rows = self.ok("jobs").splitlines()[1:]
+        self.assertEqual([tuple(row.split()[:2]) for row in rows],
+                         [("box", first), ("gpu", second)])
+        payload = json.loads(self.ok("jobs", "--json"))["data"]
+        self.assertEqual(payload["jobs_total"], 2)
+        self.assertEqual([(j["worker"], j["id"]) for j in payload["jobs"]],
+                         [("box", first), ("gpu", second)])
+
+    def test_jobs_exits_125_when_no_worker_answers(self):
+        port = free_port()  # nobody listens there
+        token = security.encode_token("127.0.0.1", port, "00" * 32, "secret")
+        (self.root / "home" / "hosts.json").unlink()  # leave only the one that is asleep
+        with mock.patch.dict(os.environ, {"RUNTHERE_HOME": str(self.root / "home")}):
+            cli.save_host("asleep", token)  # `login` would refuse a worker that is not there
+
+        plain = self.cli("jobs")
+        self.assertEqual(plain.returncode, 125, plain.stderr)
+        self.assertIn("asleep", plain.stderr)
+
+        as_json = self.cli("jobs", "--json")
+        self.assertEqual(as_json.returncode, 125, as_json.stderr)
+        reply = json.loads(as_json.stdout)
+        self.assertFalse(reply["ok"])
+        self.assertEqual(reply["exit_code"], 125)
 
 
 if __name__ == "__main__":

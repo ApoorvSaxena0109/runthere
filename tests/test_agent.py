@@ -11,9 +11,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from test_cli import environment
+from helpers import environment
 
-from runthere import agent, cli
+from runthere import agent, cli, manifest
 
 
 class AgentCase(unittest.TestCase):
@@ -150,6 +150,27 @@ class InstallTests(AgentCase):
         self.assertEqual((self.project / "CLAUDE.md").read_text(), "the user's")
         self.assertEqual((self.project / "AGENTS.md").read_text(), "the user's")
 
+    def test_project_skill_alias_is_not_reported_as_a_skipped_upload(self):
+        self.require_symlinks()
+        self.install("--project")
+        alias = self.project / ".claude" / "skills" / "runthere"
+        (self.project / "other-link").symlink_to("nowhere")
+        files, _, skipped = manifest.scan(self.project)
+        self.assertIn(".agents/skills/runthere/SKILL.md", [entry[0] for entry in files])
+        self.assertEqual(skipped, ["other-link"])
+
+        # If the canonical copy is not included, the alias is still an omitted file.
+        (self.project / ".runthereignore").write_text(".agents/\n")
+        self.assertCountEqual(manifest.scan(self.project)[2],
+                              [".claude/skills/runthere", "other-link"])
+        (self.project / ".runthereignore").unlink()
+
+        # A link to a different target must still be reported.
+        alias.unlink()
+        alias.symlink_to(self.project, target_is_directory=True)
+        self.assertCountEqual(manifest.scan(self.project)[2],
+                              [".claude/skills/runthere", "other-link"])
+
     def test_a_project_that_leads_outside_gets_nothing(self):
         self.require_symlinks()
         outside = self.root / "outside"
@@ -229,6 +250,14 @@ class SkillTests(unittest.TestCase):
             with self.subTest(command=command):
                 cli.parse(cli.expand_short_form(words))
 
+    def test_it_says_how_to_stop_a_job_that_hangs(self):
+        for phrase in ("--timeout SECONDS", "`timeout`", "124", "runthere cancel JOB_ID --json"):
+            self.assertIn(phrase, self.text)
+
+    def test_it_says_how_to_see_earlier_output(self):
+        for phrase in ("`output_tail` holds only the end", "`runthere logs JOB_ID`", "grep -n"):
+            self.assertIn(phrase, self.text)
+
     def test_it_keeps_agents_away_from_pairing_and_the_default(self):
         for command in re.findall(r"(?m)^(runthere [^\n]*)$", self.text):
             self.assertNotIn(command.split()[1], ("pair", "login", "token", "new-token", "use"))
@@ -244,6 +273,19 @@ class ShowTests(AgentCase):
         for phrase in ("runthere check --json", "run --json", "next",
                        "Never pair", "manage tokens", "runthere agent show"):
             self.assertIn(phrase, result.stdout)
+
+    def test_short_forbids_what_the_skill_forbids(self):
+        lines = [line for line in agent.SKILL.read_text().splitlines() if "never run" in line.lower()]
+        forbidden = {command.removeprefix("runthere ").replace(" user@host", "")
+                     for line in lines for command in re.findall(r"`([^`]+)`", line)} - {"runthere"}
+        self.assertGreater(len(forbidden), 12)
+        for command in sorted(forbidden | {"worker pause", "worker resume", "worker stop"}):
+            with self.subTest(command=command):
+                self.assertIn(f"`{command}`", agent.SHORT)
+
+    def test_short_says_how_to_get_results_and_what_75_means(self):
+        for phrase in ("`-o PATH`", "`--host NAME`", "not finished, not failed", "`failed`"):
+            self.assertIn(phrase, agent.SHORT)
 
     def test_short_works_with_json(self):
         result = self.cli("show", "--short", "--json")

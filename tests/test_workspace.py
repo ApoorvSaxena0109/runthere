@@ -5,13 +5,12 @@ import io
 import os
 import shlex
 import sys
-import time
 import unittest
 from unittest import mock
 
 from workercase import WorkerCase
 
-from runthere import RunthereError, cli, workspace
+from runthere import RunthereError, cli, manifest, workspace
 
 
 class Case(WorkerCase):
@@ -51,6 +50,110 @@ class WorkspaceTests(Case):
         # Its files moved on, and the earlier job says so instead of showing the later ones.
         with self.assertRaisesRegex(RunthereError, "took over this workspace"):
             self.client.files(first["id"], ["built/count"])
+
+    def test_removed_empty_folders_go_but_job_folders_stay(self):
+        (self.project / "gone" / "nested").mkdir(parents=True)
+        for name in ("keep", "populated", "with-child"):
+            (self.project / name).mkdir()
+        first, said = self.run_("mkdir made with-child/made; echo built > populated/file")
+        self.assertEqual(first["state"], "succeeded", said)
+        for name in ("gone/nested", "gone", "populated", "with-child"):
+            (self.project / name).rmdir()
+        for _ in range(2):
+            job, said = self.run_("ls; cat populated/file; test -d with-child/made", new=True)
+            self.assertEqual(job["state"], "succeeded", said)
+            self.assertEqual(said.splitlines(), ["keep", "made", "populated", "with-child", "built"])
+
+    def test_a_folder_that_is_ignored_from_now_on_stays(self):
+        for name in ("single", "cache/inside"):
+            (self.project / name).mkdir(parents=True)
+        self.run_("true")
+        self.put(".runthereignore", "single/\ncache/\n")
+        look = "test -d single && test -d cache/inside && echo kept"
+        job, said = self.run_(look)
+        self.assertEqual((job["state"], said), ("succeeded", "kept\n"))
+        for name in ("single", "cache/inside", "cache"):
+            (self.project / name).rmdir()
+        (self.project / ".runthereignore").unlink()
+        job, said = self.run_(look, new=True)
+        self.assertEqual((job["state"], said), ("succeeded", "kept\n"))
+
+    def test_removed_folders_do_not_follow_links_or_remove_replacement_files(self):
+        outside = self.root / "outside"
+        outside.mkdir()
+        (outside / "nested").mkdir()
+        (self.project / "gone" / "nested").mkdir(parents=True)
+        (self.project / "replaced").mkdir()
+        first, said = self.run_(
+            f"rmdir gone/nested gone replaced; ln -s '{outside}' gone; echo built > replaced")
+        self.assertEqual(first["state"], "succeeded", said)
+        for name in ("gone/nested", "gone", "replaced"):
+            (self.project / name).rmdir()
+        job, said = self.run_("test -h gone && cat replaced")
+        self.assertEqual((job["state"], said), ("succeeded", "built\n"))
+        self.assertTrue((outside / "nested").is_dir())
+
+    def test_a_workspace_without_folder_metadata_starts_tracking_on_next_upload(self):
+        (self.project / "legacy").mkdir()
+        self.run_("true")
+        # A workspace saved by an older worker does not say which folders were uploaded.
+        state_path = next(self.server.jobs.workspace_root.rglob(workspace.STATE))
+        state = workspace.read_json(state_path, {})
+        state.pop("dirs", None)
+        workspace.write_json(state_path, state)
+        (self.project / "legacy").rmdir()
+        (self.project / "tracked").mkdir()
+        self.run_("true", new=True)
+        (self.project / "tracked").rmdir()
+        job, said = self.run_("ls", new=True)
+        self.assertEqual((job["state"], said), ("succeeded", "legacy\n"))
+
+    def test_a_file_that_is_ignored_from_now_on_stays(self):
+        self.put("model.ckpt", "start")
+        self.put("cache/index", "start")
+        self.put("gone.txt", "old")
+        first, said = self.run_("echo trained > model.ckpt; echo built > cache/index")
+        self.assertEqual(first["state"], "succeeded", said)
+        self.put(".runthereignore", "model.ckpt\ncache/\n")
+        (self.project / "gone.txt").unlink()
+        look = "cat model.ckpt cache/index; test -e gone.txt || echo removed"
+        second, said = self.run_(look)
+        self.assertEqual(said, "trained\nbuilt\nremoved\n")
+        # No longer one of the uploaded files: deleting the local copies changes nothing.
+        (self.project / ".runthereignore").unlink()
+        (self.project / "model.ckpt").unlink()
+        (self.project / "cache" / "index").unlink()
+        (self.project / "cache").rmdir()
+        third, said = self.run_(look)
+        self.assertEqual(said, "trained\nbuilt\nremoved\n")
+
+    def test_a_kept_file_is_not_reported_as_made_by_the_job(self):
+        """Or `--changed` would fetch it, or count it towards its limit, on every run."""
+        self.put("data/set.bin", "uploaded")
+        first, said = self.run_("true")
+        self.assertEqual(first["state"], "succeeded", said)
+        self.put(".runthereignore", "data/\n")
+        for script in ("true", "true # again"):
+            job, said = self.run_(script)
+            found = job["changes"]
+            self.assertEqual((found["added"], found["modified"], found["deleted"]), (0, 0, 0))
+        changed, said = self.run_("echo more >> data/set.bin")
+        self.assertEqual(changed["changes"]["modified"], 1, said)
+        later, said = self.run_("cat data/set.bin")  # the job's from now on
+        self.assertEqual(said, "uploadedmore\n")
+        self.assertEqual(later["changes"]["added"], 1)
+
+    def test_a_kept_file_that_is_uploaded_again_is_yours_as_before(self):
+        self.put("settings", "mine")
+        first, said = self.run_("true")
+        self.assertEqual(first["state"], "succeeded", said)
+        self.put(".runthereignore", "settings\n")
+        self.run_("true")
+        (self.project / ".runthereignore").unlink()
+        changing, said = self.run_("echo theirs > settings")
+        self.assertEqual(changing["state"], "succeeded", said)
+        last, said = self.run_("cat settings")
+        self.assertEqual(said, "mine")
 
     def test_a_folder_renamed_in_capitals_only_is_renamed_there(self):
         """On a case-insensitive disk the folder stays, held by what the job made in it."""
@@ -208,6 +311,25 @@ class RunTests(Case):
         self.assertEqual(lines, ["runthere: not uploaded (ignore rules): .env, node_modules/, "
                                  "src/__pycache__/"])
         self.assertIn("and 2 more", cli.left_out_text([str(n) for n in range(8)]))
+
+    def test_negation_like_ignore_rules_warn_once_without_reincluding_files(self):
+        self.put(".runthereignore", "!.env\n  !.env.example\n")
+        self.put(".env.example", "do not upload")
+        code, out, err = self.invoke("--", "sh", "-c", "test ! -e .env.example && echo kept-out")
+        self.assertEqual(code, 0, err)
+        self.assertIn("kept-out", out)
+        self.assertIn("not uploaded (ignore rules): .env.example", err)
+        self.assertEqual(err.count(".runthereignore: lines starting with ! do not override ignore rules"), 1)
+
+
+class LeftOutNameTests(unittest.TestCase):
+    def test_a_worker_gets_tags_of_ignored_paths_and_matches_them_by_folder(self):
+        left_out = {manifest.tag("notes/private.txt"), manifest.tag("data/")}
+        self.assertNotIn("private", "".join(left_out))
+        for path in ("notes/private.txt", "data/big/rows.csv"):
+            self.assertTrue(workspace._listed(path, left_out), path)
+        for path in ("notes/other.txt", "data"):
+            self.assertFalse(workspace._listed(path, left_out), path)
 
 
 if __name__ == "__main__":

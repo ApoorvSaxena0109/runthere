@@ -1,6 +1,6 @@
-<!-- i18n-source: README.md sha256:bf6d0a8b7f50b78b -->
+<!-- i18n-source: README.md sha256:f0851d2bba238d05 -->
 <!-- i18n-languages:start -->
-[English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-TW.md) · 简体中文 · [日本語](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ja.md) · [Español](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.es.md)
+[English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-TW.md) · 简体中文 · [日本語](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ja.md) · [Español](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.es.md) · [한국어](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ko.md) · [Português (Brasil)](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.pt-BR.md)
 <!-- i18n-languages:end -->
 
 <picture>
@@ -33,7 +33,7 @@ runthere 是一个命令行工具，所以你也可以自己输入命令。两�
 runthere run -o model/ -- python3 train.py
 ```
 
-> **状态**：版本 0.1.2，命令仍可能变化。支持在 Linux 和 macOS 上运行，并提供 Windows 客户端。
+> **状态**：版本 0.1.4，命令仍可能变化。支持在 Linux 和 macOS 上运行，并提供 Windows 客户端。
 
 ![两个终端：台式机上的 runthere serve 显示配对码；笔记本上的 runthere pair 输入配对码，然后 runthere run 在台式机上运行测试，并把报告带回来。](https://raw.githubusercontent.com/ApoorvSaxena0109/runthere/main/docs/assets/demo.svg)
 
@@ -85,7 +85,7 @@ runthere serve
 它会打印出自己的地址和一个一次性配对码：
 
 ```text
-runthere 0.1.2 is sharing this machine (laptop)
+runthere 0.1.4 is sharing this machine (laptop)
   address      192.168.1.42   port 7722
   isolation    none: jobs run as you
   fingerprint  0e0f51542e74c985...
@@ -147,7 +147,7 @@ cat result.txt
 | 比较本机与工作机 | `runthere check` |
 | 查看你的任务 | `runthere jobs` |
 
-- **发送什么**：当前文件夹；第一次之后只发送有变化的部分。`.git`、`node_modules`、虚拟环境、缓存、`.ssh`、`.aws`，以及名为 `.env`、`.env.*`、`*.pem`、`*.key`、`id_rsa*`、`id_ed25519*`、`.netrc`、`.npmrc` 或 `.pypirc` 的文件不会发送。其他机密文件或密钥文件会照常上传，除非列在 `.runthereignore` 文件中。
+- **发送什么**：当前文件夹；第一次之后只发送有变化的部分。`.git`、`.hg`、`.svn`、`node_modules`、虚拟环境（包括含有 `pyvenv.cfg` 或 `conda-meta/` 目录的文件夹）、缓存、`.ssh`、`.aws`，以及名为 `.env`、`.env.*`、`*.pem`、`*.key`、`id_rsa*`、`id_dsa*`、`id_ecdsa*`、`id_ed25519*`、`*.p12`、`*.pfx`、`*.ppk`、`.netrc`、`.npmrc` 或 `.pypirc` 的文件不会发送。其他机密文件或密钥文件会照常上传，除非列在 `.runthereignore` 文件中。
 - **取回什么**：只取回你要求的内容。如果某个文件在此期间被你自己修改过，它不会被覆盖。
 - **软件环境**：任务使用工作机上已安装的软件。请在运行 `runthere serve` *之前*激活虚拟环境，或者[使用 Docker](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#run-jobs-in-docker)。
 - **Ctrl+C** 会取消任务，如果连不上工作机而无法取消，也会告诉你。连接中断则不会取消任务。

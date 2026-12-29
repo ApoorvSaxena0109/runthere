@@ -250,6 +250,9 @@ pre:focus-visible { outline-offset: -3px; }
 
 /* landing page */
 
+.languages { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 16px; padding: 20px 0; }
+.languages [aria-current] { font-weight: bold; }
+
 .hero { padding: 52px 0 40px; text-align: center; }
 .hero-mark { display: block; width: 88px; height: 88px; margin: 0 auto 24px; }
 .hero h1 { font-size: clamp(2rem, 4.6vw, 3.1rem); letter-spacing: -0.025em; max-width: 17em; margin: 0 auto 0.45em; text-wrap: balance; }

@@ -14,7 +14,7 @@ usable() {
     found=$(command -v "$1" 2>/dev/null) || return 1
     case $found in
         /usr/bin/java) [ "$java_runtime" = yes ] ;;
-        /usr/bin/python3 | /usr/bin/gcc | /usr/bin/g++ | /usr/bin/clang | /usr/bin/make)
+        /usr/bin/python3 | /usr/bin/gcc | /usr/bin/g++ | /usr/bin/clang | /usr/bin/make | /usr/bin/git)
             [ "$developer_tools" = yes ] ;;
     esac
 }
@@ -59,3 +59,6 @@ report go go version
 report java java -version
 report docker docker --version
 report nvcc nvcc --version
+report git git --version
+report uv uv --version
+report ffmpeg ffmpeg -version

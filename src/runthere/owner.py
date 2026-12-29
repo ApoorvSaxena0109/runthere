@@ -19,6 +19,7 @@ import json
 import math
 import os
 import re
+import select
 import shlex
 import stat
 import subprocess
@@ -28,7 +29,7 @@ import time
 import unicodedata
 from pathlib import Path
 
-from . import RunthereError, __version__, portable, processes, store
+from . import RunthereError, __version__, access, portable, processes, store
 
 if os.name != "nt":  # the worker needs Linux or macOS, but tests run one on Windows
     import fcntl
@@ -160,7 +161,7 @@ def _number(value) -> float | None:
         return None
 
 
-def disk_usage(top: Path, deadline: float) -> tuple[int, bool]:
+def disk_usage(top: Path, deadline: float, seen: set | None = None) -> tuple[int, bool]:
     """Bytes on disk below `top`, and whether everything was counted.
 
     Job folders are hostile, so links are counted as links and never followed: each
@@ -168,7 +169,7 @@ def disk_usage(top: Path, deadline: float) -> tuple[int, bool]:
     """
     flags = os.O_RDONLY | os.O_DIRECTORY | NOFOLLOW | NONBLOCK
     total, complete = 0, True
-    seen: set = set()
+    seen = set() if seen is None else seen
 
     def listing(descriptor: int) -> list:
         nonlocal total, complete
@@ -221,6 +222,84 @@ def disk_usage(top: Path, deadline: float) -> tuple[int, bool]:
     return total, complete
 
 
+def disk_by_token(directory: Path, tokens: list[dict], deadline: float,
+                  notes: list) -> None:
+    """Add per-token disk estimates without counting a shared store twice."""
+    rows = {token["id"]: token for token in tokens}
+    totals = {token_id: {"jobs": 0, "cache": 0, "blobs": 0} for token_id in rows}
+    stores: dict[str, str] = {}
+    token_entries = _object(directory / "tokens.json", notes, RECORD_BYTES) or {}
+    if not isinstance(token_entries, dict):
+        token_entries = {}
+    for token_id in rows:
+        entry = token_entries.get(token_id)
+        name = entry.get("store") if isinstance(entry, dict) else None
+        stores.setdefault(name if isinstance(name, str) and name else token_id, token_id)
+
+    seen: set = set()
+    unassigned = False
+
+    def add(folder: Path, kind: str, token_id: str | None) -> None:
+        amount, complete = disk_usage(folder, deadline, seen)
+        if token_id in totals:
+            totals[token_id][kind] += amount
+        if not complete:
+            notes.append(f"per-token {kind} sizes are minimums: not everything could be counted")
+
+    jobs = directory / "jobs"
+    try:
+        with os.scandir(jobs) as entries:
+            for entry in entries:
+                if time.monotonic() > deadline:
+                    notes.append("per-token job sizes are minimums: not everything could be counted")
+                    break
+                try:
+                    info = entry.stat(follow_symlinks=False)
+                except OSError:
+                    continue
+                if not stat.S_ISDIR(info.st_mode):
+                    continue
+                folder = jobs / entry.name
+                record = _object(folder / "job.json", notes, RECORD_BYTES)
+                token_id = record.get("token_id") if isinstance(record, dict) else None
+                if isinstance(token_id, str) and token_id in rows:
+                    add(folder, "jobs", token_id)
+                else:
+                    unassigned = True
+                    add(folder, "jobs", None)
+    except FileNotFoundError:
+        pass
+    except OSError:
+        notes.append("per-token job sizes are minimums: not everything could be counted")
+
+    for kind, root_name in (("cache", "cache"), ("blobs", "blobs"), ("jobs", "workspaces")):
+        root = directory / root_name
+        try:
+            with os.scandir(root) as entries:
+                for entry in entries:
+                    if time.monotonic() > deadline:
+                        notes.append(f"per-token {kind} sizes are minimums: not everything could be counted")
+                        break
+                    try:
+                        info = entry.stat(follow_symlinks=False)
+                    except OSError:
+                        continue
+                    if stat.S_ISDIR(info.st_mode):
+                        token_id = stores.get(entry.name)
+                        if token_id is None:
+                            unassigned = True
+                        add(root / entry.name, kind, token_id)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            notes.append(f"per-token {kind} sizes are minimums: not everything could be counted")
+
+    if unassigned:
+        notes.append("per-token disk sizes are minimums: some files belong to an expired or unknown token")
+    for token in tokens:
+        token["disk"] = totals[token["id"]]
+
+
 def service_file(platform: str | None = None) -> Path | None:
     """The installed background service of the worker, if there is one.
 
@@ -262,9 +341,11 @@ class Control:
         self.directory = Path(server_dir)
         self.flags = self.directory / "control"
         self.pause_path = self.flags / "paused"
+        self.clean_pause_path = self.flags / "paused-for-cleaning"
         self.stop_path = self.flags / "stop"
         self.cleaned_path = self.flags / "cleaned"
         self.cancel_path = self.flags / "cancel"
+        self.active_jobs_path = self.flags / "active-jobs"
         self.running_path = self.directory / "running.json"
         self.lock_path = self.directory / "serve.lock"
         self.log_path = self.directory / "events.log"
@@ -285,32 +366,45 @@ class Control:
 
     # Flags. That a flag file exists is what counts: a damaged one still pauses.
 
-    def paused(self) -> dict | None:
-        if not os.path.lexists(self.pause_path):
+    def _read_pause(self, path: Path) -> dict | None:
+        if not os.path.lexists(path):
             return None
-        data, _ = _load(self.pause_path)
+        data, _ = _load(path)
         since = _number(data.get("since")) if isinstance(data, dict) else None
-        return {"since": since}
+        until = _number(data.get("until")) if isinstance(data, dict) else None
+        if since is None or until is None or until <= since:
+            return {"since": since}
+        if until <= time.time():
+            return None
+        return {"since": since, "until": until}
 
-    def pause(self) -> dict:
-        if self.paused() is None or self._paused_for_cleaning():  # the owner's pause stays
-            self._write(self.pause_path, {"since": time.time()})
-        return self.paused() or {"since": None}
+    def paused(self) -> dict | None:
+        return self._read_pause(self.pause_path) or self._read_pause(self.clean_pause_path)
 
-    def _paused_for_cleaning(self) -> bool:
+    def pause(self, seconds: int | None = None) -> dict:
+        previous = self._read_pause(self.pause_path)
+        if previous is not None and seconds is None and "until" not in previous and not self._legacy_clean_pause():
+            return previous
+        now = time.time()
+        pause = {"since": now}
+        if seconds is not None:
+            pause["until"] = now + seconds
+        self._write(self.pause_path, pause)
+        return pause
+
+    def _legacy_clean_pause(self) -> bool:
         data, _ = _load(self.pause_path)
         return isinstance(data, dict) and data.get("by") == "clean"
 
     def pause_for_cleaning(self) -> bool:
-        """Pause while `worker clean` runs. True if it is for `clean` to lift again."""
-        if self.paused() is not None:
-            return self._paused_for_cleaning()  # left by a `clean` that was cut off
-        self._write(self.pause_path, {"since": time.time(), "by": "clean"})
+        """Keep the worker paused during clean even if the owner set an expiring pause."""
+        self._write(self.clean_pause_path, {"since": time.time()})
         return True
 
     def resume_after_cleaning(self) -> None:
-        if self._paused_for_cleaning():
-            self.resume()
+        self._remove(self.clean_pause_path)
+        if self._legacy_clean_pause():
+            self._remove(self.pause_path)
 
     def note_cleaned(self, uploads: dict) -> None:
         """Tell a running server that files it keeps count of were deleted."""
@@ -327,7 +421,9 @@ class Control:
                 if type(size) is int} if isinstance(uploads, dict) else {}
 
     def resume(self) -> bool:
-        return self._remove(self.pause_path)
+        owner_paused = self._read_pause(self.pause_path) is not None
+        removed = self._remove(self.pause_path)
+        return removed if owner_paused else self._remove(self.clean_pause_path)
 
     def request_cancel(self, job_id: str) -> None:
         if not isinstance(job_id, str) or not JOB_ID.fullmatch(job_id):
@@ -351,6 +447,42 @@ class Control:
                 continue  # left there, so not acted on twice for ever
             taken.append(job_id)
         return taken
+
+    def active_jobs(self) -> set[str] | None:
+        """Job IDs the current server still owns, including uploads in progress. None if
+        that cannot be told: the server that runs may be an older one that keeps no
+        markers, as after an upgrade without a restart, or it is still starting."""
+        stamp = _load(self.active_jobs_path / "server")[0]
+        running = self.running_info()
+        if not (running and isinstance(stamp, dict) and stamp.get("pid") == running["pid"]):
+            return None
+        try:
+            return {name for name in os.listdir(self.active_jobs_path) if JOB_ID.fullmatch(name)}
+        except OSError:
+            return None
+
+    def clear_active_jobs(self) -> None:
+        """Discard markers left by the server that held the lock before this one, and
+        note which process writes them from now on."""
+        with contextlib.suppress(OSError):
+            for name in os.listdir(self.active_jobs_path):
+                if JOB_ID.fullmatch(name):
+                    with contextlib.suppress(OSError):
+                        (self.active_jobs_path / name).unlink()
+        with contextlib.suppress(OSError):  # without it, `clean` leaves damaged records
+            self._write(self.active_jobs_path / "server", {"pid": os.getpid()})
+
+    def mark_job_active(self, job_id: str, active: bool) -> None:
+        """Keep a per-job marker so cleanup can distinguish a live job from a bad record."""
+        if not isinstance(job_id, str) or not JOB_ID.fullmatch(job_id):
+            return
+        path = self.active_jobs_path / job_id
+        if active:
+            store.private_dir(self.active_jobs_path)
+            store.write_json(path, {"active": True})
+        else:
+            with contextlib.suppress(FileNotFoundError):
+                path.unlink()
 
     def request_stop(self) -> None:
         self._write(self.stop_path, {"requested": time.time()})
@@ -486,7 +618,8 @@ class Control:
         left = data.get("attempts_left")
         return {"expires": data["expires"], "attempts_left": left if type(left) is int else None}
 
-    def job_records(self, notes: list | None = None) -> dict[str, dict]:
+    def job_records(self, notes: list | None = None,
+                    damaged: set[str] | None = None) -> dict[str, dict]:
         notes = [] if notes is None else notes
         found = {}
         try:
@@ -504,8 +637,22 @@ class Control:
                 continue  # being created or removed right now
             if not (isinstance(data, dict) and isinstance(data.get("state"), str)):
                 notes.append(f"skipped the record of job {name}: it {problem or 'is damaged'}")
+                if damaged is not None:
+                    damaged.add(name)
                 continue
             found[name] = data
+        return found
+
+    def finished_jobs(self) -> dict[str, dict]:
+        """The latest finished event for each job, including a result not saved to job.json."""
+        entries, _ = self.read_log(100_000)
+        found = {}
+        for entry in entries:
+            job_id = entry.get("job")
+            state = entry.get("state")
+            if (entry.get("event") == "finished" and isinstance(job_id, str)
+                    and isinstance(state, str) and state in FINISHED):
+                found[job_id] = entry
         return found
 
     def unfinished(self, notes: list | None = None) -> dict[str, dict]:
@@ -517,6 +664,7 @@ class Control:
     def tokens(self, notes: list) -> list[dict]:
         data = _object(self.directory / "tokens.json", notes, RECORD_BYTES) or {}
         now, found = time.time(), []
+        others = access.same_client(data)
         for token_id, entry in data.items():
             if not isinstance(entry, dict):
                 notes.append(f"skipped a damaged token entry: {clean(token_id, 16)}")
@@ -525,7 +673,8 @@ class Control:
             hard = _number(entry.get("hard_expires"))
             item = {"id": clean(token_id, 16), "label": clean(entry.get("label"), 64),
                     "created": _number(entry.get("created")), "expires": expires,
-                    "expired": expires is not None and expires <= now}
+                    "expired": expires is not None and expires <= now,
+                    "same_client": [clean(other, 16) for other in others.get(token_id, [])]}
             if entry.get("window") and hard is not None and expires is not None and hard > expires:
                 item["renews_until"] = hard
             if _number(entry.get("last_used")) is not None:
@@ -568,10 +717,16 @@ class Control:
             if not complete:
                 notes.append(f"the size of {name} is a minimum: not everything could be counted")
         disk["jobs"] += disk.pop("workspaces")  # a running job's files may be there
+        disk_by_token(self.directory, tokens, deadline, notes)
+        server = self.running_info(notes) if serving else None
+        if server and server["version"] and server["version"] != __version__:
+            notes.append(f"the worker runs version {server['version']} but this command is "
+                         f"version {__version__}; restart the worker to use the installed version")
+        notes[:] = dict.fromkeys(notes)  # one folder after another says the same
         service = service_file()
         return {
             "state_dir": str(self.directory), "serving": serving,
-            "server": self.running_info(notes) if serving else None,
+            "server": server,
             "stopping": serving and self.stop_requested(),
             "paused": self.paused(), "pairing": pairing, "tokens": tokens, "jobs": jobs,
             "disk": disk, "service": None if service is None else str(service),
@@ -635,6 +790,8 @@ def render(report: dict) -> str:
         age = f" ({duration(time.time() - since)})" if since else ""
         serving = (f"yes: PID {server['pid']}, since {when(since)}{age}, "
                    f"listening on {server['bind']} port {server['port']}")
+        if server.get("version"):
+            serving += f", version {server['version']}"
     else:
         serving = "yes (no details recorded)"
     if report["stopping"]:
@@ -643,8 +800,12 @@ def render(report: dict) -> str:
     if server and server.get("limits"):
         lines.append(f"Limits    {server['limits']}")
     paused = report["paused"]
-    lines.append("Paused    " + ("no" if paused is None else
-                                 f"YES, since {when(paused['since'])} (runthere worker resume)"))
+    if paused is None:
+        lines.append("Paused    no")
+    else:
+        until = paused.get("until")
+        end = f"automatically resumes at {when(until, seconds=True)}" if until is not None else "runthere worker resume"
+        lines.append(f"Paused    YES, since {when(paused['since'])} ({end})")
     pairing = report["pairing"]
     lines.append("Pairing   " + ("no code is open" if pairing is None else
                                  f"a code is OPEN until {when(pairing['expires'])}"))
@@ -656,7 +817,8 @@ def render(report: dict) -> str:
     tokens = report["tokens"]
     lines += ["", f"Tokens that were issued: {len(tokens)}"]
     if tokens:
-        lines.append(f"  {'ID':<10}{'CREATED':<18}{'EXPIRES':<18}LABEL")
+        lines.append(f"  {'ID':<10}{'CREATED':<18}{'EXPIRES':<18}{'JOBS':>10}{'CACHE':>10}"
+                     f"{'UPLOADS':>10}  LABEL")
     for token in tokens:
         expires = "never" if token["expires"] is None else (
             "expired" if token["expired"] else when(token["expires"]))
@@ -666,8 +828,12 @@ def render(report: dict) -> str:
                 f" from {token['last_from']}" if token.get("last_from") else "") + ")"
         if "renews_until" in token and not token["expired"]:
             used += f"  (use renews it, up to {when(token['renews_until'])})"
+        if token.get("same_client"):
+            used += f"  (same computer as {', '.join(token['same_client'])})"
+        disk = token.get("disk", {})
         lines.append(f"  {token['id']:<10}{when(token['created']):<18}{expires:<18}"
-                     f"{token['label']}{used}")
+                     f"{size(disk.get('jobs', 0)):>10}{size(disk.get('cache', 0)):>10}"
+                     f"{size(disk.get('blobs', 0)):>10}  {token['label']}{used}")
 
     jobs = report["jobs"]
     running = sum(job["state"] == "running" for job in jobs)
@@ -762,19 +928,48 @@ def apply_flags(control: Control, server) -> None:
         control.log("error", reason=f"could not act on the owner's request: {exc}")
 
 
+def _takes_no_more(stream) -> bool:
+    """Whether a write would wait, as on a terminal stopped with Ctrl+S or a full pipe."""
+    try:
+        return not select.select([], [stream], [], 0)[1]
+    except (OSError, ValueError):
+        return False  # not something that can be asked
+
+
+def _job_event(job: dict, message: str) -> None:
+    # Not on stdout: a process that runs jobs may print a result there for another
+    # program to read. A closed terminal must not prevent recording a state transition,
+    # and the jobs lock is held here, so a stalled one loses the line instead.
+    with contextlib.suppress(OSError, ValueError):
+        if _takes_no_more(sys.stderr):
+            return
+        print(f"[{time.strftime('%H:%M:%S')}] job {job.get('id')} {message}",
+              file=sys.stderr, flush=True)
+
+
 def note_job_state(control: Control, job: dict, changes: dict) -> None:
     """Log the steps in a job's life as its record changes."""
     state = changes.get("state")
+    try:
+        control.mark_job_active(job.get("id"), changes.get("state", job.get("state"))
+                                not in FINISHED)
+    except OSError:
+        pass  # this hint must never stop accepting or finishing a job
     if state == "queued":
         control.log("queued", job=job.get("id"), token=job.get("token_id"),
                     project=job.get("project"), command=job.get("command"))
     elif state == "running":
         control.log("started", job=job.get("id"), token=job.get("token_id"))
+        _job_event(job, "started")
     elif state in FINISHED:
         began, ended = _number(job.get("started")), _number(job.get("finished"))
+        seconds = round(ended - began, 1) if began is not None and ended is not None else None
         control.log("finished", job=job.get("id"), token=job.get("token_id"), state=state,
                     exit_code=job.get("exit_code"),
-                    seconds=round(ended - began, 1) if began and ended else None)
+                    seconds=seconds)
+        code = job.get("exit_code")
+        duration = f"{seconds:.1f}s" if seconds is not None else "unknown"
+        _job_event(job, f"{state} (exit {code if code is not None else 'n/a'}, run time {duration})")
 
 
 # --- commands ---------------------------------------------------------------
@@ -828,11 +1023,19 @@ def cmd_pause(args) -> int:
     _refuse_in_job("pause")
     control = _control()
     already = control.paused()
-    control.pause()
-    if already is None or args.now:
+    # --now can be issued during a timed pause to cancel the jobs still running.
+    if args.now and args.pause_for is None and already is not None and "until" in already:
+        paused = already
+    else:
+        paused = control.pause(args.pause_for)
+    if paused != already or args.now:
         control.log("pause", now=args.now)
-    _say("The worker was already paused." if already is not None else
-         "Paused: new jobs and uploads are refused until `runthere worker resume`.")
+    if paused == already:
+        _say("The worker was already paused.")
+    elif "until" in paused:
+        _say(f"Paused: new jobs and uploads are refused until {when(paused['until'], seconds=True)}.")
+    else:
+        _say("Paused: new jobs and uploads are refused until `runthere worker resume`.")
     records = control.unfinished()
     running = [job_id for job_id, record in records.items() if record["state"] == "running"]
     queued = sum(record["state"] == "queued" for record in records.values())
@@ -884,6 +1087,10 @@ def cmd_resume(args) -> int:
         _say("The worker was not paused.")
         return 0
     control.log("resume")
+    if control.paused() is not None:
+        _say("Your pause is lifted, but `runthere worker clean` still holds one. If no clean is "
+             "running, run `runthere worker resume` again.")
+        return 0
     _say("Resumed." if control.is_serving() else "Resumed. Nothing is serving now.")
     return 0
 
@@ -900,8 +1107,9 @@ def _report_leftovers(records: dict) -> bool:
 
 
 def cmd_cancel(args) -> int:
-    if bool(args.job_id) == args.all:
-        raise RunthereError("give one job ID, or --all")
+    selections = sum((bool(args.job_id), args.all, bool(args.token_id)))
+    if selections != 1:
+        raise RunthereError("give one job ID, --all, or --token ID")
     if args.job_id and not JOB_ID.fullmatch(args.job_id):
         raise RunthereError(f"{clean(args.job_id, 40)!r} is not a job ID "
                              "(`runthere worker status` lists running jobs)")
@@ -924,6 +1132,18 @@ def cmd_cancel(args) -> int:
             _say(f"Job {args.job_id} is already finished: {_outcome(record)}. Nothing to cancel.")
             return 0
         targets = [args.job_id]
+    elif args.token_id:
+        targets = [job_id for job_id, record in records.items()
+                   if record.get("token_id") == args.token_id and record["state"] not in FINISHED]
+        if not targets:
+            # A revoked token may still have jobs on record, so those count as known too.
+            known = {token["id"] for token in control.tokens([])}
+            known.update(record.get("token_id") for record in records.values())
+            if args.token_id not in known:  # a typing mistake must not read as "all stopped"
+                raise RunthereError(f"no token with ID {clean(args.token_id, 16)} "
+                                    "(`runthere tokens` lists them)")
+            _say(f"No job is running or queued for token {clean(args.token_id, 16)}.")
+            return 0
     else:
         targets = [job_id for job_id, record in records.items()
                    if record["state"] not in FINISHED]
@@ -1018,6 +1238,20 @@ def cmd_log(args) -> int:
     return 0
 
 
+def _pause_duration(text: str) -> int:
+    match = re.fullmatch(r"([0-9]+)([smhd])", text)
+    if match:
+        try:
+            amount, unit = match.groups()
+            seconds = int(amount) * {"s": 1, "m": 60, "h": 3600, "d": 86400}[unit]
+            if seconds > 0:
+                datetime.datetime.fromtimestamp(time.time() + seconds)
+                return seconds
+        except (ValueError, OverflowError, OSError):
+            pass
+    raise argparse.ArgumentTypeError("give a positive duration such as 30s, 15m, or 2h")
+
+
 def _positive(text: str) -> int:
     try:
         value = int(text)
@@ -1047,12 +1281,16 @@ def add_parser(subparsers) -> argparse.ArgumentParser:
 
     action("status", cmd_status, "what is shared, who has access and what is running") \
         .add_argument("--json", action="store_true", help="print one JSON object on stdout")
-    action("pause", cmd_pause, "refuse new jobs and start nothing until resumed") \
-        .add_argument("--now", action="store_true", help="also cancel the running jobs")
+    sub = action("pause", cmd_pause, "refuse new jobs and start nothing until resumed")
+    sub.add_argument("--now", action="store_true", help="also cancel the running jobs")
+    sub.add_argument("--for", dest="pause_for", type=_pause_duration, metavar="DURATION",
+                     help="resume automatically after a duration such as 15m or 2h")
     action("resume", cmd_resume, "accept and start jobs again")
     sub = action("cancel", cmd_cancel, "stop a job, whoever sent it")
     sub.add_argument("job_id", nargs="?", help="as `runthere worker status` shows it")
     sub.add_argument("--all", action="store_true", help="every running and queued job")
+    sub.add_argument("--token", dest="token_id", metavar="ID",
+                     help="every running and queued job from this token")
     action("stop", cmd_stop, "shut the worker down")
     action("log", cmd_log, "what happened here") \
         .add_argument("--tail", type=_positive, default=40, metavar="N",

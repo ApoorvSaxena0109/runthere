@@ -13,14 +13,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from test_cli import environment, free_port
-from test_results_cli import ResultCommandCase
+from commandcase import CLOSED_TOKEN, ResultCommandCase
+from helpers import environment, free_port
 from workercase import WorkerCase
 
-from runthere import RunthereError, __version__, check, limits, security, system
+from runthere import RunthereError, __version__, check, limits, system
 from runthere.server import WorkerServer
-
-CLOSED_TOKEN = security.encode_token("127.0.0.1", 9, "00" * 32, "nobody-listens")
 
 
 def script(path: Path, body: str) -> None:
@@ -78,6 +76,29 @@ class ToolTests(unittest.TestCase):
     def test_only_known_keys_are_read(self):
         text = b"gcc=1.2\nPATH=/x\nnonsense\ncmake=\x1b[31m3.0\nmake=4.3"
         self.assertEqual(system.parse_tools(text), {"gcc": "1.2", "cmake": "[31m3.0"})
+
+
+class WindowsToolTests(unittest.TestCase):
+    def test_python_launcher_is_used_for_all_python_probes(self):
+        def run(command, *, stdout, **kwargs):
+            self.assertEqual(command[:2], ["py.exe", "-3"])
+            if command[2:] == ["--version"]:
+                stdout.write(b"Python 3.12.10\n")
+            elif command[2:] == ["-I", "-c", system._PACKAGES]:
+                stdout.write(b"numpy=2.0.1\n")
+            else:
+                self.assertEqual(command[2:], ["-I", "-c", "import ensurepip, venv"])
+            return subprocess.CompletedProcess(command, 0)
+
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(system.portable, "find_program",
+                                  side_effect=lambda name, path: "py.exe" if name == "py" else None), \
+                mock.patch.object(system.subprocess, "run", side_effect=run) as probe:
+            found, complete = system._windows_tools({"PATH": folder}, folder, 10)
+
+        self.assertTrue(complete)
+        self.assertEqual(found, {"python3": "3.12.10", "venv": "yes", "numpy": "2.0.1"})
+        self.assertEqual(probe.call_count, 3)
 
 
 class MachineTests(unittest.TestCase):
@@ -225,17 +246,46 @@ class CheckCommandTests(ResultCommandCase):
     def check(self, *args, **kwargs):
         return json.loads(self.ok("check", "--json", *args, **kwargs))["data"]
 
+    def test_outdated_agent_skills_are_reported_without_rewriting(self):
+        self.assertNotIn("outdated_skills", self.check())
+        self.ok("agent", "install")
+        self.ok("agent", "install", "--project")
+        self.assertNotIn("outdated_skills", self.check())
+
+        user_skill = self.user_home / ".agents" / "skills" / "runthere" / "SKILL.md"
+        project_skill = self.project / ".agents" / "skills" / "runthere" / "SKILL.md"
+        project_skill.write_bytes(project_skill.read_bytes().replace(b"\n", b"\r\n"))
+        self.assertNotIn("outdated_skills", self.check())
+
+        user_skill.write_text("old user skill")
+        project_skill.write_text("old project skill")
+        result = self.cli("check", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("is out of date; run runthere agent install", result.stderr)
+        self.assertIn("is out of date; run runthere agent install --project", result.stderr)
+        self.assertEqual(json.loads(result.stdout)["data"]["outdated_skills"], [
+            {"path": str(user_skill), "command": "runthere agent install"},
+            {"path": str(project_skill), "command": "runthere agent install --project"},
+        ])
+        self.assertEqual(user_skill.read_text(), "old user skill")
+        self.assertEqual(project_skill.read_text(), "old project skill")
+
     def test_the_report(self):
+        self.server.keep_days = 2.5
         (self.project / "data").write_bytes(os.urandom(3 << 20))
         text = self.ok("check")
         for expected in ("worker 'box'", "here", "there", "CPU", "memory", "disk", "python3",
                          "link:", "project:", "3.0 MB not yet on the worker"):
             self.assertIn(expected, text)
         self.assertIn("CPU", self.ok("status"))
+        self.assertIn("2.5 days", text)
 
         data = self.check()
         self.assertEqual(data["there"]["name"], "box")
         self.assertEqual(data["there"]["slots"], 1)
+        self.assertEqual(data["there"]["keep_days"], 2.5)
+        del data["there"]["keep_days"]
+        self.assertNotIn("2.5 days", "\n".join(check.render(data)))
         for side in (data["here"], data["there"]):
             self.assertIn("python3", side["tools"])
             self.assertGreater(side["disk_free_gb"], 0)
@@ -254,6 +304,15 @@ class CheckCommandTests(ResultCommandCase):
         self.assertEqual(data["there"]["version"], "0.1.1")
         self.assertIn(f"version {__version__}", text)
         self.assertIn("runthere versions differ", text)
+
+    def test_the_warning_says_which_side_to_upgrade(self):
+        for version, said in (("0.0.9", "The worker is older: upgrade runthere there, then "
+                                        "restart `runthere serve`"),
+                              ("999.0", "This computer is older: upgrade runthere here")):
+            with self.subTest(version), mock.patch("runthere.server.__version__", version):
+                text = self.ok("check")
+            self.assertIn(said, text)
+            self.assertIn("getting-started.md#update", text)
 
     def test_worker_without_a_version_is_shown_as_unknown(self):
         with mock.patch("runthere.server.__version__", None):
@@ -297,7 +356,16 @@ class OverviewTests(ResultCommandCase):
         config["hosts"][name] = {"token": CLOSED_TOKEN}
         hosts.write_text(json.dumps(config))
 
+    def test_shared_auth_failure_keeps_its_kind_in_json(self):
+        for server in (self.server, self.second):
+            for token_id in server.auth.list_tokens():
+                server.auth.revoke(token_id)
+        result = self.cli("check", "--json")
+        self.assertEqual(result.returncode, 125, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["error"]["type"], "auth")
+
     def test_every_worker_and_this_machine(self):
+        self.second.keep_days = 0
         self.sleeper()
         job = self.ok("run", "--host", "gpu", "-d", "--", "sleep", "30").strip()
         text = self.ok("check")
@@ -306,6 +374,7 @@ class OverviewTests(ResultCommandCase):
         self.assertRegex(text, r"asleep +unreachable")
         self.assertRegex(text, r"(?m)^ +here ")
         self.assertIn("runthere check --host NAME", text)
+        self.assertIn("as soon as they finish", text)
         self.assertNotIn("link:", text)
 
         data = json.loads(self.ok("check", "--json"))["data"]
@@ -314,6 +383,7 @@ class OverviewTests(ResultCommandCase):
                          [True, True, False])
         self.assertEqual([workers[n]["default"] for n in ("box", "gpu")], [True, False])
         self.assertEqual(workers["gpu"]["running"], 1)
+        self.assertEqual(workers["gpu"]["keep_days"], 0)
         self.assertTrue(workers["asleep"]["error"])
         self.assertIn("cpus", workers["box"])
         self.assertIn("cpus", data["here"])
@@ -345,20 +415,87 @@ class OverviewTests(ResultCommandCase):
 
 
 class TunnelTextTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.home = self.root / "home"
+        # Stands in for ssh: it prints a marker and its arguments, and connects to nothing.
+        script(self.root / "bin" / "ssh",
+               "echo ssh-started >&2\nfor word in \"$@\"; do echo \"$word\"; done\n")
+        self.path = f"{self.root / 'bin'}{os.pathsep}{os.environ['PATH']}"
+
+    def tunnel(self, *args, path=None):
+        return subprocess.run(
+            [sys.executable, "-m", "runthere", "tunnel", "me@server", *args],
+            env=environment(self.home, PATH=path or self.path), capture_output=True, text=True,
+            timeout=30,
+        )
+
+    def served(self, port):
+        """What `serve` leaves behind once it has listened on `port`."""
+        (self.home / "server").mkdir(parents=True, exist_ok=True)
+        (self.home / "server" / "listen.json").write_text(
+            json.dumps({"bind": "127.0.0.1", "port": port}))
+
+    def forwarded(self, result):
+        """The address pair that ssh was asked to forward."""
+        self.assertEqual(result.returncode, 0, result.stderr)
+        words = result.stdout.splitlines()
+        return words[words.index("-R") + 1]
+
     def test_it_says_that_a_second_worker_needs_another_port(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            script(root / "bin" / "ssh", "echo ssh-started >&2\n")
-            path = f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}"
-            result = subprocess.run(
-                [sys.executable, "-m", "runthere", "tunnel", "me@server", "--port", "7723"],
-                env=environment(root / "home", PATH=path), capture_output=True, text=True,
-                timeout=30,
-            )
-            self.assertEqual(result.returncode, 0, result.stderr)
-            before = result.stderr.split("ssh-started")[0]
-            self.assertIn("runthere pair --ip 127.0.0.1 --port 7723", before)
-            self.assertIn("needs a different port", before)
+        result = self.tunnel("--port", "7723")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        before = result.stderr.split("ssh-started")[0]
+        self.assertIn("runthere pair --ip 127.0.0.1 --port 7723", before)
+        self.assertIn("needs a different port", before)
+
+    def test_what_ssh_is_asked_to_do(self):
+        result = self.tunnel("--port", "7723")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines(), [
+            "-N", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=30",
+            "-R", "127.0.0.1:7723:127.0.0.1:7723", "--", "me@server"])
+
+    def test_without_ssh_it_only_says_that_ssh_is_missing(self):
+        empty = self.root / "empty"
+        empty.mkdir()
+        result = self.tunnel(path=str(empty))
+        self.assertEqual(result.returncode, 125, result.stderr)
+        self.assertIn("needs the ssh command, which is not installed", result.stderr)
+        self.assertNotIn("Forwarding", result.stderr)
+        self.assertNotIn("runthere pair", result.stderr)
+
+    def test_the_port_is_the_one_serve_used(self):
+        port = free_port()
+        self.served(port)
+        result = self.tunnel()
+        self.assertEqual(self.forwarded(result), f"127.0.0.1:{port}:127.0.0.1:{port}")
+        self.assertIn(f"runthere pair --ip 127.0.0.1 --port {port}", result.stderr)
+
+    def test_a_port_that_is_given_wins(self):
+        self.served(free_port())
+        self.assertEqual(self.forwarded(self.tunnel("--port", "7723")),
+                         "127.0.0.1:7723:127.0.0.1:7723")
+
+    def test_the_port_is_7722_if_serve_has_not_run(self):
+        self.assertEqual(self.forwarded(self.tunnel()), "127.0.0.1:7722:127.0.0.1:7722")
+
+    def test_it_warns_but_starts_if_nothing_answers(self):
+        port = free_port()
+        result = self.tunnel("--port", str(port))
+        self.forwarded(result)
+        self.assertIn(f"nothing answers on 127.0.0.1 port {port}",
+                      result.stderr.split("ssh-started")[0])
+
+    def test_it_does_not_warn_if_something_answers(self):
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen()
+            result = self.tunnel("--port", str(listener.getsockname()[1]))
+        self.forwarded(result)
+        self.assertNotIn("warning", result.stderr)
 
 
 class BothRolesTests(unittest.TestCase):
@@ -399,6 +536,46 @@ class BothRolesTests(unittest.TestCase):
             finally:
                 server.terminate()
                 server.wait(30)
+
+
+class ToolListAgreementTests(unittest.TestCase):
+    def test_tool_lists_across_shell_and_python_agree(self):
+        import ast
+        import re
+        from runthere import system
+
+        script = system.TOOLS_SCRIPT.read_text(encoding="utf-8")
+        shell_reports = re.findall(r"(?m)^\s*report\s+(\S+)\s+", script)
+        self.assertIn("venv=yes", script)
+        self.assertIn("venv=no", script)
+
+        shell_pkg_match = re.search(r"for name in (\([^)]+\)):", script)
+        self.assertIsNotNone(shell_pkg_match, "package tuple missing from tools.sh")
+        shell_packages = ast.literal_eval(shell_pkg_match[1])
+
+        win_pkg_match = re.search(r"for name in (\([^)]+\)):", system._PACKAGES)
+        self.assertIsNotNone(win_pkg_match, "package tuple missing from _PACKAGES")
+        win_packages = ast.literal_eval(win_pkg_match[1])
+
+        self.assertEqual(set(shell_packages), set(win_packages))
+
+        shell_all = set(shell_reports) | {"venv"} | set(shell_packages)
+        self.assertEqual(set(system.TOOL_NAMES), shell_all)
+
+        # python3 and venv are handled separately on Windows.
+        win_all = {"python3", "venv"} | set(win_packages) | {name for name, _ in system._WINDOWS_TOOLS}
+        self.assertEqual(set(system.TOOL_NAMES), win_all)
+
+
+class ExtraToolsTests(unittest.TestCase):
+    def test_parse_tools_accepts_git_uv_and_ffmpeg(self):
+        from runthere import system
+
+        parsed = system.parse_tools(b"git=2.47.1\nuv=0.6.10\nffmpeg=7.1\n")
+        self.assertEqual(parsed, {"git": "2.47.1", "uv": "0.6.10", "ffmpeg": "7.1"})
+        found, complete = system.tools()
+        self.assertTrue(complete)
+        self.assertIn("git", found)
 
 
 if __name__ == "__main__":

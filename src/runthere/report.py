@@ -13,8 +13,25 @@ NEWEST_JOBS = 20
 MAX_WAIT = 90  # suggested in `next` when the caller gave none
 TAIL_LINES, TAIL_BYTES = 100, 16 << 10
 RUNNING_LINES, RUNNING_BYTES = 10, 2 << 10
-STATES = ("uploading", "queued", "running", "succeeded", "failed", "cancelled", "timeout", "lost")
+UNFINISHED = ("uploading", "queued", "running")
+STATES = UNFINISHED + ("succeeded", "failed", "cancelled", "timeout", "lost")
 ANSI = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[@-Z\\-_])")
+
+
+def visible_jobs(jobs: list[dict], newest: int | None = None) -> list[dict]:
+    """Drop the oldest finished jobs first, keeping all active jobs in order."""
+    if newest is not None:
+        return jobs[-newest:]
+    skip = len(jobs) - NEWEST_JOBS
+    if skip <= 0:
+        return jobs
+    visible = []
+    for job in jobs:
+        if skip and job.get("state") not in UNFINISHED:
+            skip -= 1
+        else:
+            visible.append(job)
+    return visible
 
 
 class Outcome:
@@ -30,6 +47,7 @@ class Outcome:
         self.skipped: list = []  # {"path", "reason"}
         self.unchanged = 0
         self.data: dict = {}
+        self.newest_jobs: int | None = None
         self.error: dict | None = None
         # Only for choosing `next`:
         self.host: str | None = None  # the worker to name in it
@@ -50,7 +68,7 @@ class Outcome:
         for key, value in self.data.items():
             if isinstance(value, list):
                 data[f"{key}_total"] = len(value)
-                value = value[-NEWEST_JOBS:] if key == "jobs" else value[:LIST_CAP]
+                value = visible_jobs(value, self.newest_jobs) if key == "jobs" else value[:LIST_CAP]
             data[key] = value
         return {
             "ok": exit_code == 0, "command": self.command, "state": self.state,
@@ -61,6 +79,18 @@ class Outcome:
             "unchanged_total": self.unchanged, "data": data, "error": self.error,
             "next": next_command,
         }
+
+
+def upload_facts(directory: str, files: int, left_out: list, skipped: list) -> dict:
+    """Bound nested lists here, since envelope only caps lists directly under data."""
+    # A name that is not UTF-8 would be a lone surrogate, which strict JSON readers refuse.
+    left_out, skipped = ([name.encode("utf-8", "replace").decode() for name in names]
+                         for names in (left_out, skipped))
+    return {
+        "dir": directory, "files": files,
+        "left_out": left_out[:LIST_CAP], "left_out_total": len(left_out),
+        "skipped": skipped[:LIST_CAP], "skipped_total": len(skipped),
+    }
 
 
 def job_facts(job: dict) -> dict:
@@ -116,7 +146,7 @@ def _results(outputs: list, changed: bool, into: str | None) -> list:
 
 def wait_command(job_id: str, host: str | None, outputs: list, into: str | None,
                  changed: bool = False, *, json: bool = False,
-                 max_wait: float | None = None) -> str:
+                 max_wait: float | None = None, tail: int | None = None) -> str:
     """The command that picks a job up again without losing where its results go."""
     words = ["runthere", "wait", job_id]
     if json:
@@ -125,6 +155,8 @@ def wait_command(job_id: str, host: str | None, outputs: list, into: str | None,
         words += ["--host", host]
     if max_wait is not None:
         words += ["--max-wait", f"{max_wait:g}"]
+    if tail is not None:
+        words += ["--tail", str(tail)]
     return portable.join_command(words + _results(outputs, changed, into))
 
 
@@ -170,7 +202,7 @@ def nothing_to_list(state: str | None, job: dict | None, links: list | None) -> 
     """A job that did not succeed and changed no file, so that a path it was asked for
     is not there: `jobs JOB_ID` would show an empty list and lead away from why."""
     changes = (job or {}).get("changes")
-    return state != "succeeded" and not links and bool(changes) \
+    return state != "succeeded" and not links and isinstance(changes, dict) and bool(changes) \
         and not any(changes.get(key) for key in ("added", "modified", "unlisted"))
 
 
@@ -180,9 +212,16 @@ def next_command(args, out: Outcome, exit_code: int) -> str | None:
     --new, cancel or rm, nor anything a worker said except a checked job ID."""
     name = args.command_name
     kind = out.error["type"] if out.error else None
-    if name == "check" or kind in ("usage", "busy") or out.unpaired:  # `check` not at itself
+    # A `pull` of an unfinished job is refused as busy: `wait` gets its results.
+    early = name == "pull" and kind == "busy" and out.state in ("queued", "running")
+    # Not `check` at itself, and nothing for a `run` or another command refused as busy.
+    if name == "check" or kind == "usage" or (kind == "busy" and not early) or out.unpaired:
         return None
     host = out.host or getattr(args, "host", None)
+    if early:
+        wait = MAX_WAIT if args.max_wait is None else args.max_wait
+        return wait_command(args.job_id, host, args.paths, out.into, args.changed,
+                            json=args.json, max_wait=wait)
 
     def simple(*words: str, tail: tuple = ()) -> str:
         return portable.join_command(["runthere", *words, *_common(args, host), *tail])
@@ -202,13 +241,15 @@ def next_command(args, out: Outcome, exit_code: int) -> str | None:
             return _run_command(args, host) if name == "run" else None
         wait = MAX_WAIT if args.max_wait is None else args.max_wait
         return wait_command(job_id, host, args.output, out.into, args.changed,
-                            json=args.json, max_wait=wait)
+                            json=args.json, max_wait=wait, tail=args.tail)
+    if name == "pull" and (unfinished or (kind == "transfer" and out.progress)):
+        options = ["--json"] if args.json else []
+        if args.max_wait is not None:
+            options += ["--max-wait", f"{args.max_wait:g}"]
+        return pull_command(args.job_id, host, args.paths, args.changed, out.into, tuple(options))
     if kind == "transfer":
         if out.unanswered:  # running it again could run the job twice
             return simple("jobs")
-        if name == "pull" and out.progress:
-            return pull_command(args.job_id, host, args.paths, args.changed, out.into,
-                                ("--json",) if args.json else ())
         return simple("check")
     if job_id and (waiting or name == "pull"):
         missing = kind == "not_found" and not nothing_to_list(out.state, out.job,

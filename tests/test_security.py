@@ -19,8 +19,7 @@ import runthere
 from runthere import RunthereError, cli, store
 from runthere.auth import WorkerAuth
 from runthere.jobs import FINISHED, JobManager
-from runthere.server import WorkerServer
-from test_cli import environment, free_port
+from helpers import environment, free_port
 from workercase import WorkerCase
 
 PACKAGE_PARENT = str(Path(runthere.__file__).resolve().parents[1])
@@ -520,6 +519,44 @@ class CommandLineTests(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()) as out, self.assertRaises(SystemExit):
                 cli.main([command, "--help"])
             self.assertIn("visible to other users", " ".join(out.getvalue().split()), command)
+
+
+class FairQueueTests(JobCase):
+    def until(self, met) -> None:
+        deadline = time.monotonic() + 20
+        while not met():
+            self.assertLess(time.monotonic(), deadline, "it never happened")
+            time.sleep(0.02)
+
+    def test_ready_tokens_take_turns_and_keep_each_tokens_order(self):
+        jobs = self.manager(slots=0)
+        first = self.start(jobs, ["true"], token="a")
+        second = self.start(jobs, ["true"], token="a")
+
+        self.assertEqual(jobs._take_pending(), (first["id"], "a"))
+        jobs._release_token("a", started=True)
+        other = self.start(jobs, ["true"], token="b")
+
+        self.assertEqual(jobs._take_pending(), (other["id"], "b"))
+        jobs._release_token("b", started=True)
+        self.assertEqual(jobs._take_pending(), (second["id"], "a"))
+
+    def test_a_finished_job_leaves_the_token_to_the_thread_that_took_its_next_one(self):
+        jobs = self.manager(slots=2)
+        first = self.start(jobs, ["sleep", "1"], token="a")
+        self.until(lambda: first["state"] == "running")
+        paused = mock.patch.object(jobs.control, "paused", return_value={"at": 0})
+        paused.start()
+        self.addCleanup(paused.stop)
+        second = self.start(jobs, ["true"], token="a")
+        self.until(lambda: "a" in jobs.dispatching_tokens)  # held by the free thread
+        third = self.start(jobs, ["true"], token="a")
+        self.assertEqual(self.finished(first), "succeeded")
+        time.sleep(0.5)  # for the thread that ran it to take what it can
+        self.assertEqual(jobs.pending, {"a": [third["id"]]})
+        paused.stop()
+        self.assertEqual(self.finished(second), "succeeded")
+        self.assertEqual(self.finished(third), "succeeded")
 
 
 if __name__ == "__main__":

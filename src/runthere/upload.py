@@ -14,6 +14,7 @@ import tempfile
 import threading
 import time
 import zlib
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -43,14 +44,15 @@ class Submitted:
 class Project:
     """The listing of a directory, kept true to what is actually sent."""
 
-    def __init__(self, root: Path, deadline: float | None = None):
+    def __init__(self, root: Path, deadline: float | None = None, *,
+                 notice: Callable[[str], None] | None = None):
         self.root = root.resolve()
         self.cache = manifest.StatCache(self.root)
         until = None if deadline is None else max(deadline, time.monotonic() + GRACE_SECONDS)
         try:
             self.left_out: list = []
             files, self.dirs, self.skipped = manifest.scan(self.root, self.cache, until,
-                                                           self.left_out)
+                                                           self.left_out, notice=notice)
             saved = self.cache.save()
             manifest.validate(files, self.dirs)
         except PermissionError as exc:
@@ -123,7 +125,7 @@ def submit(worker, directory: Path, command: list[str], env: dict | None = None,
     """Create a job from `directory`, uploading whatever the worker lacks."""
     status = worker.status()
     limit = status["max_upload_bytes"]
-    project = Project(directory, worker.deadline)
+    project = Project(directory, worker.deadline, notice=worker.notice)
     spec = {
         "command": command, "env": env or {}, "timeout": timeout, "no_queue": no_queue,
         "dry_run": False, "new": new, "submit_id": secrets.token_hex(16),
@@ -131,6 +133,8 @@ def submit(worker, directory: Path, command: list[str], env: dict | None = None,
     }
     if keep_workspace:  # one workspace for each folder this computer sends
         spec["workspace"] = hashlib.sha256(os.fsencode(project.root)).hexdigest()[:32]
+        # Still here, so the workspace keeps its copies. Their names stay on this computer.
+        spec["left_out"] = [manifest.tag(path) for path in project.left_out]
     # True while a request that may have made the job has had no answer.
     asked = {"unanswered": False}
     try:
@@ -317,13 +321,29 @@ class _Until:
         return self.source.read(size)
 
 
+@contextlib.contextmanager
+def _spool():
+    """Create and write a temporary upload file, reporting local storage failures."""
+    directory = tempfile.gettempdir()
+    try:
+        with tempfile.TemporaryFile(dir=directory) as handle:
+            yield handle
+    except OSError as exc:
+        full = (errno.ENOSPC, errno.EFBIG, getattr(errno, "EDQUOT", errno.ENOSPC))  # or a quota
+        if exc.errno not in full:
+            raise
+        raise RunthereError(f"cannot spool the upload in {directory!r}: {exc.strerror}. "
+                            "Set TMPDIR to a folder with more space, or raise the file size limit "
+                            "if one is set.", "transfer") from exc
+
+
 def _send_batch(worker, project: Project, batch: list, compressed: bool, limit: int,
                 until: float | None) -> None:
     if until is not None and time.monotonic() > until:
         raise OutOfTime()
     # Spooled to a file first: the request needs its length, and a file that
     # changed under us has to be taken out again.
-    with tempfile.TemporaryFile() as spool:
+    with _spool() as spool:
         frames = {}
         for path, offset in batch:
             frame = _add_frame(project, spool, path, offset, limit)
@@ -332,7 +352,7 @@ def _send_batch(worker, project: Project, batch: list, compressed: bool, limit: 
         if not frames:
             return
         if compressed:
-            with tempfile.TemporaryFile() as squeezed:
+            with _spool() as squeezed:
                 spool.seek(0)
                 with gzip.GzipFile(fileobj=squeezed, mode="wb", compresslevel=1) as writer:
                     shutil.copyfileobj(spool, writer, manifest.CHUNK)
@@ -344,6 +364,8 @@ def _send_batch(worker, project: Project, batch: list, compressed: bool, limit: 
             path, length = frames[digest]
             project.sent.add(path)
             project.sent_bytes += length
+    if tell := getattr(worker, "progress", None):
+        tell("uploaded", project.sent_bytes, None)
     for failure in reply["failed"]:
         if failure["h"] not in frames:
             continue
@@ -389,7 +411,7 @@ def _add_frame(project: Project, spool, path: str, offset: int,
                 "too_large"
             )
         handle.seek(0)
-        with tempfile.TemporaryFile() as snapshot:
+        with _spool() as snapshot:
             hasher, left = hashlib.sha256(), info.st_size
             while left:
                 chunk = handle.read(min(left, manifest.CHUNK))

@@ -1,10 +1,11 @@
 #!/bin/sh
 # Start a job, hang up the client as a closed terminal would, come back. Loopback only.
 here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=../common.sh
 . "$here/../common.sh"
 cp -r "$here/project" "$T/project"
 start_worker box
-cd "$T/project"
+cd "$T/project" || exit
 
 printf '\n$ runthere run -- python3 sweep.py     (terminal closed after step 3)\n'
 if [ -n "${RUNTHERE_SRC:-}" ]; then "$PY" -m runthere run -- python3 sweep.py >"$T/client.log" 2>&1 &

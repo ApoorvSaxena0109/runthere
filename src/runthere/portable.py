@@ -318,6 +318,10 @@ def join_command(words: list) -> str:
         # ones with expansions, get single quotes (PowerShell and Git Bash).
         if not (set(word).intersection('"$`%!') or "\\\\" in word or word.endswith("\\")):
             return f'"{word}"'
+        # Git Bash sets MSYSTEM. PowerShell doubles an embedded apostrophe,
+        # but Bash reads adjacent single-quoted strings as one word.
+        if os.environ.get("MSYSTEM"):
+            return shlex.quote(word)
         return "'" + word.replace("'", "''") + "'"
 
     return " ".join(map(quote, words))
