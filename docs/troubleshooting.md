@@ -99,7 +99,7 @@ Messages from runthere start with `runthere:`. Find yours below. `runthere check
 | `the kernel does not offer the memory controller` | The kernel started with it turned off, as on some Raspberry Pi systems. It may need enabling on the boot command line, for example with `cgroup_enable=memory`, then a restart. In a container, the host may not have passed it down. Or leave out `--max-memory-mb`, or use `--docker`. |
 | `the worker is busy` | You used `--no-queue`. Without it, the job waits its turn. |
 | `the owner of this machine has paused it` | Nothing new is accepted until `runthere worker resume` is run on the worker, or a pause made with `--for` ends. If it is not your machine, ask its owner. |
-| `you already have 20 unfinished jobs` | Wait for some, or cancel them with `runthere cancel <job-id>`. |
+| `you already have 20 unfinished jobs` | Wait for some, or cancel them with `runthere cancel <job-id>` (`--all` cancels all of them). |
 | `job ... already has this command and these files` | You are watching the job you started before. Add `--new` to start another. |
 | `job ... not found on this worker` | List jobs with `runthere jobs`. With several workers, add `--host NAME`. If the message says the job was sent to a worker that is no longer saved, use the name it has now, or pair with it again. Finished jobs are deleted after 7 days. |
 | A path in your command turned into `C:/Program Files/Git/...` | Git Bash did that. Put `MSYS_NO_PATHCONV=1` in front of the command. |

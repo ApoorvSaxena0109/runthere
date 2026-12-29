@@ -1902,20 +1902,65 @@ def cmd_pull(args) -> int:
     return 0 if found.complete and not found.listed else EXIT_RUNTHERE_ERROR
 
 
-def cmd_cancel(args) -> int:
-    worker, _ = connect_for(args, args.job_id)
-    with known_job(args, args.job_id):
-        job = worker.cancel(args.job_id)
+def see_cancelled(worker: Worker, job_id: str, job: dict, deadline: float) -> tuple[dict, str]:
+    """After the request: the job as last seen, and whether it is `cancelled`, was
+    `finished` before, or is still `stopping` at the deadline."""
     if job["state"] in FINISHED - {"cancelled"}:
-        say(f"Job {args.job_id} had already finished ({job['state']}); there is nothing to cancel.")
-    else:
-        if job["state"] not in FINISHED:  # "running" in the reply would read as not cancelled
-            worker.deadline = time.monotonic() + CANCEL_SECONDS
-            with contextlib.suppress(RunthereError):  # the request itself got through
-                job = await_job(worker, args.job_id, job)
-        say(f"Cancelled {args.job_id}." if job["state"] in FINISHED
-            else f"Cancel requested for {args.job_id}; it is still stopping.")
-    set_job(args, job)
+        say(f"Job {job_id} had already finished ({job['state']}); there is nothing to cancel.")
+        return job, "finished"
+    if job["state"] not in FINISHED:  # "running" in the reply would read as not cancelled
+        worker.deadline = deadline
+        with contextlib.suppress(RunthereError):  # the request itself got through
+            job = await_job(worker, job_id, job)
+    if job["state"] in FINISHED:
+        say(f"Cancelled {job_id}.")
+        return job, "cancelled"
+    say(f"Cancel requested for {job_id}; it is still stopping.")
+    return job, "stopping"
+
+
+def cmd_cancel(args) -> int:
+    if len(args.job_ids) == 1:
+        job_id = args.job_ids[0]
+        worker, _ = connect_for(args, job_id)
+        with known_job(args, job_id):
+            job = worker.cancel(job_id)
+        job, _ = see_cancelled(worker, job_id, job, time.monotonic() + CANCEL_SECONDS)
+        set_job(args, job)
+        return 0
+
+    listed = None
+    job_ids = list(dict.fromkeys(args.job_ids))
+    if args.all:
+        listed = connect(args)
+        jobs = [job for job in listed.jobs() if job["state"] not in FINISHED]
+        # Queued jobs first, or one could start when a running job makes room for it.
+        jobs.sort(key=lambda job: job["state"] != "queued")
+        job_ids = [job["id"] for job in jobs]
+        if not job_ids:
+            say("You have no unfinished jobs on this worker.")
+
+    # Every request goes out before any job is waited for, so all of them stop at once.
+    asked = []
+    failed = []
+    for job_id in job_ids:
+        try:
+            # With --all, on the worker that was listed, whatever the local record says.
+            worker = listed or connect_for(args, job_id)[0]
+            with known_job(args, job_id):
+                asked.append((worker, job_id, worker.cancel(job_id)))
+        except (RunthereError, OSError) as exc:
+            if isinstance(exc, OSError) and portable.closed_pipe(exc):
+                raise
+            failed.append({"id": job_id, "message": str(exc)})
+            say(f"runthere: {job_id}: {exc}")
+    seen: dict[str, list[str]] = {"cancelled": [], "finished": [], "stopping": []}
+    deadline = time.monotonic() + CANCEL_SECONDS
+    for worker, job_id, job in asked:
+        seen[see_cancelled(worker, job_id, job, deadline)[1]].append(job_id)
+    args.out.data.update(seen, failed=failed)
+    if failed:
+        raise RunthereError(f"Could not cancel {len(failed)} of {len(job_ids)} jobs.", "conflict")
     return 0
 
 
@@ -2283,15 +2328,16 @@ def build_parser() -> Parser:
     sub.add_argument("--max-wait", type=seconds, metavar="SECONDS",
                      help="return after this long in all with exit 75; pull again for the rest")
     json_option(sub)
-    for name, handler, help_text in (("cancel", cmd_cancel, "stop a job"),
+    for name, handler, help_text in (("cancel", cmd_cancel, "stop jobs"),
                                      ("rm", cmd_rm, "delete finished jobs from the worker")):
         sub = remote(name, handler, help_text)
+        sub.add_argument("job_ids", metavar="JOB_ID", nargs="*", help=JOB_ID)
         if name == "rm":
-            sub.add_argument("job_ids", metavar="JOB_ID", nargs="*", help=JOB_ID)
             sub.add_argument("--finished", action="store_true",
                              help="remove every finished job on the chosen worker")
         else:
-            sub.add_argument("job_id", help=JOB_ID)
+            sub.add_argument("--all", action="store_true",
+                             help="cancel all your unfinished jobs on the chosen worker")
         json_option(sub)
     parser.commands = commands.choices
     return parser
@@ -2343,6 +2389,11 @@ def parse(argv: list[str]) -> argparse.Namespace:
             parser.error("name job IDs or use --finished, not both")
         if not args.finished and not args.job_ids:
             parser.error("name one or more job IDs, or use --finished")
+    if args.command_name == "cancel":
+        if args.all and args.job_ids:
+            parser.error("name job IDs or use --all, not both")
+        if not args.all and not args.job_ids:
+            parser.error("name one or more job IDs, or use --all")
     return args
 
 

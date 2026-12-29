@@ -10,6 +10,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 - `run --env-file FILE` reads job variables from a local `KEY=VALUE` file; values given with `--env` take precedence ([#64](https://github.com/ApoorvSaxena0109/runthere/issues/64)). Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#315](https://github.com/ApoorvSaxena0109/runthere/pull/315)).
 - `runthere revoke` takes several token IDs, and `runthere revoke --expired` removes the tokens that have ended ([#101](https://github.com/ApoorvSaxena0109/runthere/issues/101)).
+- `runthere cancel` accepts several job IDs, and `runthere cancel --all` cancels all your unfinished jobs on the chosen worker ([#129](https://github.com/ApoorvSaxena0109/runthere/issues/129)).
 
 ## [0.1.4] - 2026-12-28
 

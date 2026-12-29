@@ -353,9 +353,11 @@ A local file that is already there keeps its own permissions. A change that a jo
 
 The client remembers, for each job, the saved worker and the project folder it came from (in `~/.runthere/jobs/`), and for up to 90 days without use the SHA-256 of each file it uploaded, to check the worker's account of what a file held before the job. Records and uploaded hashes are pruned after 90 days without use; looking up a job refreshes its retention. `wait`, `logs`, `pull`, `cancel`, `rm` and `jobs JOB_ID` use that worker unless you give `--host`, and `wait` and `pull` download into that folder unless you give `--into`. For a job this machine has no record of, they use the default worker and the current directory, and `--changed` requires `--into`.
 
-### `runthere cancel JOB_ID`, `runthere rm JOB_ID...`
+### `runthere cancel JOB_ID...`, `runthere rm JOB_ID...`
 
 Stop a job; delete a finished job and its files from the worker. `cancel` waits up to 10 seconds to see the job stop. If some files cannot be deleted, `rm` says so and keeps the job.
+
+Give `cancel` several IDs to stop several jobs, or use `runthere cancel --all` to stop all your queued and running jobs on the chosen worker. Without `--host` that is only the default worker, although `runthere jobs` lists all saved workers. Jobs of other people who use that worker are left alone. All jobs are asked to stop before the wait of up to 10 seconds begins, and if one request fails the others are still made and the command exits with 125. With several IDs or `--all`, `--json` reports four lists in `data`: `cancelled`, `finished` (IDs of jobs that had already finished), `stopping` (IDs of jobs that were asked to stop but had not yet) and `failed` (with `id` and `message`). With one ID, `job` and `state` describe that job instead.
 
 Give `rm` several IDs to remove multiple finished jobs. For example, `runthere rm ID1 ID2 ID3` tries all three and exits with an error if any removal fails. With multiple IDs, `--json` reports a list of removed IDs in `data.removed` and a list of failures with `id` and `message` in `data.failed`. With one ID, `data.removed` stays a string.
 
