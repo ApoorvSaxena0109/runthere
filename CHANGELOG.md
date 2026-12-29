@@ -4,6 +4,10 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Changed
+
+- The Quick start explains which platforms can run a worker and links to the Windows client and WSL2 setup.
+
 ## [0.1.4] - 2026-12-28
 
 **Upgrade both machines** to get all of this: several changes are on the worker. Upgrade with `pipx upgrade runthere`, `uv tool upgrade runthere` or `brew upgrade runthere`, then restart `runthere serve`.

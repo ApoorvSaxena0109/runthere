@@ -75,7 +75,7 @@ Check it with `runthere --version`. If the command is not found, run `uv tool up
 
 The **worker** is the machine that does the work. The **client** is the machine you type on. The client has to be able to reach the worker: same network, or a VPN. (If it cannot, but you can SSH from the worker to the client, use the [SSH tunnel](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#when-the-client-cannot-reach-the-worker).)
 
-With only one computer, you can try it on itself: in step 1 run `runthere serve --bind 127.0.0.1`, in step 2 (in a second terminal) `runthere pair --ip 127.0.0.1 --name trial`. The name step 3 prints is then this computer's own. Afterwards, `runthere forget trial` deletes the saved worker and prints how to revoke its token.
+With only one Linux or macOS computer, you can try both roles on it. In step 1 run `runthere serve --bind 127.0.0.1`, and in step 2 (in a second terminal) run `runthere pair --ip 127.0.0.1 --name trial`. The name step 3 prints is then this computer's own. Afterwards, `runthere forget trial` deletes the saved worker and prints how to revoke its token. On Windows, use the native Windows client with a worker on another machine, or run the worker inside WSL2. See [Windows setup](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#windows).
 
 ### 1. On the worker: start sharing
 
