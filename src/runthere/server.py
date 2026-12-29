@@ -39,6 +39,7 @@ MAX_FETCH = 1000  # files in one /fetch
 MAX_ECHO = 8 << 20  # for measuring the speed of the link
 MAX_CONNECTIONS = 64
 UNAUTHENTICATED_SECONDS = 30
+MAKE_ROOM_SECONDS = 1  # for a connection that was cut to give up its place
 MAX_HEADER_BYTES = 16 << 10  # of one request in all; ours are a few hundred bytes
 # A connection is cut this long after its token stopped being valid: meanwhile the
 # request under way can still end with a reply that says why.
@@ -74,7 +75,8 @@ class WorkerServer(ThreadingHTTPServer):
         self.uploading: collections.Counter = collections.Counter()
         self.uploading_lock = threading.Lock()
         self.live: dict = {}  # connection -> [its token ID, since when that is not valid]
-        self.live_lock = threading.Lock()
+        self.waiting: dict = {}  # connection without a valid token so far -> its address
+        self.live_lock = threading.Lock()  # for both
         self.next_check = 0.0
         self.auth = WorkerAuth(directory)
         self.control = owner.Control(directory)
@@ -171,7 +173,8 @@ class WorkerServer(ThreadingHTTPServer):
                 self.uploading[token_id] -= 1
 
     def process_request(self, request, client_address) -> None:
-        if not self.connections.acquire(blocking=False):
+        if not self.connections.acquire(blocking=False) and not (
+                self._make_room() and self.connections.acquire(timeout=MAKE_ROOM_SECONDS)):
             self.shutdown_request(request)
             return
         try:
@@ -179,6 +182,18 @@ class WorkerServer(ThreadingHTTPServer):
         except BaseException:
             self.connections.release()
             raise
+
+    def _make_room(self) -> bool:
+        """Cut a connection that has shown no valid token, so that those cannot keep
+        paired clients out: the oldest one of the address that has the most of them."""
+        with self.live_lock:
+            if not self.waiting:
+                return False
+            held = collections.Counter(self.waiting.values())
+            oldest = max(self.waiting, key=lambda connection: held[self.waiting[connection]])
+            del self.waiting[oldest]
+            _cut(oldest)
+            return True
 
     def process_request_thread(self, request, client_address) -> None:
         try:
@@ -195,6 +210,8 @@ class WorkerServer(ThreadingHTTPServer):
         deadline = threading.Timer(UNAUTHENTICATED_SECONDS, _cut, [guard])
         deadline.daemon = True
         deadline.start()
+        with self.live_lock:
+            self.waiting[guard] = client_address[0]
         secured = None
         try:
             secured = self.context.wrap_socket(request, server_side=True)
@@ -206,6 +223,7 @@ class WorkerServer(ThreadingHTTPServer):
         finally:
             deadline.cancel()
             with self.live_lock:
+                self.waiting.pop(guard, None)
                 self.live.pop(guard, None)
             guard.close()
             if secured:
@@ -421,6 +439,7 @@ class Handler(BaseHTTPRequestHandler):
             raise ApiError(401, "token is invalid, expired or revoked; pair again")
         self.request.deadline.cancel()
         with self.server.live_lock:
+            self.server.waiting.pop(self.request.guard, None)
             self.server.live[self.request.guard] = [token_id, None]
         return token_id
 

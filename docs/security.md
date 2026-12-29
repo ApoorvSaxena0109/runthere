@@ -54,7 +54,7 @@ runthere exists to run commands sent from another machine. **Treat a token like 
 - **A killed or crashed `serve` cannot stop anything.** Its jobs keep running (one that goes on writing output gets a broken pipe, unless `--max-log-mb 0`) until `serve` is started again, which stops them. On macOS it finds them only while the job's first process is still running.
 - **Command-line arguments are visible to other users of a machine.** This covers a pairing code given with `--code`, a token given to `login` and `--env KEY=VALUE`. Leave the code or token out to be asked for it (or pipe it in), and use `--env KEY` for secrets. A job's own command and arguments are visible on the worker.
 - **A job's output is stored and shown as it is.** A job that prints a secret leaves it in the log until the job is removed, and terminal escape sequences in a job's output reach your terminal. Docker also shows a running container's environment to anyone who can use `docker`.
-- **Anyone who can reach the port can disturb the worker.** They can use up the 5 pairing attempts, forcing you to create a new code, or hold connections open so that real requests are refused for a while.
+- **Anyone who can reach the port can disturb the worker.** They can use up the 5 pairing attempts, forcing you to create a new code, or open connections faster than real requests can show their token, so that those are refused for a while. Without a token, holding connections open is not enough: see [the limits](#limits-on-connections-and-requests).
 
 ## The background service
 
@@ -83,7 +83,7 @@ A token is a single string that holds the worker's address and port, its certifi
 
 | Limit | Value |
 |---|---|
-| Connections at once | 64 |
+| Connections at once | 64. When all are in use, a new one takes the place of one that has not shown a valid token: the oldest from the address with the most of them |
 | Time for a connection to show a valid token or finish pairing | 30 seconds |
 | Uploads and result downloads at once, per token | 8 |
 | Unfinished jobs, per token | 20 |
