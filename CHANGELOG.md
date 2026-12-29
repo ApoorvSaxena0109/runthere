@@ -39,6 +39,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ### Fixed
 
+- A resumed `run` keeps the absolute `--env-file` path; repeated or empty `--env-file` values are rejected, and a missing shell variable no longer appears in the error message.
 - After `runthere worker reset`, the certificate error names the saved worker and gives the `runthere pair --name NAME` command that replaces it. When `pair` saves a new entry next to one with the same address and another certificate, it says how to remove the old one, and the first job it suggests goes to the new one ([#29](https://github.com/ApoorvSaxena0109/runthere/issues/29)).
 - `run` and `wait` say when a queued job is not starting because the worker's owner paused it or it is on battery ([#82](https://github.com/ApoorvSaxena0109/runthere/issues/82)).
 - On Windows and macOS, a `.runthereignore` pattern line that is not valid UTF-8 now stops the upload with a message naming the line, where it used to match nothing. On Linux it is still matched byte for byte, and a note says so.

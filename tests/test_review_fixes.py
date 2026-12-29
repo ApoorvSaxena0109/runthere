@@ -8,6 +8,7 @@ import os
 import re
 import shlex
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -120,10 +121,25 @@ class SuggestionTests(unittest.TestCase):
     def test_the_same_run_again_keeps_workspace_and_tail(self):
         args = argparse.Namespace(json=True, max_wait=5, dir=".", env=[], timeout=None,
                                   no_queue=False, detach=False, workspace=True, tail=7,
-                                  output=[], changed=False, command=["--", "true"])
+                                  output=[], changed=False, command=["--", "true"],
+                                  env_file=None)
         words = shlex.split(report._run_command(args, None))
         self.assertIn("--workspace", words)
         self.assertEqual(words[words.index("--tail") + 1], "7")
+
+    def test_an_interrupted_run_keeps_its_absolute_env_file_path(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "project vars.env")
+            args = argparse.Namespace(json=True, max_wait=5, dir=".", env=[], timeout=None,
+                                      no_queue=False, detach=False, workspace=False, tail=None,
+                                      output=[], changed=False, command=["--", "true"],
+                                      env_file=path)
+            suggestion = report._run_command(args, None)
+            words = shlex.split(suggestion)
+            suggested_path = words[words.index("--env-file") + 1]
+            self.assertTrue(os.path.isabs(suggested_path))
+            self.assertEqual(os.path.normcase(os.path.realpath(suggested_path)),
+                             os.path.normcase(os.path.realpath(path)))
 
 
 @unittest.skipIf(os.name == "nt", "the worker needs Linux or macOS")
