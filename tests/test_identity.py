@@ -10,7 +10,7 @@ from unittest import mock
 
 from workercase import WorkerCase
 
-from runthere import RunthereError, cli, security, store
+from runthere import RunthereError, access, cli, security, store
 from runthere.client import Worker, pair
 
 DAY = 86400
@@ -186,11 +186,36 @@ class IdentityTests(IdentityCase):
         self.assertIn(f"Revoked {old}.", said)
         self.assertNotIn("not revoked", said)
 
-    def test_same_client_needs_one_token(self):
+    def test_the_suggested_command_covers_several_computers(self):
+        ids = {secret: [self.pair(secret)[1]["token_id"] for _ in range(2)] for secret in (MINE, OTHER)}
+        code, _, said = self.owner("revoke", ids[MINE][0], ids[OTHER][0])
+        self.assertEqual(code, 0, said)
+        self.assertIn(f"runthere revoke {ids[MINE][1]} {ids[OTHER][1]} --same-client", said)
+
+    def test_revoke_expired_leaves_active_tokens_alone(self):
+        ended, new, other = self.three()
+        self.assertFalse(access.is_live(self.entry(ended), time.time()))
+        code, _, said = self.owner("revoke", "--expired")
+        self.assertEqual(code, 0, said)
+        self.assertIn(f"Revoked {ended}.", said)
+        self.assertNotIn("not revoked", said)
+        self.assertEqual(list(self.server.auth.list_tokens()), [new, other])
+        code, _, said = self.owner("revoke", "--expired")
+        self.assertEqual((code, said), (0, "No expired tokens.\n"))
+
+    def test_revoke_expired_gives_up_the_old_cache(self):
+        first, told = self.pair()
+        self.fill(first)
+        self.age(told["token_id"], days_ago=5)
+        self.assertEqual(self.owner("revoke", "--expired")[0], 0)
+        self.assertFalse(self.pair()[1]["resumed"])
+
+    def test_same_client_needs_a_token(self):
         self.pair()
-        code, _, said = self.owner("revoke", "--all", "--same-client")
-        self.assertEqual(code, 125)
-        self.assertIn("not with --all", said)
+        for option in ("--all", "--expired"):
+            code, _, said = self.owner("revoke", option, "--same-client")
+            self.assertEqual(code, 125)
+            self.assertIn("not with --all or --expired", said)
         self.assertEqual(len(self.server.auth.list_tokens()), 1)
 
     def test_a_malformed_identity_is_refused(self):

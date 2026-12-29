@@ -538,25 +538,38 @@ def cmd_tokens(args) -> int:
 
 def cmd_revoke(args) -> int:
     auth = WorkerAuth(server_dir())
-    if bool(args.token_id) == args.all:
-        raise RunthereError("give one token ID, or --all (`runthere tokens` lists them)")
-    if args.all and args.same_client:
-        raise RunthereError("--same-client goes with a token ID, not with --all", "usage")
+    if bool(args.token_ids) + args.all + args.expired != 1:
+        raise RunthereError("give token IDs, --expired or --all (`runthere tokens` lists them)")
+    if args.same_client and not args.token_ids:
+        raise RunthereError("--same-client goes with token IDs, not with --all or --expired", "usage")
     if args.all:
         auth.close_pairing()  # first, or a waiting code could issue a token just afterwards
     tokens = auth.list_tokens()
     # Before anything is revoked: revoking forgets which computer an ended token was of.
-    others = access.same_client(tokens).get(args.token_id, [])
-    targets = list(tokens) if args.all else [args.token_id, *(others if args.same_client else [])]
+    now, relatives = time.time(), access.same_client(tokens)
+    if args.expired:  # an ended token never comes back, so none of these can be in use
+        targets = [token_id for token_id, entry in tokens.items() if not access.is_live(entry, now)]
+        if not targets:
+            say("No expired tokens.")
+    else:
+        targets = list(tokens) if args.all else list(args.token_ids)
+        if args.same_client:
+            targets += [other for token_id in args.token_ids for other in relatives.get(token_id, [])]
+    targets = list(dict.fromkeys(targets))  # each once
+    unknown = []
     for token_id in targets:
         if not auth.revoke(token_id):
-            raise RunthereError(f"no token with ID {token_id} (see `runthere tokens`)")
+            unknown.append(token_id)
+            continue
         owner.Control(server_dir()).log("revoke", token=token_id)
         say(f"Revoked {token_id}.")
-    active = [other for other in others if access.is_live(tokens[other], time.time())]
-    if active and not args.same_client:
+    active = [other for other in tokens if other not in targets and access.is_live(tokens[other], now)
+              and any(other in relatives.get(token_id, []) for token_id in args.token_ids)]
+    if active:
         say(f"The same computer has other active tokens, not revoked: {', '.join(active)}. "
-            f"To revoke them: runthere revoke {active[0]} --same-client")
+            f"To revoke them: runthere revoke {' '.join(active)} --same-client")
+    if unknown:
+        raise RunthereError(f"no token with ID {', '.join(unknown)} (see `runthere tokens`)")
     return 0
 
 
@@ -2107,12 +2120,16 @@ def build_parser() -> Parser:
     sub.add_argument("--token-days", type=token_days, default=access.DEFAULT_TOKEN_DAYS,
                      help="fixed lifetime; 0 means no expiry (default 30)")
     json_option(command("tokens", cmd_tokens, "[worker] list issued tokens"))
-    sub = command("revoke", cmd_revoke, "[worker] revoke a token")
-    sub.add_argument("token_id", nargs="?", help="as `runthere tokens` shows it")
+    sub = command("revoke", cmd_revoke, "[worker] revoke tokens")
+    sub.add_argument("token_ids", nargs="*", metavar="token_id",
+                     help="one or more, as `runthere tokens` shows them")
     sub.add_argument("--all", action="store_true",
                      help="every token, and close an open pairing code")
+    sub.add_argument("--expired", action="store_true",
+                     help="every token that has ended; this also gives up the 30 days in which a "
+                          "computer that pairs again can take over the old cache")
     sub.add_argument("--same-client", action="store_true",
-                     help="also the other tokens paired by the same computer")
+                     help="also the other tokens paired by the same computers")
     owner.add_parser(commands)
     background = "[worker] keep the worker running in the background (opt-in)"
     sub = commands.add_parser("service", help=background, description=background)

@@ -71,9 +71,13 @@ List tokens: whether each is active or expired, when it was made, when it ends, 
 
 `runthere tokens --json` puts the list in `data.tokens` in the [usual envelope](#output-for-programs). Each entry has `id`, `state`, `created`, `expires`, `renews_until`, `how`, `last_used`, `last_from`, `label` and `same_client` (the IDs of the other tokens paired by the same computer). Times are Unix seconds or `null`. The list is empty (`[]`) when there are no tokens. Secrets and their hashes are never included.
 
-### `runthere revoke ID` / `runthere revoke --all`
+### `runthere revoke ID [ID ...]` / `runthere revoke --expired` / `runthere revoke --all`
 
 Withdraw access at once. New requests are refused, and the token's queued and running jobs are cancelled. `--all` also cancels a pairing code that has not been used. `serve` deletes the token's cache within an hour.
+
+Several IDs can be given at once. One that does not exist is reported, with exit code 125, and the others are revoked all the same.
+
+`--expired` clears tokens that have ended from the list and leaves active ones alone. This also gives up the 30 days in which a computer that pairs again can take over the old cache (see [below](#pairing-again-from-the-same-computer)).
 
 Pairing again does not revoke the earlier token. `runthere revoke ID --same-client` revokes `ID` and every other token paired by the same computer; `revoke ID` alone names the ones that are still active. A token from `new-token` is not tied to a computer, so it is only revoked by its own ID.
 
