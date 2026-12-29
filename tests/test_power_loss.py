@@ -2,6 +2,7 @@
 
 import json
 import os
+import sys
 import threading
 import time
 import unittest
@@ -9,7 +10,7 @@ from unittest import mock
 
 from workercase import WorkerCase
 
-from runthere import download
+from runthere import download, store
 
 
 class FlushTests(WorkerCase):
@@ -50,6 +51,99 @@ class FlushTests(WorkerCase):
         for path in (work / "out.txt", work / "node_modules" / "x", work / "node_modules",
                      directory / "output.log", directory / "changes.json"):
             self.assertTrue(flushed(path, "running"), path)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "needs syncfs")
+    def test_many_results_are_flushed_at_once_before_the_job_counts_as_finished(self):
+        real, seen = store._flush_filesystem, []
+        jobs = self.root / "server" / "jobs"
+
+        def flush_filesystem(path):
+            record, = jobs.glob("*/job.json")
+            seen.append((json.loads(record.read_text())["state"], real(path)))
+            return seen[-1][1]
+
+        with mock.patch.object(store, "_flush_filesystem", flush_filesystem), \
+                mock.patch.object(store, "FLUSH_SINGLY", 20):
+            worker = self.worker()
+            job_id = worker.submit(self.project, [
+                "sh", "-c", "for n in $(seq 30); do echo made > $n; done"]).job["id"]
+            self.assertEqual(self.wait(worker, job_id)["state"], "succeeded")
+        self.assertEqual(seen, [("running", True)])
+
+
+class ManyFilesTests(WorkerCase):
+    def flushed(self, count: int, whole) -> tuple[list, list]:
+        """The files flushed one by one and the filesystems flushed, for `count` files."""
+        paths = [self.project / str(number) for number in range(count)]
+        for path in paths:
+            path.touch()
+        names, real = {path.stat().st_ino: path for path in paths}, os.fsync
+        singly: list = []
+        filesystems: list = []
+
+        def fsync(opened):
+            singly.append(names[os.fstat(opened).st_ino])
+            real(opened)
+
+        def flush_filesystem(path):
+            filesystems.append(path)
+            return whole
+
+        with mock.patch("os.fsync", fsync), mock.patch.object(store, "FLUSH_SINGLY", 20), \
+                mock.patch.object(store, "_flush_filesystem", flush_filesystem):
+            store.flush(iter(paths))
+        self.assertEqual(len(singly), len(set(singly)))
+        return sorted(singly), filesystems
+
+    def test_many_files_take_one_flush(self):
+        self.assertEqual(self.flushed(21, True), ([], [self.project / "0"]))
+
+    def test_few_files_do_not_wait_for_what_other_programs_wrote(self):
+        self.assertEqual(self.flushed(20, True), (sorted(self.project.glob("*")), []))
+
+    def test_every_file_is_flushed_where_the_filesystem_cannot_be(self):
+        singly, filesystems = self.flushed(50, False)
+        self.assertEqual(singly, sorted(self.project.glob("*")))
+        self.assertEqual(len(filesystems), 1)
+
+    def test_a_folder_that_is_gone_is_not_called_flushed(self):
+        self.assertFalse(store._flush_filesystem(self.project / "gone"))
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "needs syncfs")
+    def test_a_filesystem_flush_that_failed_is_not_called_flushed(self):
+        self.assertTrue(store._flush_filesystem(self.project))
+        library = mock.Mock(**{"syncfs.return_value": -1})
+        with mock.patch("ctypes.CDLL", return_value=library):
+            self.assertFalse(store._flush_filesystem(self.project))
+
+    def test_giving_up_does_not_wait_for_the_list_of_files(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        def paths():
+            release.wait(30)
+            yield self.project
+
+        began = time.monotonic()
+        store.flush(paths(), lambda: time.monotonic() - began > 0.3)
+        self.assertLess(time.monotonic() - began, 10)
+
+    def test_files_that_cannot_be_listed_do_not_fail_the_job(self):
+        def paths():
+            yield self.project
+            raise RecursionError("folders nested too deep")
+
+        with mock.patch("threading.excepthook"):
+            store.flush(paths())
+
+    def test_giving_up_does_not_wait_for_the_filesystem(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+        began = time.monotonic()
+        with mock.patch.object(store, "_flush_filesystem", lambda path: release.wait(30)), \
+                mock.patch.object(store, "FLUSH_SINGLY", 0):
+            store.flush([self.project], lambda: time.monotonic() - began > 0.3)
+        self.assertLess(time.monotonic() - began, 10)
 
 
 class NeverStartedTests(WorkerCase):
