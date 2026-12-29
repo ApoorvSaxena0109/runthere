@@ -335,6 +335,23 @@ For GPU jobs, with the [NVIDIA Container Toolkit](https://docs.nvidia.com/datace
 runthere serve --docker pytorch/pytorch:latest --docker-gpus
 ```
 
+### What a job sees inside the container
+
+Each Docker job starts a fresh container, and the container is removed when the job ends, so anything written outside the two mounts below is lost:
+
+- The uploaded project is mounted read-write at `/work`, and `/work` is the command's working directory, so relative paths behave as they do in the project root.
+- Your cache folder is mounted read-write at `/cache`, and `RUNTHERE_CACHE` is set to `/cache`. Unlike the rest of the container filesystem, `/cache` persists between jobs.
+- The command runs as the worker user's uid and gid, so it is root only if `runthere serve` itself runs as root, with all Linux capabilities dropped and `no-new-privileges` set. `HOME` is `/tmp`.
+- runthere sets `RUNTHERE_JOB_ID`, `RUNTHERE_CACHE`, `HOME` and `PYTHONUNBUFFERED=1`. The worker's other environment variables are not copied in; pass what a job needs with `--env`, as in the example below. Variables baked into the image still apply unless `--env` overrides them.
+- No ports are published, the Docker socket is not mounted, and no other host folders are mounted. Standard input is not attached, so a job cannot read interactive input.
+- Memory and CPU limits apply when the worker was started with `--max-memory-mb` (which takes megabytes) or `--max-cpus`; see [the reference](reference.md).
+
+Point a tool's own cache at `/cache` so downloads survive between jobs. For example, to keep Hugging Face downloads:
+
+```bash
+runthere run --env HF_HOME=/cache/huggingface -- python train.py
+```
+
 A container is containment, not a guarantee. See [the security model](security.md).
 
 ## When the client cannot reach the worker
@@ -460,3 +477,4 @@ A coding agent can use SSH too, once you have set up an SSH server and keys. It 
 - on the worker you can watch, pause and cancel what it runs.
 
 SSH remains the tool for an interactive shell. runthere adds no sandbox: without Docker, a token has the same power as an SSH login. It is not a cluster scheduler and does not split one computation across machines.
+

@@ -4,6 +4,11 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Added
+
+- The getting-started guide now says what a job sees inside the Docker container: the `/work` and `/cache` mounts, the worker uid/gid, dropped capabilities, `HOME=/tmp`, and which variables are set ([#63](https://github.com/ApoorvSaxena0109/runthere/issues/63)).
+
+
 ## [0.1.4] - 2026-12-28
 
 **Upgrade both machines** to get all of this: several changes are on the worker. Upgrade with `pipx upgrade runthere`, `uv tool upgrade runthere` or `brew upgrade runthere`, then restart `runthere serve`.
