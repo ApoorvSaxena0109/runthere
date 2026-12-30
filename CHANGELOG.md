@@ -4,18 +4,24 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-30
+
+**Upgrade both machines** to get all of this: several changes are on the worker. Upgrade with `pipx upgrade runthere`, `uv tool upgrade runthere` or `brew upgrade runthere`, then restart `runthere serve`.
+
+In short: stop or revoke several things at once, pick a worker per shell, read job variables from a file, give Docker jobs more shared memory, and paired computers can no longer be locked out by silent connections.
+
 ### Added
 
-- Set `RUNTHERE_HOST` to choose a saved worker for one shell without changing the default. An explicit `--host` still wins ([#89](https://github.com/ApoorvSaxena0109/runthere/issues/89)).
-- The getting-started guide now says what a job sees inside the Docker container: the `/work` and `/cache` mounts, the worker uid/gid, dropped capabilities, `HOME=/tmp`, and which variables are set ([#63](https://github.com/ApoorvSaxena0109/runthere/issues/63)).
+- Set `RUNTHERE_HOST` to choose a saved worker for one shell without changing the default. An explicit `--host` still wins ([#89](https://github.com/ApoorvSaxena0109/runthere/issues/89)). Thanks to [sws168](https://github.com/sws168) ([#327](https://github.com/ApoorvSaxena0109/runthere/pull/327)).
+- The getting-started guide now says what a job sees inside the Docker container: the `/work` and `/cache` mounts, the worker uid/gid, dropped capabilities, `HOME=/tmp`, and which variables are set ([#63](https://github.com/ApoorvSaxena0109/runthere/issues/63)). Thanks to [ShehrozSamar](https://github.com/ShehrozSamar) ([#308](https://github.com/ApoorvSaxena0109/runthere/pull/308)).
 - `run --env-file FILE` reads job variables from a local `KEY=VALUE` file; values given with `--env` take precedence ([#64](https://github.com/ApoorvSaxena0109/runthere/issues/64)). Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#315](https://github.com/ApoorvSaxena0109/runthere/pull/315)).
-- `runthere revoke` takes several token IDs, and `runthere revoke --expired` removes the tokens that have ended ([#101](https://github.com/ApoorvSaxena0109/runthere/issues/101)).
-- `runthere cancel` accepts several job IDs, and `runthere cancel --all` cancels all your unfinished jobs on the chosen worker ([#129](https://github.com/ApoorvSaxena0109/runthere/issues/129)).
-- The worker owner can set `--docker-shm-size` with `serve` or `service install` to set the size of each Docker job's `/dev/shm` ([#85](https://github.com/ApoorvSaxena0109/runthere/issues/85)).
+- `runthere revoke` takes several token IDs, and `runthere revoke --expired` removes the tokens that have ended ([#101](https://github.com/ApoorvSaxena0109/runthere/issues/101)). Thanks to [AtharvKhanna](https://github.com/AtharvKhanna) ([#324](https://github.com/ApoorvSaxena0109/runthere/pull/324)).
+- `runthere cancel` accepts several job IDs, and `runthere cancel --all` cancels all your unfinished jobs on the chosen worker ([#129](https://github.com/ApoorvSaxena0109/runthere/issues/129)). Thanks to [AtharvKhanna](https://github.com/AtharvKhanna) ([#325](https://github.com/ApoorvSaxena0109/runthere/pull/325)).
+- The worker owner can set `--docker-shm-size` with `serve` or `service install` to set the size of each Docker job's `/dev/shm` ([#85](https://github.com/ApoorvSaxena0109/runthere/issues/85)). Thanks to [SimplyMar](https://github.com/SimplyMar) ([#329](https://github.com/ApoorvSaxena0109/runthere/pull/329)).
 
 ### Fixed
 
-- Connections that never show a token no longer keep paired clients out by taking all 64 places on a worker: when the places run out, one of those connections is closed to make room ([#15](https://github.com/ApoorvSaxena0109/runthere/issues/15)).
+- Connections that never show a token no longer keep paired clients out by taking all 64 places on a worker: when the places run out, one of those connections is closed to make room ([#15](https://github.com/ApoorvSaxena0109/runthere/issues/15)). Thanks to [nightlab-agent](https://github.com/nightlab-agent) ([#328](https://github.com/ApoorvSaxena0109/runthere/pull/328)).
 
 ## [0.1.4] - 2026-12-28
 
@@ -266,6 +272,7 @@ First release.
 - The worker needs Linux or macOS. Windows can only be the client.
 - Memory and CPU limits without Docker need Linux with systemd and delegated cgroup controllers. macOS has neither.
 
+[0.1.5]: https://github.com/ApoorvSaxena0109/runthere/releases/tag/v0.1.5
 [0.1.4]: https://github.com/ApoorvSaxena0109/runthere/releases/tag/v0.1.4
 [0.1.3]: https://github.com/ApoorvSaxena0109/runthere/releases/tag/v0.1.3
 [0.1.2]: https://github.com/ApoorvSaxena0109/runthere/releases/tag/v0.1.2

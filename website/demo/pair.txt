@@ -1,8 +1,9 @@
 % title: On the machine where you work
 $ runthere pair --ip 192.168.1.42
-Pairing code shown on that machine: SWM5-8W3S
+Pairing code shown on that machine: CNQ5-Q8JT
+runthere: connecting to 192.168.1.42 port 7722 ...
 
-Paired. Token cc86487e: access ends after 30 days without use, at the latest 2027-06-23 06:26.
+Paired. Token a052a88b: access ends after 30 days without use, at the latest 2027-06-28 17:06.
 Saved worker 'desktop'.
 Its token is saved on this computer. `runthere token` prints it, should you need it elsewhere; keep it secret.
 
