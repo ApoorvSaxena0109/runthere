@@ -33,7 +33,7 @@ runthere はコマンドラインツールなので、コマンドを自分で�
 runthere run -o model/ -- python3 train.py
 ```
 
-> **ステータス:** バージョン 0.1.4 です。コマンドは今後変わる可能性があります。Linux と macOS で動作し、Windows 用のクライアントもあります。
+> **ステータス:** バージョン 0.1.5 です。コマンドは今後変わる可能性があります。Linux と macOS で動作し、Windows 用のクライアントもあります。
 
 ![2 つのターミナル。デスクトップの runthere serve がペアリングコードを表示し、ノートパソコンの runthere pair がそのコードを受け取り、runthere run がデスクトップでテストを実行してレポートを持ち帰ります。](https://raw.githubusercontent.com/ApoorvSaxena0109/runthere/main/docs/assets/demo.svg)
 
@@ -85,7 +85,7 @@ runthere serve
 アドレスと、1 回だけ使えるペアリングコードが表示されます。
 
 ```text
-runthere 0.1.4 is sharing this machine (laptop)
+runthere 0.1.5 is sharing this machine (laptop)
   address      192.168.1.42   port 7722
   isolation    none: jobs run as you
   fingerprint  0e0f51542e74c985...
