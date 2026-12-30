@@ -31,8 +31,8 @@ from . import (DEFAULT_PORT, OutOfTime, RunthereError, __version__, access, agen
 from .auth import WorkerAuth
 from .awake import Keeper
 from .client import ADDRESS_REPLACED, Unreachable, Worker, pair, split_address
-from .jobs import (DOCKER_NETWORKS, FINISHED, SECRET_NAME, docker_notes, find_docker,
-                   job_environment)
+from .jobs import (DOCKER_NETWORKS, FINISHED, SECRET_NAME, check_docker_shm_size, docker_notes,
+                   find_docker, job_environment)
 from .hosts import (changing_hosts, client_secret, left_behind, load_hosts, plain_name, put_first,
                     require_host, save_host, say_if_another_machine as say_if_another_machine)
 from .store import read_json, server_dir, write_json
@@ -380,6 +380,8 @@ def service_command(args) -> str:
         parts.append("--docker-gpus")
     if args.docker_network:
         parts += ["--docker-network", args.docker_network]
+    if args.docker_shm_size is not None:
+        parts += ["--docker-shm-size", args.docker_shm_size]
     if args.slots != 1:
         parts += ["--slots", str(args.slots)]
     if args.stay_awake:
@@ -390,6 +392,7 @@ def service_command(args) -> str:
 def cmd_serve(args) -> int:
     from .server import WorkerServer
 
+    check_docker_shm_size(args.docker_shm_size, args.docker)
     directory = server_dir()
     instance = open(directory / "serve.lock", "a")
     if not owner.acquire_serve_lock(instance):  # retried: `worker status` probes it
@@ -419,7 +422,7 @@ def cmd_serve(args) -> int:
             (args.bind, args.port), directory, slots=args.slots, docker_image=args.docker,
             docker_gpus=args.docker_gpus, max_upload_mb=args.max_upload_mb,
             keep_days=args.keep_days, keeper=keeper, limits=bounded,
-            docker_network=args.docker_network,
+            docker_network=args.docker_network, docker_shm_size=args.docker_shm_size,
         )
     except OSError as exc:
         other = (f". Try another port:  runthere serve --port {args.port + 1}"
@@ -2153,6 +2156,8 @@ def build_parser() -> Parser:
     sub.add_argument("--docker-gpus", action="store_true", help="give containers the GPUs")
     sub.add_argument("--docker-network", choices=DOCKER_NETWORKS,
                      help="none: containers get no network")
+    sub.add_argument("--docker-shm-size", metavar="SIZE",
+                     help="size of a container's /dev/shm (for example 1g)")
     sub.add_argument("--max-upload-mb", default=4096,
                      type=number(int, 1, LARGEST, "a number of megabytes, 1 or more"),
                      help="largest project accepted (default 4096)")

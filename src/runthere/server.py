@@ -66,7 +66,7 @@ class WorkerServer(ThreadingHTTPServer):
                  docker_image: str | None = None, docker_gpus: bool = False,
                  max_upload_mb: int = 4096, keep_days: float = 7, keeper=None,
                  limits: bounds.Limits = bounds.Limits(), power: bounds.Power | None = None,
-                 docker_network: str | None = None):
+                 docker_network: str | None = None, docker_shm_size: str | None = None):
         self.keeper = keeper  # holds off sleep; None leaves sleep alone
         self.keep_days = keep_days
         self.next_purge = 0.0
@@ -92,6 +92,7 @@ class WorkerServer(ThreadingHTTPServer):
             docker_gpus=docker_gpus, is_active=self.auth.is_active, exists=self.auth.exists,
             store_of=self.auth.store_of, keeps_cache=self.auth.keeps_cache,
             limits=limits, power=power, docker_network=docker_network,
+            docker_shm_size=docker_shm_size,
         )
         self.blobs = blobs.BlobStore(directory / "blobs", quota=2 * self.max_upload)
         self.fold_names = _folds_case(directory)

@@ -138,10 +138,12 @@ class Options:
     limits: bounds.Limits | dict | None = None  # a dict changes only the limits it names
     docker_network: str | None = None
     reset: bool = False  # take nothing over from the installed service
+    docker_shm_size: str | None = None
 
 
 # What a reinstall takes over from service.json; bind and port are handled apart.
-KEPT = ("boot", "tunnel", "stay_awake", "slots", "docker", "docker_gpus", "docker_network")
+KEPT = ("boot", "tunnel", "stay_awake", "slots", "docker", "docker_gpus", "docker_network",
+        "docker_shm_size")
 
 
 def _recorded_limits(record: dict, changes: dict | None = None) -> bounds.Limits:
@@ -159,7 +161,7 @@ def _with_recorded(options: Options, record: dict) -> Options:
         if value is None:
             chosen[name] = old.get(name)
     if options.docker is False:  # what only goes with an image goes with it
-        for name in ("docker_gpus", "docker_network"):
+        for name in ("docker_gpus", "docker_network", "docker_shm_size"):
             if getattr(options, name) is None:
                 chosen[name] = None
     limits = options.limits
@@ -191,6 +193,7 @@ class Plan:
     secrets_left_out: int
     limits: bounds.Limits = bounds.Limits(allow_battery=False)
     docker_network: str | None = None
+    docker_shm_size: str | None = None
 
     @property
     def server(self) -> Path:
@@ -207,6 +210,8 @@ class Plan:
             argv.append("--docker-gpus")
         if self.docker_network:
             argv += ["--docker-network", self.docker_network]
+        if self.docker_shm_size is not None:
+            argv += ["--docker-shm-size", self.docker_shm_size]
         if self.stay_awake:
             argv.append("--stay-awake")
         return argv + bounds.flags(self.limits)
@@ -686,6 +691,7 @@ def make_plan(host: Host, options: Options, record: dict | None = None) -> Plan:
             raise RunthereError("--docker-network can only be none")
         if not options.docker:
             raise RunthereError("--docker-network only makes sense together with --docker")
+    jobs.check_docker_shm_size(options.docker_shm_size, options.docker)
 
     env, left_out = {}, 0
     for key in sorted(host.environ):
@@ -727,7 +733,7 @@ def make_plan(host: Host, options: Options, record: dict | None = None) -> Plan:
                             f"backslashes or '$': {python}")
     return Plan(home, bind, port, options.slots, options.docker, options.docker_gpus,
                 options.stay_awake, options.boot, tunnel, ssh, python, env, left_out,
-                options.limits, options.docker_network)
+                options.limits, options.docker_network, options.docker_shm_size)
 
 
 def _check_python(host: Host, plan: Plan) -> None:
@@ -804,6 +810,8 @@ def describe(host: Host, backend, plan: Plan, *, linger: bool, record: dict,
     row("Slots", f"{plan.slots} job(s) at once")
     row("Jobs run", f"in the Docker image {plan.docker}{offline}" if plan.docker else
         f"as {host.user}, with access to everything you can access")
+    if plan.docker_shm_size is not None:
+        row("Shared memory", plan.docker_shm_size + " per container")
     row("Limits", plan.limits.summary())
     if plan.tunnel:
         row("Tunnel", f"keeps `ssh -R` open to {plan.tunnel}")
@@ -834,6 +842,8 @@ def describe(host: Host, backend, plan: Plan, *, linger: bool, record: dict,
                 "containers no longer get the GPUs")
         if plan.docker_network and record.get("docker_network") != plan.docker_network:
             row("", "containers no longer get network access")
+        if record.get("docker_shm_size") and plan.docker and not plan.docker_shm_size:
+            row("", "shared memory returns to Docker's default")
         if record.get("stay_awake") != plan.stay_awake and "stay_awake" in record:
             row("", "kept awake when idle from now on" if plan.stay_awake else
                 "no longer kept awake when idle")
@@ -959,7 +969,7 @@ def install(options: Options, host: Host | None = None) -> int:
         state = {
             "version": 1, "bind": plan.bind, "port": plan.port, "slots": plan.slots,
             "docker": plan.docker, "docker_gpus": plan.docker_gpus,
-            "docker_network": plan.docker_network,
+            "docker_network": plan.docker_network, "docker_shm_size": plan.docker_shm_size,
             "stay_awake": plan.stay_awake, "boot": plan.boot and linux, "tunnel": plan.tunnel,
             "python": plan.python, "linger_enabled_by_tool": by_us,
             "limits": plan.limits.public(),
@@ -1111,6 +1121,7 @@ def gather_status(host: Host) -> dict:
         "docker": record.get("docker"),
         "docker_network": record.get("docker_network"),
         "docker_gpus": record.get("docker_gpus"),
+        "docker_shm_size": record.get("docker_shm_size"),
         "limits": record.get("limits"),
         "stay_awake": bool(record.get("stay_awake")),
         "tunnel": ({"target": record.get("tunnel"), "active": active["tunnel"]}
@@ -1166,7 +1177,8 @@ def show_status(host: Host | None = None) -> int:
         if status["docker"]:
             network = status["docker_network"] or "Docker default"
             gpus = "yes" if status["docker_gpus"] else "no"
-            print(f"  Jobs run     in the Docker image {status['docker']} (network: {network}, GPUs: {gpus})")
+            shm = f", shared memory: {status['docker_shm_size']}" if status["docker_shm_size"] else ""
+            print(f"  Jobs run     in the Docker image {status['docker']} (network: {network}, GPUs: {gpus}{shm})")
         else:
             print("  Jobs run     on the host")
     if isinstance(status["limits"], dict):
@@ -1244,7 +1256,7 @@ def cmd_install(args) -> int:
         boot=args.boot, tunnel=args.tunnel, stay_awake=args.stay_awake, bind=args.bind,
         port=args.port, slots=args.slots, docker=args.docker, docker_gpus=args.docker_gpus,
         yes=args.yes, limits=bounds.given(args) or None, docker_network=args.docker_network,
-        reset=args.reset))
+        reset=args.reset, docker_shm_size=args.docker_shm_size))
 
 
 def cmd_status(args) -> int:
@@ -1294,6 +1306,8 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
                      help="give containers the GPUs")
     sub.add_argument("--docker-network", choices=jobs.DOCKER_NETWORKS,
                      help="none: containers get no network")
+    sub.add_argument("--docker-shm-size", metavar="SIZE",
+                     help="size of a container's /dev/shm (for example 1g)")
     sub.add_argument("--reset", action="store_true",
                      help="use the defaults for every setting not given here (the address and "
                           "port stay as last used)")

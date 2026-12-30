@@ -32,6 +32,7 @@ Share this machine. Runs until Ctrl+C, SIGTERM, a closed terminal or `runthere w
 | `--docker IMAGE` | off | Run each job in a container from this image. The image's entrypoint applies, as with `docker run` |
 | `--docker-gpus` | off | Give containers the GPUs |
 | `--docker-network none` | Docker's default | Containers of jobs get no network. `none` is the only value, and it needs `--docker` |
+| `--docker-shm-size SIZE` | Docker's default (normally 64 MiB) | Size of each container's `/dev/shm`, e.g. `512m` or `1g` (bytes if no unit). Needs `--docker`. Useful for jobs that share data through memory |
 | `--max-upload-mb N` | `4096` | Largest project accepted, adding up the size of every file. Each token may keep twice this in uploaded files |
 | `--keep-days N` | `7` | Delete finished jobs after this long |
 | `--no-code` | off | Do not open pairing on start |
@@ -132,17 +133,17 @@ Keep the worker running without a terminal: a systemd user service on Linux (`~/
 | `--bind ADDRESS`, `--port N` | what `serve` last used | |
 | `--no-boot`, `--no-tunnel`, `--no-stay-awake`, `--no-docker` | | Turn that setting of the installed service off |
 | `--reset` | off | Use the defaults for every setting not given; the address and port stay as last used |
-| `--slots N`, `--docker IMAGE`, `--docker-gpus`, `--docker-network none` | as for `serve` | |
+| `--slots N`, `--docker IMAGE`, `--docker-gpus`, `--docker-network none`, `--docker-shm-size SIZE` | as for `serve` | |
 | [Limits on jobs](#limits-on-jobs) | as for `serve` | Written into the service file |
 | `--yes` | off | Do not ask |
 
-When the service is already installed, a setting that is not given stays as it is there; the defaults above are for a first install and for `--reset`. `serve` options not listed here keep their defaults. The variables a job would inherit (such as `PATH`) are copied from your shell into the service file, leaving out names that look like secrets. On Linux, logs are in `journalctl --user -u runthere.service`; on macOS, in `server/service.log` under `RUNTHERE_HOME`, which is not rotated.
+When the service is already installed, a setting that is not given stays as it is there; the defaults above are for a first install and for `--reset`. `--no-docker` discards the saved shared-memory size. `serve` options not listed here keep their defaults. The variables a job would inherit (such as `PATH`) are copied from your shell into the service file, leaving out names that look like secrets. On Linux, logs are in `journalctl --user -u runthere.service`; on macOS, in `server/service.log` under `RUNTHERE_HOME`, which is not rotated.
 
 ### `runthere service status`, `runthere service remove`
 
-`status` says whether the service is installed and running, what it listens on and whether it survives a logout. It also shows the number of concurrent jobs, the job limits and, for Docker jobs, the image, network setting and GPU access recorded at installation.
+`status` says whether the service is installed and running, what it listens on and whether it survives a logout. It also shows the number of concurrent jobs, the job limits and, for Docker jobs, the image, network setting, GPU access and a specified shared-memory size recorded at installation.
 
-`--json` includes `slots`, `limits`, `docker`, `docker_network` and `docker_gpus` in the [usual envelope](#output-for-programs). Missing settings are `null`. With an image set, a `null` network uses Docker's default.
+`--json` includes `slots`, `limits`, `docker`, `docker_network`, `docker_gpus` and `docker_shm_size` in the [usual envelope](#output-for-programs). Missing settings are `null`. With an image set, a `null` network or shared-memory size uses Docker's default.
 
 `remove` stops the service, deletes its files and turns lingering off if runthere turned it on. Tokens and job files are kept.
 
