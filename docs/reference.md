@@ -181,7 +181,8 @@ A job stopped or refused by a limit says so in its output. It never counts as su
 ## Client commands
 
 Commands that talk to a worker accept `--host NAME` to choose a saved worker.
-Omit `--host` or `--into` to use the default worker or download folder. An empty value for either option stops the command before it contacts a worker or writes files.
+Set `RUNTHERE_HOST=gpu` to choose the saved worker `gpu` for a session without changing the default. An explicit `--host` wins. Suggested follow-up commands include the selected name so they also work in another shell on this machine.
+Omit `--into` to use the default download folder. An empty value for either option stops the command before it contacts a worker or writes files.
 
 ### `runthere setup user@host`
 
@@ -210,7 +211,7 @@ The port must be reachable from the client: SSH getting through does not mean th
 
 A saved worker is never replaced unasked. After `runthere worker reset`, `pair` without `--name` keeps the old entry and saves the new one under another name, such as `NAME-2`; it then says how to remove the old one. `pair --name NAME` replaces the old entry at once.
 
-Saves the token and does not print it; `runthere token` prints it when you need it elsewhere (add `--host NAME` if this worker is not the default).
+Saves the token and does not print it; `runthere token` prints it when you need it elsewhere (use `--host NAME` to select this worker explicitly).
 
 ### `runthere login [TOKEN]`
 
@@ -230,7 +231,7 @@ Workers report how many days they keep finished jobs. With `--json`, look for `d
 
 Compare this machine with a worker, to decide where to run something. `runthere status` is the same command.
 
-With one saved worker, with `RUNTHERE_TOKEN` set, or with `--host NAME`, it reports:
+With one saved worker, with `RUNTHERE_TOKEN` or `RUNTHERE_HOST` set, or with `--host NAME`, it reports:
 
 - **Both machines:** operating system, CPU count and load, memory, free disk, GPUs, power source and battery, and the versions of `python3`, `node`, `gcc`, `g++`, `clang`, `make`, `cmake`, `cargo`, `go`, `java`, `docker`, `nvcc`, `git`, `uv` and `ffmpeg`, whether `python3` can make a virtual environment, and the `torch`, `tensorflow`, `jax` and `numpy` installed for that `python3` (read from their metadata, not imported; packages installed with `pip --user` are not seen).
 - **The worker:** whether its owner has paused it, running and queued jobs, slots and, with `serve --docker`, the image and whether its containers have no network. The tools listed are then those inside the image. `check` never fetches an image.
@@ -238,7 +239,7 @@ With one saved worker, with `RUNTHERE_TOKEN` set, or with `--host NAME`, it repo
 - **The link:** latency, and the speed of sending 4 MB.
 - **The project in the current directory:** files, size, and how much of it the worker does not hold yet. Nothing is uploaded and no job is made. Skipped where `run` refuses the folder: a home or root directory, or one that contains your home directory.
 
-With no `--host` and two or more saved workers, it asks all of them and prints one line for each, then one for this machine. Under a worker that runs jobs in Docker, a second line names the image. A worker that does not answer is shown as unreachable; the command fails only if none can be asked. With `--json`, each entry of `data.workers` has that worker's CPUs, load, memory, disk, GPUs, power and limits, but not its tools: use `--host NAME` for those. runthere never chooses a machine for you: pick one and pass `--host NAME`.
+With two or more saved workers and no `--host`, `RUNTHERE_HOST` or `RUNTHERE_TOKEN`, it asks all of them and prints one line for each, then one for this machine. Under a worker that runs jobs in Docker, a second line names the image. A worker that does not answer is shown as unreachable; the command fails only if none can be asked. With `--json`, each entry of `data.workers` has that worker's CPUs, load, memory, disk, GPUs, power and limits, but not its tools: use `--host NAME` for those. runthere never chooses a machine for you: pick one and pass `--host NAME`.
 
 The worker finds its tool versions with its own copy of a short shell script, in the environment jobs get, and gives up after 20 seconds, keeping what it found.
 
@@ -314,7 +315,7 @@ Wait for a job to finish, print the last lines of its output and download result
 
 ### `runthere jobs [JOB_ID]`
 
-List jobs submitted with this token. The table includes the exit code and elapsed run time when available. With a job ID, show that job and the files it added, modified and deleted. With several saved workers and no `--host`, list the jobs of all of them; one that cannot be reached is named and skipped. If the same worker is saved under several names, each job is listed once, under the default name if that name returned the job. Jobs on different workers remain separate. `--json` for scripts. States: `uploading`, `queued`, `running`, `succeeded`, `failed`, `cancelled`, `timeout`, `lost` (the job was waiting when `serve` stopped, or the worker crashed or lost power before it ended). A job that is running when `serve` is stopped normally, as at a reboot, ends as `cancelled`.
+List jobs submitted with this token. The table includes the exit code and elapsed run time when available. With a job ID, show that job and the files it added, modified and deleted. With several saved workers and no `--host`, `RUNTHERE_HOST` or `RUNTHERE_TOKEN`, list the jobs of all of them; one that cannot be reached is named and skipped. If the same worker is saved under several names, each job is listed once, under the default name if that name returned the job. Jobs on different workers remain separate. `--json` for scripts. States: `uploading`, `queued`, `running`, `succeeded`, `failed`, `cancelled`, `timeout`, `lost` (the job was waiting when `serve` stopped, or the worker crashed or lost power before it ended). A job that is running when `serve` is stopped normally, as at a reboot, ends as `cancelled`.
 
 Use `runthere jobs --here --state failed --state timeout -n 5` to see the five newest failures or timeouts from this folder. The filters work with the table and `--json`. Leave out the job ID when using them.
 
@@ -322,7 +323,7 @@ Use `runthere jobs --here --state failed --state timeout -n 5` to see the five n
 - `--here` matches the current folder exactly. It omits jobs this computer has no local record of.
 - `-n N` selects the newest N matches across all selected workers, in chronological order. Use a positive number. This replaces the usual JSON limit of 20, even if some older jobs are still running. `data.jobs_total` counts all matches before the limit.
 
-In `runthere jobs --json`, each entry in `data.jobs` has a `project` field. It gives the local folder the job was sent from, or `null` if this computer has no record of the job. When checking several saved workers without `--host`, any worker that could not be reached is listed in `data.skipped_workers` as `{"name", "error"}`; if none of them answers, the command exits `125`.
+In `runthere jobs --json`, each entry in `data.jobs` has a `project` field. It gives the local folder the job was sent from, or `null` if this computer has no record of the job. When checking several saved workers, any worker that could not be reached is listed in `data.skipped_workers` as `{"name", "error"}`; if none of them answers, the command exits `125`.
 
 ### `runthere logs JOB_ID`
 
@@ -352,17 +353,17 @@ A local file that is already there keeps its own permissions. A change that a jo
 
 ### Which machine, which folder
 
-The client remembers, for each job, the saved worker and the project folder it came from (in `~/.runthere/jobs/`), and for up to 90 days without use the SHA-256 of each file it uploaded, to check the worker's account of what a file held before the job. Records and uploaded hashes are pruned after 90 days without use; looking up a job refreshes its retention. `wait`, `logs`, `pull`, `cancel`, `rm` and `jobs JOB_ID` use that worker unless you give `--host`, and `wait` and `pull` download into that folder unless you give `--into`. For a job this machine has no record of, they use the default worker and the current directory, and `--changed` requires `--into`.
+The client remembers, for each job, the saved worker and the project folder it came from (in `~/.runthere/jobs/`), and for up to 90 days without use the SHA-256 of each file it uploaded, to check the worker's account of what a file held before the job. Records and uploaded hashes are pruned after 90 days without use; looking up a job refreshes its retention. `wait`, `logs`, `pull`, `cancel`, `rm` and `jobs JOB_ID` use that worker unless you give `--host` or set `RUNTHERE_HOST`, and `wait` and `pull` download into that folder unless you give `--into`. For a job this machine has no record of, they use the default worker and the current directory, and `--changed` requires `--into`.
 
 ### `runthere cancel JOB_ID...`, `runthere rm JOB_ID...`
 
 Stop a job; delete a finished job and its files from the worker. `cancel` waits up to 10 seconds to see the job stop. If some files cannot be deleted, `rm` says so and keeps the job.
 
-Give `cancel` several IDs to stop several jobs, or use `runthere cancel --all` to stop all your queued and running jobs on the chosen worker. Without `--host` that is only the default worker, although `runthere jobs` lists all saved workers. Jobs of other people who use that worker are left alone. All jobs are asked to stop before the wait of up to 10 seconds begins, and if one request fails the others are still made and the command exits with 125. With several IDs or `--all`, `--json` reports four lists in `data`: `cancelled`, `finished` (IDs of jobs that had already finished), `stopping` (IDs of jobs that were asked to stop but had not yet) and `failed` (with `id` and `message`). With one ID, `job` and `state` describe that job instead.
+Give `cancel` several IDs to stop several jobs, or use `runthere cancel --all` to stop all your queued and running jobs on the chosen worker. Without `--host`, `RUNTHERE_HOST` or `RUNTHERE_TOKEN`, that is only the default worker, although `runthere jobs` lists all saved workers. Jobs of other people who use that worker are left alone. All jobs are asked to stop before the wait of up to 10 seconds begins, and if one request fails the others are still made and the command exits with 125. With several IDs or `--all`, `--json` reports four lists in `data`: `cancelled`, `finished` (IDs of jobs that had already finished), `stopping` (IDs of jobs that were asked to stop but had not yet) and `failed` (with `id` and `message`). With one ID, `job` and `state` describe that job instead.
 
 Give `rm` several IDs to remove multiple finished jobs. For example, `runthere rm ID1 ID2 ID3` tries all three and exits with an error if any removal fails. With multiple IDs, `--json` reports a list of removed IDs in `data.removed` and a list of failures with `id` and `message` in `data.failed`. With one ID, `data.removed` stays a string.
 
-Use `runthere rm --finished` to remove every finished job on the chosen worker. Queued and running jobs are left alone. It reports the number removed; with `--json`, `data.removed` is the list of removed IDs and `data.failed` lists any failures. Without `--host` only the default worker is cleaned, although `runthere jobs` lists all saved workers. Results you have not downloaded are lost, and removing the latest job of a retained workspace deletes the workspace.
+Use `runthere rm --finished` to remove every finished job on the chosen worker. Queued and running jobs are left alone. It reports the number removed; with `--json`, `data.removed` is the list of removed IDs and `data.failed` lists any failures. Without `--host`, `RUNTHERE_HOST` or `RUNTHERE_TOKEN`, only the default worker is cleaned, although `runthere jobs` lists all saved workers. Results you have not downloaded are lost, and removing the latest job of a retained workspace deletes the workspace.
 
 ### `runthere agent install`, `runthere agent show`
 
@@ -460,8 +461,9 @@ On the client:
 
 | Variable | Meaning |
 |---|---|
-| `RUNTHERE_TOKEN` | Token to use instead of the saved default (`--host` takes precedence) |
-| `RUNTHERE_ADDRESS` | `host:port` override for the default worker or `RUNTHERE_TOKEN`; the only address tried. As with `pair --ip` and `address`, a pasted `http://` or `https://` prefix and trailing slash are ignored. Use a hostname or IPv4 address without a username or path. The port is required here. Ignored with `--host`. When a saved worker cannot be reached there, or shows another certificate, the error says the variable replaced its address. While it is set, suggested commands leave out `--host` for the default worker, so that it still applies. To change a saved address for good, use `runthere address` |
+| `RUNTHERE_HOST` | Saved worker name for commands that accept `--host`. An explicit `--host` wins. Either choice ignores `RUNTHERE_TOKEN` and `RUNTHERE_ADDRESS`. An unknown name is an error. An empty variable is treated as unset. |
+| `RUNTHERE_TOKEN` | Token to use instead of the saved default when neither `--host` nor `RUNTHERE_HOST` selects a worker |
+| `RUNTHERE_ADDRESS` | `host:port` override for the default worker or `RUNTHERE_TOKEN`; the only address tried. As with `pair --ip` and `address`, a pasted `http://` or `https://` prefix and trailing slash are ignored. Use a hostname or IPv4 address without a username or path. The port is required here. Ignored with `--host` or `RUNTHERE_HOST`. When a saved worker cannot be reached there, or shows another certificate, the error says the variable replaced its address. When this override applies, suggested commands leave out `--host` for the default worker, so that it still applies. To change a saved address for good, use `runthere address` |
 | `RUNTHERE_HOME` | Where runthere keeps its files. Relative paths start in the launch directory. Default `~/.runthere` |
 
 Inside every job:

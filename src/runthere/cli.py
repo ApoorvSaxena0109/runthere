@@ -71,10 +71,16 @@ Guide: https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-start
 Troubleshooting: https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/troubleshooting.md"""
 
 
+def needs_host(name: str) -> bool:
+    """Would a command for a newly saved worker need to name it explicitly?"""
+    return bool(os.environ.get("RUNTHERE_HOST") or os.environ.get("RUNTHERE_TOKEN")
+                or load_hosts()["default"] != name)
+
+
 def first_job(name: str | None = None) -> str:
     """A job to try. `name`, a worker just saved, is named if a plain `run` would go elsewhere."""
     job = FIRST_JOB_WINDOWS if portable.WINDOWS else FIRST_JOB
-    if name and (os.environ.get("RUNTHERE_TOKEN") or load_hosts()["default"] != name):
+    if name and needs_host(name):
         job = job.replace("runthere run",
                           portable.join_command(["runthere", "run", "--host", name]))
     return job
@@ -168,11 +174,14 @@ def announce(name: str) -> None:
         say(f"runthere: '{old}' is saved at this address with another certificate, and was left "
             "as it is. If this is that machine after `runthere worker reset`, replace the old "
             f"entry with this one: {steps}.")
-    warn_token_override()
+    warn_worker_override()
 
 
-def warn_token_override() -> None:
-    if os.environ.get("RUNTHERE_TOKEN"):
+def warn_worker_override() -> None:
+    if os.environ.get("RUNTHERE_HOST"):
+        say("runthere: note: RUNTHERE_HOST is set, so commands without --host still use "
+            "the worker it names. Unset it to use the saved default.")
+    elif os.environ.get("RUNTHERE_TOKEN"):
         say("runthere: note: RUNTHERE_TOKEN is set, so commands without --host still use it, "
             "not a saved worker. Unset it to use the saved ones.")
 
@@ -658,7 +667,7 @@ def cmd_pair(args) -> int:
     announce(name)
     # Not printed: a terminal log, a recording or an agent reading this would keep it.
     # Without --host, `token` prints the one in the environment if there is one.
-    plain = load_hosts()["default"] == name and not os.environ.get("RUNTHERE_TOKEN")
+    plain = not needs_host(name)
     command = portable.join_command(["runthere", "token"] + ([] if plain else ["--host", name]))
     say(f"Its token is saved on this computer. `{command}` prints it, should you need "
         "it elsewhere; keep it secret.")
@@ -719,7 +728,7 @@ def cmd_token(args) -> int:
 
 def cmd_hosts(args) -> int:
     config = load_hosts()
-    warn_token_override()
+    warn_worker_override()
     found = []
     for name, entry in config["hosts"].items():
         addresses = reach.saved(entry)
@@ -743,7 +752,7 @@ def cmd_use(args) -> int:
             raise RunthereError(f"no saved worker called {args.name!r} (see `runthere hosts`)", "usage")
         config["default"] = args.name
     say(f"Default worker is now '{args.name}'.")
-    warn_token_override()
+    warn_worker_override()
     return 0
 
 
@@ -2133,7 +2142,8 @@ def build_parser() -> Parser:
         if examples:
             sub.formatter_class = argparse.RawDescriptionHelpFormatter
             sub.epilog = "Examples:\n  " + "\n  ".join(examples)
-        sub.add_argument("--host", type=nonempty, help="saved worker to use instead of the default")
+        sub.add_argument("--host", type=nonempty, default=os.environ.get("RUNTHERE_HOST") or None,
+                         help="saved worker to use (overrides RUNTHERE_HOST)")
         return sub
 
     sub = command("serve", cmd_serve, "[worker] share this machine's compute")

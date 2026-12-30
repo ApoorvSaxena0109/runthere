@@ -6,13 +6,16 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ### Added
 
+- Set `RUNTHERE_HOST` to choose a saved worker for one shell without changing the default. An explicit `--host` still wins ([#89](https://github.com/ApoorvSaxena0109/runthere/issues/89)).
 - The getting-started guide now says what a job sees inside the Docker container: the `/work` and `/cache` mounts, the worker uid/gid, dropped capabilities, `HOME=/tmp`, and which variables are set ([#63](https://github.com/ApoorvSaxena0109/runthere/issues/63)).
-
 - `run --env-file FILE` reads job variables from a local `KEY=VALUE` file; values given with `--env` take precedence ([#64](https://github.com/ApoorvSaxena0109/runthere/issues/64)). Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#315](https://github.com/ApoorvSaxena0109/runthere/pull/315)).
 - `runthere revoke` takes several token IDs, and `runthere revoke --expired` removes the tokens that have ended ([#101](https://github.com/ApoorvSaxena0109/runthere/issues/101)).
 - `runthere cancel` accepts several job IDs, and `runthere cancel --all` cancels all your unfinished jobs on the chosen worker ([#129](https://github.com/ApoorvSaxena0109/runthere/issues/129)).
-
 - The worker owner can set `--docker-shm-size` with `serve` or `service install` to set the size of each Docker job's `/dev/shm` ([#85](https://github.com/ApoorvSaxena0109/runthere/issues/85)).
+
+### Fixed
+
+- Connections that never show a token no longer keep paired clients out by taking all 64 places on a worker: when the places run out, one of those connections is closed to make room ([#15](https://github.com/ApoorvSaxena0109/runthere/issues/15)).
 
 ## [0.1.4] - 2026-12-28
 
