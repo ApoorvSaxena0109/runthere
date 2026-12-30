@@ -2,6 +2,7 @@ import errno
 import io
 import os
 import socket
+import ssl
 import tempfile
 import threading
 import time
@@ -218,6 +219,71 @@ class ServerRobustnessTests(unittest.TestCase):
                 started = time.monotonic()
                 self.assertEqual(idle.recv(1), b"")
         self.assertLess(time.monotonic() - started, 5)
+
+    def wait_until(self, condition) -> None:
+        deadline = time.monotonic() + 10
+        while not condition():
+            self.assertLess(time.monotonic(), deadline, "the server never got there")
+            time.sleep(0.01)
+
+    def take_places(self, count: int) -> None:
+        for _ in range(count):  # waits for the requests that are ending
+            self.assertTrue(self.server.connections.acquire(timeout=10))
+
+    def connect(self, count: int) -> list:
+        """Connections that say nothing, in the order the server took them."""
+        held = []
+        for number in range(1, count + 1):
+            held.append(socket.create_connection(("127.0.0.1", self.port), timeout=10))
+            self.addCleanup(held[-1].close)
+            self.wait_until(lambda: len(self.server.waiting) == number)
+        return held
+
+    def test_silent_connections_do_not_keep_a_paired_client_out(self):
+        worker = Worker(self.token())
+        self.take_places(server_module.MAX_CONNECTIONS)
+        for _ in range(server_module.MAX_CONNECTIONS):
+            self.server.connections.release()
+        held = self.connect(server_module.MAX_CONNECTIONS)
+        self.assertTrue(worker.status()["hostname"])
+        self.assertEqual(held[0].recv(1), b"")  # the oldest made room
+        held[1].settimeout(0.2)
+        with self.assertRaises(socket.timeout):  # and only that one
+            held[1].recv(1)
+
+    def test_a_connection_with_a_valid_token_is_never_cut_to_make_room(self):
+        token = self.token()
+        self.take_places(server_module.MAX_CONNECTIONS)
+        self.server.connections.release()
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.check_hostname, context.verify_mode = False, ssl.CERT_NONE
+        secret = security.decode_token(token)["secret"]
+        with context.wrap_socket(
+                socket.create_connection(("127.0.0.1", self.port), timeout=10)) as busy:
+            busy.sendall(f"POST /v1/echo HTTP/1.1\r\nAuthorization: Bearer {secret}\r\n"
+                         "Content-Length: 2\r\n\r\n".encode())
+            self.wait_until(lambda: self.server.live)
+            with socket.create_connection(("127.0.0.1", self.port), timeout=10) as late:
+                self.assertEqual(late.recv(1), b"")  # refused: nothing may make room
+            busy.sendall(b"ok")
+            self.assertIn(b" 200 ", busy.recv(1024))
+
+    def test_the_address_with_the_most_silent_connections_makes_room(self):
+        ends = {}
+        for name, address in (("first", "192.0.2.1"), ("second", "192.0.2.2"),
+                              ("third", "192.0.2.2")):
+            ours, ends[name] = socket.socketpair()
+            for end in (ours, ends[name]):
+                end.settimeout(10)
+                self.addCleanup(end.close)
+            self.server.waiting[ours] = address
+        self.assertTrue(self.server._make_room())
+        self.assertEqual(ends["second"].recv(1), b"")  # the oldest of the busiest address
+        self.assertEqual(sorted(self.server.waiting.values()), ["192.0.2.1", "192.0.2.2"])
+        self.assertTrue(self.server._make_room())
+        self.assertEqual(ends["first"].recv(1), b"")  # a tie: the oldest of all
+        self.assertTrue(self.server._make_room())
+        self.assertFalse(self.server._make_room())
 
 
 if __name__ == "__main__":
