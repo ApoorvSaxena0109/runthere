@@ -6,6 +6,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ### Added
 
+- Set `RUNTHERE_HOST` to choose a saved worker for one shell without changing the default. An explicit `--host` still wins ([#89](https://github.com/ApoorvSaxena0109/runthere/issues/89)).
 - The getting-started guide now says what a job sees inside the Docker container: the `/work` and `/cache` mounts, the worker uid/gid, dropped capabilities, `HOME=/tmp`, and which variables are set ([#63](https://github.com/ApoorvSaxena0109/runthere/issues/63)).
 
 - `run --env-file FILE` reads job variables from a local `KEY=VALUE` file; values given with `--env` take precedence ([#64](https://github.com/ApoorvSaxena0109/runthere/issues/64)). Thanks to [Nrknhackall](https://github.com/Nrknhackall) ([#315](https://github.com/ApoorvSaxena0109/runthere/pull/315)).

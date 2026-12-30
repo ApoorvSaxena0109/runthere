@@ -28,6 +28,54 @@ HINT = "This token is from RUNTHERE_TOKEN: unset it to use a saved worker, or se
 
 
 @unittest.skipIf(os.name == "nt", "the worker needs Linux or macOS")
+class EnvironmentHostTests(JsonCase):
+    def test_selected_worker_and_explicit_override(self):
+        self.login("gpu", second_server(self))
+        env = {"RUNTHERE_HOST": "gpu", "RUNTHERE_TOKEN": "invalid",
+               "RUNTHERE_ADDRESS": "127.0.0.1:9"}
+        self.assertEqual(self.ok("token", env=env), self.ok("token", "--host", "gpu"))
+        self.assertEqual(self.ok("token", "--host", "box", env=env), self.ok("token"))
+        self.ok("run", "--host", "box", "--", "true", env=env)
+        self.ok("run", "--", "true", env=env)
+        jobs = self.json("jobs", "--json", env=env)["data"]["jobs"]
+        gpu_jobs = self.json("jobs", "--host", "gpu", "--json")["data"]["jobs"]
+        self.assertEqual(len(jobs), 1)
+        self.assertEqual([job["id"] for job in jobs], [job["id"] for job in gpu_jobs])
+        self.assertEqual(self.ok("token", env={"RUNTHERE_HOST": ""}), self.ok("token"))
+
+    def test_cancel_all_stays_on_the_selected_worker(self):
+        self.login("gpu", second_server(self))
+        env = {"RUNTHERE_HOST": "gpu"}
+        start = ("run", "-d", "--new", "--", "sleep", "30")
+        box = self.ok(*start).strip()
+        gpu = self.ok(*start, env=env).strip()
+        selected = self.json("cancel", "--all", "--json", env=env)
+        self.assertEqual(selected["data"]["cancelled"], [gpu])
+        default = self.json("cancel", "--all", "--json")
+        self.assertEqual(default["data"]["cancelled"], [box])
+
+    def test_unknown_worker_does_not_fall_back(self):
+        env = {"RUNTHERE_HOST": "unknown"}
+        result = self.cli("jobs", env=env)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("no saved worker called 'unknown'", result.stderr)
+        self.ok("jobs", "--host", "box", env=env)
+
+    def test_follow_up_still_names_the_worker_outside_the_session(self):
+        self.login("gpu", second_server(self))
+        result = self.cli("run", "-d", "--", "true", env={"RUNTHERE_HOST": "gpu"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        command = result.stderr.split("Follow it with: ")[1].splitlines()[0]
+        self.assertIn("--host gpu", command)
+        self.ok(*shlex.split(command)[1:], env={"RUNTHERE_HOST": "box"})
+
+    def test_use_explains_the_override(self):
+        result = self.cli("use", "box", env={"RUNTHERE_HOST": "gpu"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("RUNTHERE_HOST", result.stderr)
+
+
+@unittest.skipIf(os.name == "nt", "the worker needs Linux or macOS")
 class EnvironmentTokenTests(JsonCase):
     def token(self) -> str:
         """A token of this worker that nothing is saved for."""
