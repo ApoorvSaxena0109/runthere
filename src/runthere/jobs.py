@@ -58,6 +58,23 @@ def find_docker() -> str | None:
     return shutil.which("docker", path=safe) if safe else None
 
 
+def check_docker_shm_size(size: str | None, image: str | None) -> None:
+    """Refuse a bad owner-supplied shared-memory limit before accepting jobs."""
+    if size is None:
+        return
+    if not image:
+        raise RunthereError("--docker-shm-size only makes sense together with --docker")
+    match = (re.fullmatch(r"([0-9]+(?:\.[0-9]+)?|\.[0-9]+) ?(b|[kmgtp](?:i?b)?)?",
+                          size, re.IGNORECASE | re.ASCII) if isinstance(size, str) else None)
+    if match:
+        number, unit = match.groups()
+        scale = 1024 ** "bkmgtp".index(unit[0].lower() if unit else "b")
+        # Docker parses the size as a floating-point number of bytes and stores an int64.
+        if 1 <= float(number) * scale < 2 ** 63:
+            return
+    raise RunthereError("--docker-shm-size takes a positive size, for example 512m or 1g")
+
+
 def _unlock(top: Path) -> None:
     """Give the owner back the folders a job made read-only. Links are not followed:
     chmod would change whatever they point to."""
@@ -169,7 +186,9 @@ class JobManager:
                  docker_image: str | None = None, docker_gpus: bool = False,
                  is_active=lambda token_id: True, exists=lambda token_id: True,
                  limits: bounds.Limits = bounds.Limits(), power: bounds.Power | None = None,
-                 store_of=None, keeps_cache=None, docker_network: str | None = None):
+                 store_of=None, keeps_cache=None, docker_network: str | None = None,
+                 docker_shm_size: str | None = None):
+        check_docker_shm_size(docker_shm_size, docker_image)
         # Never run jobs as if their network were off when it is not.
         if docker_network is not None and (docker_network not in DOCKER_NETWORKS
                                            or not docker_image):
@@ -184,6 +203,7 @@ class JobManager:
         self.docker_image = docker_image
         self.docker_gpus = docker_gpus
         self.docker_network = docker_network
+        self.docker_shm_size = docker_shm_size
         self.docker = find_docker()
         self.is_active = is_active
         self.exists = exists
@@ -682,6 +702,8 @@ class JobManager:
             argv += ["--gpus", "all"]
         if self.docker_network:
             argv += ["--network", self.docker_network]
+        if self.docker_shm_size is not None:
+            argv += ["--shm-size", self.docker_shm_size]
         return argv + [self.docker_image, *job["command"]], dict(os.environ)
 
     def _run(self, job: dict) -> None:

@@ -12,6 +12,8 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 - `runthere revoke` takes several token IDs, and `runthere revoke --expired` removes the tokens that have ended ([#101](https://github.com/ApoorvSaxena0109/runthere/issues/101)).
 - `runthere cancel` accepts several job IDs, and `runthere cancel --all` cancels all your unfinished jobs on the chosen worker ([#129](https://github.com/ApoorvSaxena0109/runthere/issues/129)).
 
+- The worker owner can set `--docker-shm-size` with `serve` or `service install` to set the size of each Docker job's `/dev/shm` ([#85](https://github.com/ApoorvSaxena0109/runthere/issues/85)).
+
 ## [0.1.4] - 2026-12-28
 
 **Upgrade both machines** to get all of this: several changes are on the worker. Upgrade with `pipx upgrade runthere`, `uv tool upgrade runthere` or `brew upgrade runthere`, then restart `runthere serve`.
