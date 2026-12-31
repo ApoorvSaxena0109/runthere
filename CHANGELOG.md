@@ -16,6 +16,10 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 - Commands no longer crash with a traceback when the home directory cannot be found, as in a container run with an arbitrary user ID. `run` and `check` work with `RUNTHERE_HOME` set; without it the message says to set `RUNTHERE_HOME` or `HOME`.
 - `pair` and `login` no longer crash when standard input is closed, and runthere's messages stay on stderr, so `--json` still prints one object, when standard error is closed.
 - One damaged entry in `hosts.json` no longer disables every command. The message names the entry and says to remove it with `runthere forget NAME`; the other saved workers keep working and nothing is deleted. A damaged `listen.json` no longer crashes `new-token`.
+### Added
+
+- `runthere pair --ip A,B` takes several addresses and uses the first that answers. Where Tailscale runs on the client its addresses are tried first, and where it does not they are skipped. When `serve` or `code` finds a Tailscale address next to a network one, they print a single `pair` command for both.
+- When no address answers, `pair` says why for each one: another network, nothing listening, a worker that accepts the connection but does not answer (it may be paused), or a Tailscale address on a computer without Tailscale.
 
 ## [0.1.5] - 2026-12-30
 

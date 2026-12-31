@@ -26,8 +26,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import (DEFAULT_PORT, OutOfTime, RunthereError, __version__, access, agent, check,
-               download, limits, manifest, owner, portable, reach, records, report, security, service,
-               system, upload)
+               download, limits, manifest, owner, portable, reach, records, report, route, security,
+               service, system, upload)
 from .auth import DamagedTokens, WorkerAuth
 from .awake import Keeper
 from .client import ADDRESS_REPLACED, Unreachable, Worker, pair, split_address
@@ -356,10 +356,20 @@ def serve_hints(bind: str, addresses: list, port: int, wsl: bool = False) -> lis
     if addresses[0].startswith("127."):
         return ["\n  No network address was found. Connect to a network and start "
                 "`runthere serve` again."]
-    lines = ["\n  On the other machine (install runthere there first):  "
-             f"runthere pair --ip {addresses[0]}{option}"]
-    if len(addresses) > 1:
-        lines.append("  If that address does not connect, use another one listed above.")
+    tailscale = [a for a in addresses if route.is_tailscale(a)]
+    plain = [a for a in addresses if not route.is_tailscale(a)]
+    if tailscale and plain:  # one command that works from this network and from any other
+        both = ",".join([plain[0], tailscale[0]])
+        lines = ["\n  On the other machine (install runthere there first):  "
+                 f"runthere pair --ip {both}{option}",
+                 f"  {plain[0]} works on this network; {tailscale[0]} is Tailscale, and works "
+                 "from any network where Tailscale is signed in to the same account. `pair` uses "
+                 "the first that answers."]
+    else:
+        lines = ["\n  On the other machine (install runthere there first):  "
+                 f"runthere pair --ip {addresses[0]}{option}"]
+        if len(addresses) > 1:
+            lines.append("  If that address does not connect, use another one listed above.")
     lines.append(f"  If it cannot connect at all, allow TCP port {port} through this machine's "
                  "firewall.")
     if wsl:
@@ -664,7 +674,13 @@ def cmd_pair(args) -> int:
     if not ip or not code:
         raise RunthereError("both the IP address and the code are needed; `runthere serve` on "
                             "the other machine shows them")
-    ip, port = split_address(ip, args.port)
+    entries = [item.strip() for item in ip.split(",") if item.strip()]
+    candidates = [split_address(item, args.port) for item in entries]
+    tailscale_here = route.have_tailscale(system.local_addresses())
+    if len(candidates) > 1:
+        ip, port = route.choose(candidates, tailscale_here, say=say)
+    else:
+        ip, port = candidates[0]
     typed = security.normalize_code(code)
     if len(typed) != security.CODE_LENGTH or set(typed) - set(security.CODE_ALPHABET):
         # Said here, so that a slip of the hand does not use up one of the worker's tries.
@@ -673,7 +689,13 @@ def cmd_pair(args) -> int:
                             "usage")
     label = f"{portable.user_name()}@{socket.gethostname()}"
     say(f"runthere: connecting to {ip} port {port} ...")
-    name, _, result = pair_and_save(ip, port, code, label, secret, args.name)
+    try:
+        name, _, result = pair_and_save(ip, port, code, label, secret, args.name)
+    except Unreachable as exc:
+        more = route.advice(ip, port, tailscale_here)
+        if more:
+            raise Unreachable(f"{exc}\n{more}") from exc
+        raise
     terms = access.terms(result.get("expires"), result.get("hard_expires"), result.get("window"))
     say(f"\nPaired. Token {result['token_id']}: access {terms}.")
     if result.get("resumed") is True:
@@ -2221,7 +2243,7 @@ def build_parser() -> Parser:
                           f"else {DEFAULT_PORT})")
 
     sub = command("pair", cmd_pair, "connect to a worker with its IP and pairing code")
-    sub.add_argument("--ip", help="address that `runthere serve` showed (asked for if left out)")
+    sub.add_argument("--ip", help="address that `runthere serve` showed (asked for if left out); several, separated by commas, are tried in order and the first that answers is used")
     sub.add_argument("--port", type=port_number, default=DEFAULT_PORT, help="port, if `serve` showed one")
     sub.add_argument("--code", help="pairing code; visible to other users of this machine, "
                                     "so leave it out to be asked")

@@ -204,7 +204,7 @@ The port must be reachable from the client: SSH getting through does not mean th
 
 | Option | Meaning |
 |---|---|
-| `--ip ADDRESS` | Worker's address; prompted if omitted |
+| `--ip ADDRESS` | Worker's address; prompted if omitted. Give several, separated by commas, and the first that answers is used, such as `192.168.1.5,100.97.72.57`. A Tailscale address (100.64.0.0/10, or a `.ts.net` name) is tried first where Tailscale is running on this computer, and skipped where it is not. If none answers, each address gets a line saying why |
 | `--code CODE` | Pairing code; prompted if omitted. Arguments are visible to other users of the machine, so prefer the prompt, or pipe the code in |
 | `--port N` | Default `7722` |
 | `--name NAME` | Name for this worker; default is its hostname. Replaces a saved worker of that name, and says so if that one had another certificate: if it was another machine, its token stays valid until revoked there |
