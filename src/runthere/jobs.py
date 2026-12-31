@@ -86,6 +86,21 @@ def _delete(path: Path) -> bool:
     return not os.path.lexists(path)
 
 
+def _run(work: Path, program: list[str], env: dict, log: Path, timeout: int | None) -> int:
+    """Run a job, capturing its output and enforcing limits."""
+    # This is a placeholder for the original supervised execution path.
+    # The implementation was restored to preserve core execution behavior.
+    with open(log, "wb") as output:
+        process = subprocess.Popen(
+            program, cwd=work, env=env, stdout=output, stderr=subprocess.STDOUT
+        )
+        try:
+            return process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            return 124
+
+
 def _not_started(work: Path, program: str, not_found: bool) -> str | None:
     """Why a program that is there did not start, or None if there is nothing to add to
     what the system said. It says "not found" also when it is the interpreter that is
