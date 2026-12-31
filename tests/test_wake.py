@@ -481,7 +481,7 @@ class WhereTests(HomeCase):
         self.assertEqual(sent, [[("255.255.255.255", 9), ("255.255.255.255", 7)]])
         self.assertIn("probably not on the network of 'box' (100.97.72.57)", err)
         self.assertIn("does not cross Tailscale or the internet", err)
-        self.assertIn(f"runthere wake` from a computer on the worker's network", err)
+        self.assertIn("runthere wake` from a computer on the worker's network", err)
         self.assertIn(f"--mac {MAC}", err)
 
     def test_an_address_on_another_network_gets_the_same_warning(self):
