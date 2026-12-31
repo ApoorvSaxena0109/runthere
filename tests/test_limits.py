@@ -3,8 +3,10 @@
 import contextlib
 import io
 import os
+import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -126,6 +128,38 @@ class ShortTimeoutTests(JobCase):
         self.assertEqual((job["state"], log), ("timeout", b""))
 
 
+class StuckProcessTests(JobCase):
+    """A job that cannot be reaped after a kill must not hold its slot for ever."""
+
+    def test_a_job_that_cannot_be_reaped_is_recorded_as_lost(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+        original = subprocess.Popen.wait
+
+        def stuck(process, timeout=None):
+            # As for a process in uninterruptible sleep: it does not end until released.
+            if not release.is_set():
+                release.wait(timeout)
+                if not release.is_set():
+                    raise subprocess.TimeoutExpired(process.args, timeout)
+            return original(process, timeout)
+
+        patch = mock.patch.multiple(jobs, KILL_WAIT_SECONDS=0.5)
+        patch.start()
+        self.addCleanup(patch.stop)
+        worker = self.worker()
+        job = worker.submit(self.project, ["sleep", "30"]).job
+        with mock.patch.object(subprocess.Popen, "wait", stuck):
+            deadline = time.monotonic() + 10
+            while not self.server.jobs.jobs[job["id"]].get("pid"):
+                self.assertLess(time.monotonic(), deadline, "the job never started")
+                time.sleep(0.02)
+            worker.cancel(job["id"])
+            job = self.wait(worker, job["id"], states={"lost"})
+        self.assertEqual(job["state"], "lost")
+        self.assertIn(b"could not be stopped", self.log(job))
+
+
 class DiskTests(JobCase):
     server_options = {"limits": Limits(job_disk_mb=2, min_free_mb=1)}
 
@@ -141,6 +175,42 @@ class DiskTests(JobCase):
         job, log = self.run_job([PYTHON, "-c", code])
         self.assertEqual(job["state"], "failed")
         self.assertIn(b"over the 2 MB", log)
+
+    def test_a_scan_of_the_folder_does_not_hold_up_a_cancel(self):
+        scanning = threading.Event()
+
+        def slow(top, seen_limit=10 ** 7, stop=lambda: False):
+            scanning.set()
+            deadline = time.monotonic() + 15
+            while not stop() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            return 0
+
+        worker = self.worker()
+        job = worker.submit(self.project, ["sleep", "30"]).job
+        with mock.patch.object(limits, "folder_bytes", slow):
+            self.assertTrue(scanning.wait(10), "the folder was never measured")
+            began = time.monotonic()
+            worker.cancel(job["id"])
+            job = self.wait(worker, job["id"])
+        self.assertEqual(job["state"], "cancelled")
+        self.assertLess(time.monotonic() - began, 8)
+
+    def test_a_scan_stops_when_asked_to(self):
+        folder = self.root / "tree"
+        folder.mkdir()
+        for number in range(50):
+            (folder / f"f{number}").write_bytes(b"x" * 10_000)
+        calls = []
+
+        def stop():
+            calls.append(1)
+            return True
+
+        with mock.patch.object(limits, "SCAN_CHECK_ENTRIES", 10):
+            partial = limits.folder_bytes(folder, stop=stop)
+        self.assertEqual(len(calls), 1)
+        self.assertLess(partial, limits.folder_bytes(folder))
 
     def test_a_stopped_job_that_exits_cleanly_has_not_succeeded(self):
         code = ("import signal, sys, time; signal.signal(signal.SIGTERM, lambda *_: sys.exit(0)); "

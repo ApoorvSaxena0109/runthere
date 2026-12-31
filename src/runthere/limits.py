@@ -325,14 +325,23 @@ class LogKeeper:
 
 # --- disk and power ---------------------------------------------------------
 
-def folder_bytes(top: Path, seen_limit: int = 10 ** 7) -> int:
-    """The disk space the files under `top` take. Links are not followed."""
-    total, pending, linked = 0, [str(top)], set()
+SCAN_CHECK_ENTRIES = 1000  # how many entries `folder_bytes` looks at between two asks to stop
+
+
+def folder_bytes(top: Path, seen_limit: int = 10 ** 7, stop=lambda: False) -> int:
+    """The disk space the files under `top` take. Links are not followed. If `stop()`
+    becomes true, the scan ends at once and the total so far (too small) is returned."""
+    total, pending, linked, until_check = 0, [str(top)], set(), SCAN_CHECK_ENTRIES
     while pending and seen_limit:
         try:
             with os.scandir(pending.pop()) as entries:
                 for entry in entries:
                     seen_limit -= 1
+                    until_check -= 1
+                    if not until_check:
+                        until_check = SCAN_CHECK_ENTRIES
+                        if stop():
+                            return total
                     with contextlib.suppress(OSError):
                         info = entry.stat(follow_symlinks=False)
                         if entry.is_dir(follow_symlinks=False):

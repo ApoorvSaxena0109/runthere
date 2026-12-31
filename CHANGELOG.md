@@ -10,6 +10,9 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 - A pairing code is no longer used up, and no token is left that nobody holds, when the worker cannot save the new token; the client is told to try again.
 - A worker whose log cannot be written (a full disk) no longer drops the connection of a request that succeeded.
 - `runthere pair` against an address that is not a runthere worker now says so, instead of reporting an internal error.
+- `runthere worker reset` now revokes every token first and gives Docker 10 seconds to remove a leftover container, so a Docker that does not answer can no longer leave paired computers with access.
+- A job whose process cannot be stopped after a cancel or timeout (for example stuck on a hung mount) no longer holds its place for ever: after 10 seconds it is recorded as lost, with a note saying so.
+- With `--max-job-disk-mb`, measuring a job's folder no longer delays a cancel, a timeout or a revoked token on a job that made very many files.
 
 ## [0.1.5] - 2026-12-30
 
