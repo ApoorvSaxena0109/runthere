@@ -20,6 +20,29 @@ MAX_ATTEMPTS = 5
 CACHE_SECONDS = 30 * 86400
 
 
+DAMAGED = ("the worker's token list (tokens.json) is damaged, so it cannot check tokens. "
+           "On the worker, run `runthere revoke --all` to discard it, then pair every "
+           "computer again")
+
+
+class DamagedTokens(RunthereError):
+    """tokens.json cannot be read as a list of tokens. Not the same as "no such token":
+    nothing may be revoked, ended or deleted because of it."""
+
+    kind = "busy"
+
+    def __init__(self) -> None:
+        super().__init__(DAMAGED)
+
+
+def _sound(tokens) -> bool:
+    return isinstance(tokens, dict) and all(
+        isinstance(entry, dict) and isinstance(entry.get("hash"), str)
+        and all(entry.get(key) is None or type(entry[key]) in (int, float)
+                for key in ("expires", "hard_expires"))
+        for entry in tokens.values())
+
+
 def _store(token_id: str, entry: dict) -> str:
     """The name a token's cache and uploads are kept under."""
     return entry.get("store") or token_id
@@ -37,6 +60,16 @@ class WorkerAuth:
         self.pairing_path = directory / "pairing.json"
         self.tokens_path = directory / "tokens.json"
         self.lock_path = directory / "auth.lock"
+
+    def _tokens(self) -> dict:
+        """The tokens, or DamagedTokens if the file cannot be read as such."""
+        try:
+            tokens = read_json(self.tokens_path, {})
+        except (ValueError, RecursionError):
+            raise DamagedTokens from None
+        if not _sound(tokens):
+            raise DamagedTokens
+        return tokens
 
     def create_code(self, ttl: int = 600, token_days: float = access.DEFAULT_TOKEN_DAYS,
                     max_days: float = access.DEFAULT_MAX_DAYS, renew: bool = True) -> str:
@@ -81,12 +114,15 @@ class WorkerAuth:
                                     f"`runthere pair` again ({left} "
                                     f"{'try' if left == 1 else 'tries'} left)")
 
-            self.pairing_path.unlink()
             # From the owner's record only: the client has no say in how long it lasts.
-            token_id, secret, fields = self._add(
+            # One write, then the code goes: a failure before that keeps the code usable
+            # and leaves no token that nobody holds.
+            token_id, secret, fields, resumed = self._add(
                 label, "pair", pairing["token_days"],
-                pairing.get("max_days", access.DEFAULT_MAX_DAYS), pairing.get("renew", False))
-            resumed = bool(identity) and self._resume(token_id, security.hash_secret(identity))
+                pairing.get("max_days", access.DEFAULT_MAX_DAYS), pairing.get("renew", False),
+                client=security.hash_secret(identity) if identity else None)
+            with contextlib.suppress(FileNotFoundError):
+                self.pairing_path.unlink()
 
         return {
             "resumed": resumed,
@@ -98,23 +134,10 @@ class WorkerAuth:
             "proof": security.pairing_proof("server", pairing["code"], fingerprint, nonce),
         }
 
-    def _resume(self, token_id: str, client: str) -> bool:
-        """Note which client a token is for; True if it took over an earlier store.
-        Called with the lock held."""
-        tokens = read_json(self.tokens_path, {})
-        earlier = [(entry.get("created") or 0, _store(other, entry))
-                   for other, entry in tokens.items()
-                   if other != token_id and entry.get("client") == client]
-        tokens[token_id]["client"] = client
-        if earlier:
-            tokens[token_id]["store"] = max(earlier)[1]
-        write_json(self.tokens_path, tokens)
-        return bool(earlier)
-
     def earlier(self, token_id: str) -> frozenset:
         """The tokens the same computer paired before `token_id`, whose jobs it may
         reach as its own. A revoked token is gone from the list, and its jobs with it."""
-        tokens = read_json(self.tokens_path, {})
+        tokens = self._tokens()
         mine = tokens.get(token_id) or {}
         client, made = mine.get("client"), mine.get("created") or 0
         return frozenset(other for other, entry in tokens.items()
@@ -122,17 +145,27 @@ class WorkerAuth:
                          and (entry.get("created") or 0) <= made)
 
     def store_of(self, token_id: str) -> str:
-        return _store(token_id, read_json(self.tokens_path, {}).get(token_id) or {})
+        return _store(token_id, self._tokens().get(token_id) or {})
 
     def store_exists(self, store: str) -> bool:
-        return any(_store(token_id, entry) == store
-                   for token_id, entry in read_json(self.tokens_path, {}).items())
+        """Whether a token uses this store. True while the list is damaged: nothing
+        may be deleted for want of a list that cannot be read."""
+        try:
+            tokens = self._tokens()
+        except DamagedTokens:
+            return True
+        return any(_store(token_id, entry) == store for token_id, entry in tokens.items())
 
     def keeps_cache(self, store: str) -> bool:
-        """Whether a token may still use this store, now or by pairing again."""
+        """Whether a token may still use this store, now or by pairing again. True while
+        the list is damaged, as for `store_exists`."""
+        try:
+            tokens = self._tokens()
+        except DamagedTokens:
+            return True
         now = time.time()
         return any(_store(token_id, entry) == store and _keeps(entry, now)
-                   for token_id, entry in read_json(self.tokens_path, {}).items())
+                   for token_id, entry in tokens.items())
 
     def close_pairing(self) -> None:
         """Cancel the pairing code that is waiting to be used, if any."""
@@ -147,30 +180,39 @@ class WorkerAuth:
         It keeps the date it is given: use does not renew it.
         """
         with locked(self.lock_path):
-            token_id, secret, fields = self._add(label, "new-token", token_days)
+            token_id, secret, fields, _ = self._add(label, "new-token", token_days)
         return token_id, secret, fields["expires"]
 
     def _add(self, label: str, how: str, token_days: float,
-             max_days: float = access.DEFAULT_MAX_DAYS, renew: bool = True) \
-            -> tuple[str, str, dict]:
+             max_days: float = access.DEFAULT_MAX_DAYS, renew: bool = True,
+             client: str | None = None) -> tuple[str, str, dict, bool]:
+        """Store a new token. `client` is the hash of the identity of the computer that
+        paired; if it paired before, the token takes over the store of the earlier one.
+        Called with the lock held. True at the end if it took over an earlier store."""
         secret = secrets.token_urlsafe(32)
         token_id = secrets.token_hex(4)
         fields = access.new_fields(how, token_days, max_days, renew, now=time.time())
-        tokens = read_json(self.tokens_path, {})
+        tokens = self._tokens()
+        earlier = [(entry.get("created") or 0, _store(other, entry))
+                   for other, entry in tokens.items() if client and entry.get("client") == client]
         tokens[token_id] = {
             "hash": security.hash_secret(secret),
             # Labels are printed to the owner's terminal.
             "label": "".join(ch for ch in label if ch.isprintable())[:64],
             **fields,
         }
+        if client:
+            tokens[token_id]["client"] = client
+            if earlier:
+                tokens[token_id]["store"] = max(earlier)[1]
         write_json(self.tokens_path, tokens)
-        return token_id, secret, fields
+        return token_id, secret, fields, bool(earlier)
 
     def authenticate(self, secret: str, address: str | None = None,
                      renew: bool = True) -> str | None:
         """The token's ID. A successful call is what renews a paired token."""
         digest = security.hash_secret(secret)
-        for token_id, entry in read_json(self.tokens_path, {}).items():
+        for token_id, entry in self._tokens().items():
             if hmac.compare_digest(entry["hash"], digest):
                 usable = access.use(self.tokens_path, self.lock_path, token_id, entry,
                                     time.time(), address, extend=renew)
@@ -178,15 +220,24 @@ class WorkerAuth:
         return None
 
     def is_active(self, token_id: str) -> bool:
-        entry = read_json(self.tokens_path, {}).get(token_id)
+        """False once a token ended or was revoked. True while the list is damaged: that
+        is not a revocation, and a healthy job must not be stopped for it."""
+        try:
+            entry = self._tokens().get(token_id)
+        except DamagedTokens:
+            return True
         return bool(entry) and access.is_live(entry, time.time())
 
     def lifetime(self, token_id: str) -> dict | None:
-        entry = read_json(self.tokens_path, {}).get(token_id)
+        entry = self._tokens().get(token_id)
         return access.lifetime(entry) if entry else None
 
     def exists(self, token_id: str) -> bool:
-        return token_id in read_json(self.tokens_path, {})
+        """False once a token was revoked. True while the list is damaged, as for `is_active`."""
+        try:
+            return token_id in self._tokens()
+        except DamagedTokens:
+            return True
 
     def forget_all(self) -> None:
         """Close pairing and forget every token, with what would let one take over a cache."""
@@ -196,11 +247,11 @@ class WorkerAuth:
                     path.unlink()
 
     def list_tokens(self) -> dict:
-        return read_json(self.tokens_path, {})
+        return self._tokens()
 
     def revoke(self, token_id: str) -> bool:
         with locked(self.lock_path):
-            tokens = read_json(self.tokens_path, {})
+            tokens = self._tokens()
             gone = tokens.pop(token_id, None)
             if gone is None:
                 return False

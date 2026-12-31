@@ -28,7 +28,7 @@ from pathlib import Path
 from . import (DEFAULT_PORT, OutOfTime, RunthereError, __version__, access, agent, check,
                download, limits, manifest, owner, portable, reach, records, report, security, service,
                system, upload)
-from .auth import WorkerAuth
+from .auth import DamagedTokens, WorkerAuth
 from .awake import Keeper
 from .client import ADDRESS_REPLACED, Unreachable, Worker, pair, split_address
 from .jobs import (DOCKER_NETWORKS, FINISHED, SECRET_NAME, check_docker_shm_size, docker_notes,
@@ -556,6 +556,14 @@ def cmd_revoke(args) -> int:
         raise RunthereError("--same-client goes with token IDs, not with --all or --expired", "usage")
     if args.all:
         auth.close_pairing()  # first, or a waiting code could issue a token just afterwards
+        try:
+            auth.list_tokens()
+        except DamagedTokens:  # nothing in it can be read, and all of it is to go
+            auth.forget_all()
+            owner.Control(server_dir()).log("revoke", token="all", reason="damaged token list")
+            say("Discarded the damaged token list. Every computer has to pair again: "
+                "run `runthere code` here.")
+            return 0
     tokens = auth.list_tokens()
     # Before anything is revoked: revoking forgets which computer an ended token was of.
     now, relatives = time.time(), access.same_client(tokens)

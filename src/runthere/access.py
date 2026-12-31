@@ -102,7 +102,7 @@ def use(tokens_path: Path, lock_path: Path, token_id: str, entry: dict, now: flo
             tokens[token_id], changed = touched(current, now, address, extend)
             if changed:
                 write_json(tokens_path, tokens)
-    except OSError:
+    except (OSError, ValueError):  # a damaged list is for `authenticate` to report
         pass
     return True
 

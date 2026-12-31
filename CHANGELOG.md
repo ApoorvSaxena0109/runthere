@@ -4,6 +4,13 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Fixed
+
+- A damaged `tokens.json` no longer drops connections or fails running jobs: the worker answers that the token list is damaged, healthy jobs go on, and `runthere tokens` and `revoke` say so. `runthere revoke --all` discards the damaged list so that computers can pair again.
+- A pairing code is no longer used up, and no token is left that nobody holds, when the worker cannot save the new token; the client is told to try again.
+- A worker whose log cannot be written (a full disk) no longer drops the connection of a request that succeeded.
+- `runthere pair` against an address that is not a runthere worker now says so, instead of reporting an internal error.
+
 ## [0.1.5] - 2026-12-30
 
 **Upgrade both machines** to get all of this: several changes are on the worker. Upgrade with `pipx upgrade runthere`, `uv tool upgrade runthere` or `brew upgrade runthere`, then restart `runthere serve`.
