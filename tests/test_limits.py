@@ -135,10 +135,13 @@ class StuckProcessTests(JobCase):
         release = threading.Event()
         self.addCleanup(release.set)
         original = subprocess.Popen.wait
+        stuck_pid = []
 
         def stuck(process, timeout=None):
             # As for a process in uninterruptible sleep: it does not end until released.
-            if not release.is_set():
+            # Only the job's own process behaves so; helper programs the worker runs
+            # (as it does on macOS) must still be waited for as usual.
+            if process.pid in stuck_pid and not release.is_set():
                 release.wait(timeout)
                 if not release.is_set():
                     raise subprocess.TimeoutExpired(process.args, timeout)
@@ -149,11 +152,12 @@ class StuckProcessTests(JobCase):
         self.addCleanup(patch.stop)
         worker = self.worker()
         job = worker.submit(self.project, ["sleep", "30"]).job
+        deadline = time.monotonic() + 30
+        while not self.server.jobs.jobs[job["id"]].get("pid"):
+            self.assertLess(time.monotonic(), deadline, "the job never started")
+            time.sleep(0.02)
+        stuck_pid.append(self.server.jobs.jobs[job["id"]]["pid"])
         with mock.patch.object(subprocess.Popen, "wait", stuck):
-            deadline = time.monotonic() + 10
-            while not self.server.jobs.jobs[job["id"]].get("pid"):
-                self.assertLess(time.monotonic(), deadline, "the job never started")
-                time.sleep(0.02)
             worker.cancel(job["id"])
             job = self.wait(worker, job["id"], states={"lost"})
         self.assertEqual(job["state"], "lost")
