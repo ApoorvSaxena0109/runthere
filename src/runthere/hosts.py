@@ -11,17 +11,44 @@ from . import RunthereError, reach, security
 from .store import home, locked, private_dir, read_json, write_json
 
 
+def entry_problem(entry) -> str | None:
+    """What is wrong with a saved worker's entry, or None if the commands can read it."""
+    try:
+        if not isinstance(entry, dict):
+            return "it is not an entry"
+        if not isinstance(entry.get("token"), str):
+            return "it has no token"
+        if not reach.valid(entry.get("addresses", [])):
+            return "its addresses are wrong"
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        return "it cannot be read"
+    return None
+
+
+def damaged_message(name: str, entry) -> str:
+    """Which saved worker is damaged and how to get rid of it, leaving the others."""
+    return (f"the saved worker {name!r} in {home() / 'hosts.json'} is damaged "
+            f"({entry_problem(entry)}). Remove only it with `runthere forget {name}`, or "
+            "correct it in that file. The other saved workers are not affected")
+
+
 def load_hosts() -> dict:
+    """The saved workers. An entry the commands cannot read is not in `hosts`, but in
+    `damaged` (name to what the file holds), where `changing_hosts` keeps it."""
     path = home() / "hosts.json"
     try:
         config = read_json(path, {"default": None, "hosts": {}})
-        config["default"]  # and every entry has what the commands read
-        if all(isinstance(entry["token"], str) and reach.valid(entry.get("addresses", []))
-               for entry in config["hosts"].values()):
-            return config
+        config["default"]
+        entries = config["hosts"]
+        if not isinstance(entries, dict):
+            raise TypeError("hosts is not a mapping")
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
-        pass
-    raise RunthereError(f"{path} is damaged. Move it away and pair again")
+        raise RunthereError(f"{path} is damaged. Move it away and pair again") from None
+    config["hosts"] = {name: entry for name, entry in entries.items()
+                       if entry_problem(entry) is None}
+    config["damaged"] = {name: entry for name, entry in entries.items()
+                         if name not in config["hosts"]}
+    return config
 
 
 @contextlib.contextmanager
@@ -31,6 +58,8 @@ def changing_hosts():
     with locked(home() / "hosts.lock"):
         config = load_hosts()
         yield config
+        for name, entry in config.pop("damaged", {}).items():  # nothing here is lost
+            config["hosts"].setdefault(name, entry)
         write_json(home() / "hosts.json", config)
 
 
@@ -40,8 +69,9 @@ def save_host(name: str, token: str, replace: bool = False, hostname: str | None
     fingerprint = security.decode_token(token)["fingerprint"]
     with changing_hosts() as config:
         base, number = name, 1
-        while not replace and name in config["hosts"]:
-            if security.decode_token(config["hosts"][name]["token"])["fingerprint"] == fingerprint:
+        while not replace and (name in config["hosts"] or name in config["damaged"]):
+            if name in config["hosts"] and security.decode_token(
+                    config["hosts"][name]["token"])["fingerprint"] == fingerprint:
                 break
             number += 1
             name = f"{base}-{number}"
@@ -143,6 +173,8 @@ def require_host(config: dict, name: str | None) -> str:
             "its user", "auth")
         error.unpaired = True  # `check` would only say the same: nothing to suggest
         raise error
+    if name in config.get("damaged", {}):
+        raise RunthereError(damaged_message(name, config["damaged"][name]), "usage")
     if name not in config["hosts"]:
         raise RunthereError(f"no saved worker called {name!r} (see `runthere hosts`)", "usage")
     return name

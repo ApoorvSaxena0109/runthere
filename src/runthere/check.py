@@ -13,6 +13,7 @@ from . import RunthereError, Unreachable, __version__, access, manifest, system,
 from .client import ADDRESS_REPLACED
 from .download import printable
 from .report import size_text
+from .store import user_home
 
 LINK_BYTES = 4 << 20  # posted to measure the speed of the link
 PROBE_BYTES = 256 << 10  # tried first: on a slow link it is all that is posted
@@ -60,7 +61,8 @@ def _link(worker) -> dict:
 def _project(worker, directory: Path, limit: int) -> dict | None:
     """What a run from `directory` would upload; None where run refuses to."""
     directory = directory.resolve()
-    if (directory in (Path.home().resolve(), Path(directory.anchor))
+    user = user_home()
+    if (directory in ((user.resolve(),) if user else ()) or directory == Path(directory.anchor)
             or manifest.home_held(directory)):
         return None
     project = upload.Project(directory)

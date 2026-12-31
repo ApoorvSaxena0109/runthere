@@ -131,7 +131,7 @@ class WordTests(Command):
 
     def test_a_damaged_list_of_workers_is_named(self):
         home().mkdir(parents=True)
-        for content in ("{bad", "[]", '{"default": "a", "hosts": {"a": {}}}'):
+        for content in ("{bad", "[]", '{"default": "a", "hosts": []}'):
             (home() / "hosts.json").write_text(content)
             with self.subTest(content=content):
                 code, _, err = self.run_command("hosts")

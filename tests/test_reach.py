@@ -183,8 +183,10 @@ class SavedAddressTests(ReachCase):
         cli.save_host("box", self.token)
         with cli.changing_hosts() as config:
             config["hosts"]["box"]["addresses"] = [["127.0.0.1", "80"]]
+        config = cli.load_hosts()
+        self.assertEqual((config["hosts"], list(config["damaged"])), ({}, ["box"]))
         with self.assertRaisesRegex(RunthereError, "damaged"):
-            cli.load_hosts()
+            cli.require_host(config, "box")
 
     def test_an_entry_from_before_has_the_token_address(self):
         self.assertEqual(reach.saved({"token": self.token}), [("127.0.0.1", self.port)])

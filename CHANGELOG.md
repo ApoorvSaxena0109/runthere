@@ -4,6 +4,12 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Fixed
+
+- Commands no longer crash with a traceback when the home directory cannot be found, as in a container run with an arbitrary user ID. `run` and `check` work with `RUNTHERE_HOME` set; without it the message says to set `RUNTHERE_HOME` or `HOME`.
+- `pair` and `login` no longer crash when standard input is closed, and runthere's messages stay on stderr, so `--json` still prints one object, when standard error is closed.
+- One damaged entry in `hosts.json` no longer disables every command. The message names the entry and says to remove it with `runthere forget NAME`; the other saved workers keep working and nothing is deleted. A damaged `listen.json` no longer crashes `new-token`.
+
 ## [0.1.5] - 2026-12-30
 
 **Upgrade both machines** to get all of this: several changes are on the worker. Upgrade with `pipx upgrade runthere`, `uv tool upgrade runthere` or `brew upgrade runthere`, then restart `runthere serve`.

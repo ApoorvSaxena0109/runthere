@@ -10,11 +10,28 @@ import tempfile
 import threading
 from pathlib import Path
 
-from . import portable
+from . import RunthereError, portable
+
+
+def user_home() -> Path | None:
+    """The user's home directory, or None where it cannot be determined: HOME is unset
+    and the user ID has no passwd entry, as in a container run with an arbitrary UID."""
+    try:
+        return Path.home()
+    except (RuntimeError, KeyError, OSError):
+        return None
 
 
 def home() -> Path:
-    return Path(os.environ.get("RUNTHERE_HOME") or Path.home() / ".runthere").absolute()
+    """runthere's own folder: RUNTHERE_HOME, else `.runthere` in the user's home."""
+    if os.environ.get("RUNTHERE_HOME"):
+        return Path(os.environ["RUNTHERE_HOME"]).absolute()
+    found = user_home()
+    if found is None:
+        raise RunthereError("cannot find your home directory, so cannot tell where to keep "
+                            "runthere's files. Set RUNTHERE_HOME to a folder for them, or set HOME",
+                            "usage")
+    return (found / ".runthere").absolute()
 
 
 FLUSH_AT_ONCE = 16  # flushes that wait together share the disk's work
