@@ -678,19 +678,13 @@ def download(worker, job_id: str, destination: Path, paths=(), changed: bool = F
              succeeded: bool = True, submitted: float | None = None,
              uploaded: dict | None = None, deadline: float | None = None,
              lost: bool = False) -> Report:
-    """Fetch the named paths, and with `changed` all the job added or modified.
-
-    `succeeded` says how the job ended: `changed` writes nothing otherwise.
-    `submitted` is when this client sent the job from `destination`, and `uploaded`
-    the `path -> sha256` it sent, where it knows them. Raises OutOfTime at `deadline`
-    (monotonic), keeping what was written. From a `lost` job an empty file does not
-    replace one with content.
-    """
-    check_job_id(job_id)
-    roots = list(dict.fromkeys(requested(path) for path in paths))
-    if changed:
-        check_destination(destination)
-    report = Report(Path(destination).resolve())
+    report = Report(into=destination)
+    wanted = _fetch(worker, job_id, paths, report, None)
+    for w in wanted:
+        _decide(w, report)
+    return report
+    for w in wanted:
+        _decide(w, report)
     plans = _gather(worker, job_id, roots, changed, succeeded, report)
 
     allowed = []
