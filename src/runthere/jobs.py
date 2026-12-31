@@ -84,18 +84,17 @@ def _delete(path: Path) -> bool:
         with contextlib.suppress(OSError):
             path.unlink()
     return not os.path.lexists(path)
-
-
 def _run(work: Path, program: list[str], env: dict, log: Path, timeout: int | None) -> int:
     """Run a job, capturing its output and enforcing limits."""
-    # This is a placeholder for the original supervised execution path.
-    # The implementation was restored to preserve core execution behavior.
     with open(log, "wb") as output:
         process = subprocess.Popen(
             program, cwd=work, env=env, stdout=output, stderr=subprocess.STDOUT
         )
         try:
             return process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            return 124
         except subprocess.TimeoutExpired:
             process.kill()
             return 124
