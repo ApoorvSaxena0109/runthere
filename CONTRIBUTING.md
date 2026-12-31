@@ -106,6 +106,7 @@ When you are done, press Ctrl+C in the first terminal, close both, and remove th
 |---|---|
 | `cli.py` | Commands, options, messages and exit codes |
 | `hosts.py`, `reach.py` | Saved workers, pairing identity and finding a worker after an address change |
+| `route.py` | Choosing which of a worker's addresses to pair with, Tailscale only where it can work, and saying why none answered |
 | `remote.py` | Setting up a worker over SSH |
 | `client.py` | Pairing and requests to a worker over a certificate-pinned connection |
 | `server.py` | The HTTPS API that `runthere serve` provides |

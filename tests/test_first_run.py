@@ -203,6 +203,11 @@ class ServeTextTests(unittest.TestCase):
 
     def test_several_addresses_and_another_port(self):
         text = self.hints("0.0.0.0", ["192.168.1.42", "100.64.0.1"], 7799)
+        self.assertIn("runthere pair --ip 192.168.1.42,100.64.0.1 --port 7799", text)
+        self.assertIn("100.64.0.1 is Tailscale", text)
+
+    def test_several_network_addresses_without_tailscale(self):
+        text = self.hints("0.0.0.0", ["192.168.1.42", "10.0.0.7"], 7799)
         self.assertIn("runthere pair --ip 192.168.1.42 --port 7799", text)
         self.assertIn("another one listed above", text)
 
@@ -253,8 +258,8 @@ class CodeHintTests(unittest.TestCase):
     def test_it_ends_with_the_command_to_pair(self):
         text = self.code("0.0.0.0")
         self.assertIn("address      192.168.1.42, 100.64.0.1   port 7722", text)
-        self.assertIn("runthere pair --ip 192.168.1.42\n", text)
-        self.assertIn("another one listed above", text)
+        self.assertIn("runthere pair --ip 192.168.1.42,100.64.0.1\n", text)
+        self.assertIn("100.64.0.1 is Tailscale", text)
         # what `setup` reads out of it
         self.assertRegex(text, r"Pairing code:\s+\S+")
         self.assertRegex(text, r"Whoever pairs with it gets access that (.+)\.")

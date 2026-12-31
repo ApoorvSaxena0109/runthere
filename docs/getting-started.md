@@ -370,6 +370,23 @@ Two workers that tunnel into the same server need different ports. Give the seco
 
 With a VPN instead, run `runthere serve` as usual and pair with the worker's VPN address.
 
+### With Tailscale
+
+[Tailscale](https://tailscale.com) is the simplest way to connect two computers that are on different networks, such as a laptop at home and a machine at work. It is optional, and runthere does not need it where both computers share a network.
+
+1. Install Tailscale on both computers and sign in to the same account on both. Without that, the two cannot see each other.
+2. Run `runthere serve` on the worker. When Tailscale is running there, the banner shows one command that works from either network:
+
+```text
+runthere pair --ip 192.168.1.5,100.97.72.57
+```
+
+3. Run that command on the client. runthere tries the Tailscale address first if Tailscale runs on the client, and skips it if not. The first address that answers is used.
+
+Tailscale only provides the route. Pairing still needs the code, and the worker is still known by its certificate, so another computer on your Tailscale network cannot use the worker without it. If your Tailscale network has access rules, they must allow TCP port 7722 to the worker.
+
+If nothing answers, `pair` says why for each address. For example, a connection that is accepted but never answered usually means `runthere serve` was paused with Ctrl+Z; run `fg` in its window.
+
 ## Several machines
 
 Pair each worker from the client and give it a name:
