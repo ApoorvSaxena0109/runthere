@@ -99,6 +99,8 @@ def job_facts(job: dict) -> dict:
     facts = {key: job.get(key) for key in keys}
     if facts["state"] not in STATES:
         facts["state"] = None
+    if "name" in job:
+        facts["name"] = job["name"]
     if "worker" in job:
         facts["worker"] = job["worker"]
     return facts
@@ -181,6 +183,8 @@ def _run_command(args, host: str | None) -> str:
     words = ["runthere", "run", *_common(args, host)]
     wait = MAX_WAIT if args.max_wait is None else args.max_wait
     words += ["--max-wait", f"{wait:g}", "--dir", portable.typed_path(str(Path(args.dir).resolve()))]
+    if args.name is not None:
+        words.append(f"--name={args.name}")
     if args.env_file:
         words += ["--env-file", portable.typed_path(str(Path(args.env_file).resolve()))]
     for item in args.env:

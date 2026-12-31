@@ -703,6 +703,7 @@ class Control:
                 "created": created, "started": began,
                 "age": None if since is None else max(0, round(now - since)),
                 "command": command_text(record.get("command", []), 500),
+                "name": clean(record.get("name"), 64),
                 "cancelling": serving and job_id in requested,
             }
             if not serving:
@@ -849,7 +850,8 @@ def render(report: dict) -> str:
         lines.append(f"  {job['id']:<14}{state:<11}{duration(job['age']):<8}{job['token']}{label}")
         project = f"[{job['project']}] " if job["project"] else ""
         command = job["command"] if len(job["command"]) <= 100 else job["command"][:97] + "..."
-        lines.append(f"      {project}{command}")
+        name = f"{job['name']}: " if job.get("name") else ""
+        lines.append(f"      {project}{name}{command}")
         if job.get("alive_pids"):
             lines.append("      still running without a worker: PID "
                          + ", ".join(map(str, job["alive_pids"][:20])))

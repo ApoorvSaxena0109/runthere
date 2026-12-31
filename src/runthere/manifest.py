@@ -44,6 +44,12 @@ EMPTY = hashlib.sha256().hexdigest()
 CHUNK = 1 << 20
 
 
+def valid_job_name(value: object) -> bool:
+    """A job name fits on one line and is safe to show on both computers."""
+    return (isinstance(value, str) and 1 <= len(value) <= 64
+            and value.isprintable() and bool(value.strip()))
+
+
 def permissions(mode: int) -> int:
     """Never set-id or writable by others; always readable and writable by the owner."""
     return (mode & 0o755) | 0o600

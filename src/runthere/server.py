@@ -280,6 +280,7 @@ def _submission(data: bytes, fold: bool) -> dict:
             and all(type(spec[flag]) is bool for flag in ("no_queue", "dry_run", "new"))
             and isinstance(spec["submit_id"], str)
             and re.fullmatch(r"[0-9a-f]{32}", spec["submit_id"])
+            and ("name" not in spec or manifest.valid_job_name(spec["name"]))
             and isinstance(spec["project"], str) and len(spec["project"]) <= 255
             and (spec.get("workspace") is None
                  or (isinstance(spec["workspace"], str)
@@ -578,7 +579,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             job = jobs.create(token_id, command, env, timeout, spec["no_queue"],
                               submit_id=spec["submit_id"], digest=digest,
-                              project=spec["project"], store=key,
+                              project=spec["project"], store=key, name=spec.get("name"),
                               **({"workspace": kept} if kept else {}))
         except Busy as exc:
             raise ApiError(409, str(exc)) from None
@@ -737,4 +738,5 @@ class Handler(BaseHTTPRequestHandler):
 def _public(job: dict) -> dict:
     keys = ("id", "command", "state", "created", "started", "finished", "exit_code")
     return {**{key: job[key] for key in keys}, "changes": job.get("changes"),
-            "workspace": bool(job.get("workspace"))}
+            "workspace": bool(job.get("workspace")),
+            **({"name": job["name"]} if job.get("name") else {})}

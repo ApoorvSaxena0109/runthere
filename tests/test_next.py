@@ -190,15 +190,16 @@ class BudgetTests(JsonCase):
     def test_an_upload_that_got_further_is_run_again(self):
         self.old("data")
         self.slow_receive(store_first=True)
-        first = self.json("run", "--json", "--max-wait", "1", "--", "cat", "data")
+        first = self.json("run", "--json", "--max-wait", "1", "--name", "first try", "--", "cat", "data")
         self.assertEqual((first["exit_code"], first["state"], first["error"]), (75, "uploading", None))
         self.assertIsNone(first["job"])
         self.assertEqual(shlex.split(first["next"]), [
             "runthere", "run", "--json", "--max-wait", "1", "--dir", str(self.project),
-            "--", "cat", "data"])
+            "--name=first try", "--", "cat", "data"])
         last = self.follow(first)[-1]
         self.assertEqual((last["state"], last["exit_code"], last["output_tail"]),
                          ("succeeded", 0, "x\n"))
+        self.assertEqual(last["job"]["name"], "first try")
 
     def test_an_upload_that_gets_nowhere_ends(self):
         path = self.project / "data"

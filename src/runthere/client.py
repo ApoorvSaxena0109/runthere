@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 from urllib.parse import quote
 
-from . import OutOfTime, RunthereError, Unreachable, download, security, upload
+from . import OutOfTime, RunthereError, Unreachable, download, manifest, security, upload
 
 CONNECT_SECONDS = 15
 FALLBACK_SECONDS = 5  # for each address, when there are others to try
@@ -207,6 +207,8 @@ def _plain_job(job):
     if not isinstance(job, dict):
         return job
     plain = {key: value if key == "command" else _plain(value) for key, value in job.items()}
+    if not manifest.valid_job_name(job.get("name")):
+        plain.pop("name", None)
     plain.pop("worker", None)  # the client's own word for where a job is
     if type(plain.get("exit_code")) is not int:
         plain["exit_code"] = None
@@ -428,9 +430,10 @@ class Worker:
 
     def submit(self, directory: Path, command: list[str], env: dict | None = None,
                timeout: int | None = None, no_queue: bool = False,
-               new: bool = False, keep_workspace: bool = False) -> upload.Submitted:
+               new: bool = False, keep_workspace: bool = False,
+               name: str | None = None) -> upload.Submitted:
         return upload.submit(self, directory, command, env, timeout, no_queue, new,
-                             keep_workspace)
+                             keep_workspace, name)
 
     def post_job(self, spec: dict, timeout: float) -> dict:
         """The new (or matching) job, or what has to be uploaded first."""
