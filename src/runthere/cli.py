@@ -11,6 +11,7 @@ import difflib
 import errno
 import getpass
 import glob
+import ipaddress
 import json
 import os
 import re
@@ -27,14 +28,14 @@ from pathlib import Path
 
 from . import (DEFAULT_PORT, OutOfTime, RunthereError, __version__, access, agent, check,
                download, limits, manifest, owner, portable, reach, records, report, route, security,
-               service, system, upload)
+               service, system, upload, wake)
 from .auth import DamagedTokens, WorkerAuth
 from .awake import Keeper
 from .client import ADDRESS_REPLACED, Unreachable, Worker, pair, split_address
 from .jobs import (DOCKER_NETWORKS, FINISHED, SECRET_NAME, check_docker_shm_size, docker_notes,
                    find_docker, job_environment)
 from .hosts import (changing_hosts, client_secret, damaged_message, left_behind, load_hosts,
-                    plain_name, put_first,
+                    plain_name, put_first, saved_wake,
                     require_host, save_host, say_if_another_machine as say_if_another_machine)
 from .store import read_json, server_dir, user_home, write_json
 
@@ -43,6 +44,7 @@ EXIT_RUNTHERE_ERROR = 125
 EXIT_TIMEOUT = 124
 EXIT_INTERRUPTED = 130
 EXIT_STILL_RUNNING = 75
+EXIT_NO_ANSWER = 69  # `wake --wait`: the worker did not answer in time
 LOG_CHUNK = 64 * 1024  # most the worker returns per log request
 EXIT_PIPE_CLOSED = 141  # as a shell reports SIGPIPE
 INTERRUPT_SECONDS = 2.0  # Windows: how long a long poll may hold Ctrl+C up
@@ -214,6 +216,9 @@ def saved_worker(config: dict, name: str, override: bool | None = None) -> Worke
                          f"`{change} <address>`.")
     if address:  # finding or setting the saved address would change nothing now
         worker.hint = ADDRESS_REPLACED
+    elif saved_wake(entry):
+        worker.hint += "\nIt may be asleep: " + portable.join_command(
+            ["runthere", "wake", name, "--wait", "60"])
     again = portable.join_command(["runthere", "pair", "--name", name])
     worker.certificate_hint = f"To pair the saved worker '{name}' again after that: `{again}`."
     worker.notice = lambda text: say(f"runthere: {text}")
@@ -660,7 +665,8 @@ def pair_and_save(ip: str, port: int, code: str, label: str, secret: str,
     token_id = str(result.get("token_id"))  # suggested in a command later: hex digits only
     name = save_host(wanted or plain_name(hostname) or ip, token, replace=bool(wanted),
                      hostname=hostname,
-                     token_id=token_id if re.fullmatch(r"[0-9a-f]{1,32}", token_id) else None)
+                     token_id=token_id if re.fullmatch(r"[0-9a-f]{1,32}", token_id) else None,
+                     wake_macs=result.get("wake"))
     return name, token, result
 
 
@@ -913,6 +919,144 @@ def cmd_find(args) -> int:
     return 0
 
 
+# --- waking a sleeping worker ----------------------------------------------
+
+WAKE_LIMITS = (
+    "Wake-on-LAN works only if the packet is sent from the worker's own network (it does not "
+    "cross Tailscale or the internet) and the worker is set to listen for it: usually wired "
+    "Ethernet only, with \"Wake for network access\" on a Mac or Wake-on-LAN enabled in the "
+    "BIOS or with ethtool on a PC; Wi-Fi is unreliable. A MacBook on battery may wake, but "
+    "takes no jobs until it is plugged in.")
+WAKE_HELP = "Steps for each system: docs/troubleshooting.md#the-worker-is-asleep"
+
+
+def resolve_ipv4(host: str) -> str | None:
+    """`host` as an IPv4 address, or None when it is not one and cannot be resolved."""
+    try:
+        return str(ipaddress.IPv4Address(host))
+    except ValueError:
+        pass
+    try:
+        return socket.gethostbyname(host)
+    except (OSError, UnicodeError):
+        return None
+
+
+def send_wake(name: str | None, addresses: list, macs: list, given: str | None = None) -> list:
+    """Send a magic packet for each of `macs`, to the broadcast address `given` or those
+    worked out from the worker's saved `addresses`. Says what was sent, and says plainly
+    when the packet probably cannot arrive. Returns the broadcast addresses used."""
+    hosts = [host for host, _ in addresses]
+    resolved = [found for found in map(resolve_ipv4, hosts) if found]
+    networks = system.local_networks()
+    if given:
+        broadcasts = [given]
+    else:
+        broadcasts = wake.broadcast_addresses(resolved, networks)
+        place = wake.where(resolved, networks)
+        if place == "away" or (place != "local" and any(route.is_tailscale(h) for h in hosts)):
+            say(f"runthere: this computer is probably not on the network of '{name}' "
+                f"({', '.join(hosts)}), and a wake packet reaches only computers on the same "
+                "network: it does not cross Tailscale or the internet. It is sent anyway, but "
+                "it will most likely not arrive. Run `runthere wake` from a computer on the "
+                f"worker's network instead, with `--mac {macs[0]}` if it is not paired there.")
+    destinations = wake.targets(broadcasts)
+    sent, failed = 0, []
+    for mac in macs:
+        more, problems = wake.send(wake.magic_packet(mac), destinations)
+        sent, failed = sent + more, failed + problems
+    if not sent:
+        raise RunthereError("could not send the wake packet: " + "; ".join(failed[:3])
+                            + ". Is this computer connected to a network?", "unreachable")
+    ports = ", ".join(str(port) for port in dict.fromkeys(port for _, port in destinations))
+    say(f"runthere: sent a wake packet for {', '.join(macs)} to {', '.join(broadcasts)} "
+        f"(UDP ports {ports})")
+    return broadcasts
+
+
+def wait_for_worker(name: str, addresses: list, seconds: float) -> tuple | None:
+    """Wait for the worker to answer a TLS handshake; where, or None if it did not."""
+    say(f"runthere: waiting up to {seconds:g} seconds for '{name}' to answer ...")
+    found = wake.wait_until_answers(addresses, seconds, say=lambda text: say(f"runthere: {text}"))
+    if found:
+        say(f"runthere: '{name}' answers at {found[0]}:{found[1]}")
+    return found
+
+
+def no_answer_text(name: str, seconds: float) -> str:
+    return (f"'{name}' did not answer within {seconds:g} seconds of the wake packet. It may not "
+            "have received it, may not be set to wake, or may have woken without a running "
+            f"`runthere serve`, or with another address (`runthere find {name}`). "
+            f"{WAKE_LIMITS} {WAKE_HELP}")
+
+
+def cmd_wake(args) -> int:
+    """Send a Wake-on-LAN packet to a saved worker, and optionally wait for it."""
+    config = load_hosts()
+    name = entry = None
+    if args.name or config["default"] or not args.mac:
+        name = require_host(config, args.name or os.environ.get("RUNTHERE_HOST") or None)
+        entry = config["hosts"][name]
+    macs = list(dict.fromkeys(wake.parse_mac(given) for given in args.mac)) \
+        or (saved_wake(entry) if entry else [])
+    if not macs:
+        raise RunthereError(
+            f"no wake address is saved for '{name}': its worker did not tell one when it was "
+            f"paired (an older runthere, or no network card found). Give it: runthere wake {name} "
+            f"--mac {wake.EXAMPLE}. On the worker, `runthere worker status` shows the MAC "
+            "addresses of its network cards; so do its network settings (macOS: System Settings, "
+            "Network, the connection, Details, Hardware; Linux: `ip link`)", "usage")
+    addresses = reach.saved(entry) if entry else []
+    if args.broadcast is not None:
+        try:
+            ipaddress.IPv4Address(args.broadcast)
+        except ValueError:
+            raise RunthereError(f"--broadcast {args.broadcast!r} is not an IPv4 address, such as "
+                                "192.168.1.255", "usage") from None
+    if args.wait is not None and not addresses:
+        raise RunthereError("--wait needs a saved worker to watch for. Name one (see `runthere "
+                            "hosts`), or leave --wait out and check later", "usage")
+    where = f"'{name}'" if name else "the computer with that MAC address"
+    broadcasts = send_wake(name, addresses, macs, args.broadcast)
+    args.out.host = name if len(config["hosts"]) > 1 else None
+    args.out.data["wake"] = {"worker": name, "mac": macs, "broadcast": broadcasts,
+                             "ports": list(dict.fromkeys(port for _, port in wake.targets(broadcasts))),
+                             "answered": None}
+    if args.wait is None:
+        again = ["runthere", "check"] + (["--host", name] if len(config["hosts"]) > 1 else [])
+        say(f"runthere cannot tell whether {where} woke. Give it up to a minute, then run "
+            f"`{portable.join_command(again)}`, or run this again with --wait 60.")
+        return 0
+    found = wait_for_worker(name, addresses, args.wait)
+    args.out.data["wake"]["answered"] = bool(found)
+    if found:
+        return 0
+    message = no_answer_text(name, args.wait)
+    say(f"runthere: {message}")
+    args.out.fail("unreachable", message)
+    return EXIT_NO_ANSWER
+
+
+def wake_first(args, worker: Worker) -> None:
+    """`--wake` of `run` and `check`: if the worker does not answer, wake it and wait."""
+    if args.wake_wait is not None and not args.wake:
+        raise RunthereError("--wake-wait needs --wake", "usage")
+    if not args.wake or any(route.stage(host, port, 2.0) == "ok" for host, port in worker.addresses):
+        return
+    name = saved_name(args)
+    entry = load_hosts()["hosts"].get(name) if name else None
+    macs = saved_wake(entry) if entry else []
+    if not macs:
+        say("runthere: --wake: no wake address is saved for this worker, so it cannot be woken "
+            "from here. See `runthere wake --help`.")
+        return
+    seconds = 60.0 if args.wake_wait is None else args.wake_wait
+    say(f"runthere: '{name}' does not answer; sending a wake packet")
+    send_wake(name, worker.addresses, macs)
+    if not wait_for_worker(name, worker.addresses, seconds):
+        raise Unreachable(no_answer_text(name, seconds))
+
+
 def report_outdated_skills(data: dict) -> None:
     outdated = agent.outdated(Path.cwd())
     if outdated:
@@ -923,9 +1067,12 @@ def report_outdated_skills(data: dict) -> None:
 
 def cmd_check(args) -> int:
     config = load_hosts()
+    if args.wake and several_workers(args, config):
+        raise RunthereError("--wake wakes one worker: name it with --host", "usage")
     if several_workers(args, config):
         return check_all(args, config)
     worker = connect(args)
+    wake_first(args, worker)
     name = worker_name(args.host, resolve_token(args.host))
     args.out.data = check.detail(worker, name, Path.cwd())
     report_outdated_skills(args.out.data)
@@ -1540,6 +1687,7 @@ def cmd_run(args) -> int:
     out.host = args.host
     env = run_environment(args.env_file, args.env)
     worker = connect(args)
+    wake_first(args, worker)
     name = worker_name(args.host, resolve_token(args.host))
     known = saved_name(args)
     out.host = hint_host(args, {"host": name})
@@ -2152,6 +2300,14 @@ def json_option(sub) -> None:
                      help="print one JSON object on stdout, with the next command to run")
 
 
+def wake_options(sub) -> None:
+    sub.add_argument("--wake", action="store_true",
+                     help="if the worker does not answer, send it a Wake-on-LAN packet and wait "
+                          "for it (only from the worker's own network)")
+    sub.add_argument("--wake-wait", type=seconds, metavar="SECONDS",
+                     help="how long --wake waits for the worker (default 60)")
+
+
 JOB_ID = "the ID `run` printed (`runthere jobs` lists them)"
 
 
@@ -2293,6 +2449,18 @@ def build_parser() -> Parser:
                           "(default: the /24 around this computer and the saved addresses)")
     sub.add_argument("--port", type=port_number, help="default: the saved one")
 
+    sub = command("wake", cmd_wake, "wake a sleeping worker with a Wake-on-LAN packet "
+                                    "(from a computer on its network)")
+    sub.add_argument("name", nargs="?", help="saved worker (default: the default one)")
+    sub.add_argument("--mac", action="append", default=[], metavar="AA:BB:CC:DD:EE:FF",
+                     help="the worker's MAC address, if none is saved or to use another")
+    sub.add_argument("--broadcast", metavar="ADDRESS",
+                     help="IPv4 broadcast address to send to, such as 192.168.1.255 "
+                          "(default: worked out from the worker's address)")
+    sub.add_argument("--wait", type=seconds, metavar="SECONDS",
+                     help="then wait this long for the worker to answer; exit 69 if it does not")
+    json_option(sub)
+
     help_text = "teach AI coding agents to use runthere"
     sub = commands.add_parser("agent", help=help_text, description=help_text)
     sub.set_defaults(command_name="agent")
@@ -2319,6 +2487,7 @@ def build_parser() -> Parser:
     sub = remote("check", cmd_check, "compare this machine with the worker (alias: status)",
                  aliases=("status",))
     json_option(sub)
+    wake_options(sub)
     sub = remote("run", cmd_run, "run a command on the worker", examples=(
         "runthere run -o dist/ -- make release",
         "runthere run --detach -- python3 train.py",
@@ -2350,6 +2519,7 @@ def build_parser() -> Parser:
                      help="return after this long in all (upload, watching and download) with "
                           "exit 75; the job keeps running")
     json_option(sub)
+    wake_options(sub)
     sub.add_argument("command", nargs=argparse.REMAINDER, help="-- command and arguments")
 
     sub = remote("jobs", cmd_jobs, "list your jobs, or show one and what it changed")

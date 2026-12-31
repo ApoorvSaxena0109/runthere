@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import ipaddress
 import os
 import platform
 import re
@@ -14,7 +15,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import portable
+from . import portable, wake
 
 TOOLS_SCRIPT = Path(__file__).with_name("tools.sh")
 TOOL_NAMES = ("python3", "venv", "torch", "tensorflow", "jax", "numpy", "node", "gcc", "g++",
@@ -332,3 +333,110 @@ def local_addresses(every_interface: bool = True) -> list[str]:
                                   or _output("ifconfig"))
     usable = [address for address in found if not address.startswith("169.254.")] or found
     return list(dict.fromkeys(usable)) or ["127.0.0.1"]
+
+
+NET_CLASS = Path("/sys/class/net")
+# What an interface is called when it is a tunnel or a virtual network, and has no card.
+VIRTUAL_INTERFACES = INTERNAL_INTERFACES + ("tun", "tap", "tailscale", "wg", "zt", "ppp", "dummy",
+                                            "bond", "vlan", "sit", "ip6", "gre", "utun")
+# macOS ports of `networksetup` that are not a network card.
+_NOT_A_CARD = re.compile(r"bluetooth|thunderbolt( bridge| \d+)?$|iphone|ipad|vlan|bridge", re.I)
+
+
+def _wired_first(found: list) -> list:
+    """`(mac, wireless)` pairs as a list of MACs: Ethernet before Wi-Fi, each once."""
+    ordered = sorted(found, key=lambda item: item[1])  # stable: the system's order is kept
+    return list(dict.fromkeys(mac for mac, _ in ordered))[:wake.MOST_ADDRESSES]
+
+
+def parse_hardware_ports(text: str) -> list:
+    """The `(mac, wireless)` of each network card in what macOS's `networksetup
+    -listallhardwareports` prints; ports that are not a card (Bluetooth, bridges) are left out."""
+    found = []
+    for block in re.split(r"\n\s*\n", text):
+        port = re.search(r"^Hardware Port: (.*)$", block, re.MULTILINE)
+        device = re.search(r"^Device: (en\d+)\s*$", block, re.MULTILINE)
+        address = re.search(r"^Ethernet Address: (\S+)\s*$", block, re.MULTILINE)
+        if port and device and address and not _NOT_A_CARD.search(port[1]) \
+                and wake.valid_mac(address[1]):
+            found.append((wake.parse_mac(address[1]), bool(re.search(r"wi-?fi|airport", port[1], re.I))))
+    return found
+
+
+def parse_ether(text: str) -> list:
+    """The `(mac, wireless)` of each `en*` interface in macOS's `ifconfig` output. It cannot
+    tell Wi-Fi from Ethernet, so none is marked wireless."""
+    found, name = [], ""
+    for line in text.splitlines():
+        header = re.match(r"([^\s:]+):\s", line)
+        if header:
+            name = header[1]
+            continue
+        ether = re.match(r"\s+ether (\S+)", line)
+        if ether and re.fullmatch(r"en\d+", name) and wake.valid_mac(ether[1]):
+            found.append((wake.parse_mac(ether[1]), False))
+    return found
+
+
+def mac_addresses(root: Path = NET_CLASS) -> list:
+    """The MAC addresses of this computer's physical network cards, Ethernet first and Wi-Fi
+    after it, as the worker tells them to a client that pairs. Interfaces that only exist
+    in software (loopback, bridges, containers, tunnels, Tailscale) are left out. Never
+    raises: where it cannot tell, the list is empty."""
+    try:
+        if root == NET_CLASS and platform.system() == "Darwin":
+            found = parse_hardware_ports(_output("networksetup", "-listallhardwareports"))
+            return _wired_first(found or parse_ether(_output("ifconfig")))
+        found = []
+        for interface in sorted(root.glob("*")):
+            if interface.name.startswith(VIRTUAL_INTERFACES) or not (interface / "device").exists():
+                continue  # a card has a device behind it
+            try:
+                kind = (interface / "type").read_text().strip()
+                mac = (interface / "address").read_text().strip()
+            except (OSError, UnicodeError):
+                continue
+            if kind == "1" and wake.valid_mac(mac):  # 1: Ethernet, as Wi-Fi also reports
+                wireless = (interface / "wireless").exists() or (interface / "phy80211").exists()
+                found.append((wake.parse_mac(mac), wireless))
+        return _wired_first(found)
+    except (OSError, ValueError, UnicodeError):
+        return []
+
+
+def parse_networks(text: str) -> list:
+    """The `address/prefix` of each IPv4 network this computer is on, from what
+    `ip -4 -o addr show up` or `ifconfig` prints; those of loopback and of interfaces that
+    stay inside this computer are left out."""
+    found, name = [], ""
+    for line in text.splitlines():
+        one_line = re.match(r"\d+:\s+([^\s:@]+)\S*\s+inet (\d+(?:\.\d+){3})/(\d+)", line)
+        below = re.match(r"\s+inet (?:addr:)?(\d+(?:\.\d+){3})\s+(?:-->\s+\S+\s+)?(?:netmask |Bcast:\S+\s+Mask:)"
+                         r"(0x[0-9a-fA-F]{8}|\d+(?:\.\d+){3})", line)
+        header = re.match(r"([^\s:]+):?\s", line)
+        if one_line:
+            name, address, prefix = one_line[1], one_line[2], int(one_line[3])
+        elif below:
+            address, mask = below[1], below[2]
+            try:
+                number = int(mask, 16) if mask.startswith("0x") else int(ipaddress.IPv4Address(mask))
+            except ValueError:
+                continue
+            ones = bin(number).count("1")
+            if number != (0xFFFFFFFF << (32 - ones)) & 0xFFFFFFFF:  # not a netmask
+                continue
+            prefix = ones
+        else:
+            if header:
+                name = header[1]
+            continue
+        internal = name.startswith(INTERNAL_INTERFACES) or INTERNAL_BRIDGE.match(name)
+        if not internal and not address.startswith("127.") and 0 < prefix <= 32:
+            found.append(f"{address}/{prefix}")
+    return list(dict.fromkeys(found))
+
+
+def local_networks() -> list:
+    """The networks this computer is on, as `parse_networks` gives them; empty if it
+    cannot tell."""
+    return parse_networks(_output("ip", "-4", "-o", "addr", "show", "up") or _output("ifconfig"))

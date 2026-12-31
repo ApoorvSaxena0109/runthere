@@ -7,7 +7,7 @@ import re
 import secrets
 import sys
 
-from . import RunthereError, reach, security
+from . import RunthereError, reach, security, wake
 from .store import home, locked, private_dir, read_json, write_json
 
 
@@ -63,8 +63,17 @@ def changing_hosts():
         write_json(home() / "hosts.json", config)
 
 
+def saved_wake(entry) -> list:
+    """The MAC addresses that a saved worker told this computer at pairing, for
+    `runthere wake`. What is not a valid list of them is ignored, never damage."""
+    try:
+        return wake.clean_macs(entry.get("wake"))
+    except (AttributeError, TypeError, ValueError, RecursionError):
+        return []
+
+
 def save_host(name: str, token: str, replace: bool = False, hostname: str | None = None,
-              token_id: str | None = None) -> str:
+              token_id: str | None = None, wake_macs=None) -> str:
     """Save a token and return the name used; never silently displace another machine."""
     fingerprint = security.decode_token(token)["fingerprint"]
     with changing_hosts() as config:
@@ -81,6 +90,8 @@ def save_host(name: str, token: str, replace: bool = False, hostname: str | None
             entry["hostname"] = hostname
         if token_id:
             entry["token_id"] = token_id
+        if wake.clean_macs(wake_macs):  # a worker before 0.1.6 sends none
+            entry["wake"] = wake.clean_macs(wake_macs)
         old = config["hosts"].get(name)
         config["hosts"][name] = entry
         config["default"] = config["default"] or name

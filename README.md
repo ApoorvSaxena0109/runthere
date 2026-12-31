@@ -169,6 +169,7 @@ Run these on the client, inside your project folder.
 - **Ctrl+C** cancels the job, and says so if the worker cannot be reached to do it. A lost connection does not.
 - **Your worker stays usable:** jobs run at low priority, their output is capped, and a laptop on battery takes no new ones (`serve --allow-battery` changes that). You can also [limit time, disk, memory and CPUs](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/reference.md#limits-on-jobs).
 - **A new IP address** does not need a new pairing: `runthere find` looks for the worker on the local network by its certificate, and `runthere address NAME new-ip` sets it.
+- **A sleeping worker** can be woken with `runthere wake NAME --wait 60`, from a computer on its own network, if it is set up for Wake-on-LAN. [The steps](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/troubleshooting.md#the-worker-is-asleep) depend on the system, and it often does not work over Wi-Fi.
 
 ## Several machines
 

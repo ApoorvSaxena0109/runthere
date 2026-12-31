@@ -510,6 +510,7 @@ class Handler(BaseHTTPRequestHandler):
         terms = access.terms(result["expires"], result["hard_expires"], result["window"])
         again = ("; it takes over the cache, uploads and jobs of an earlier pairing of that client"
                  if result["resumed"] else "")
+        result["wake"] = system.mac_addresses()  # only to a client that knew the code
         self._event(f"paired new token {result['token_id']} ({label!r}); its access {terms}{again}")
         self.server.control.log("paired", token=result["token_id"], label=label,
                                 address=self.client_address[0])

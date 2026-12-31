@@ -81,6 +81,8 @@ The agent repeats `wait` until the exit code is something else. A job can also e
 
 With `--json` the loop needs no judgement about exit codes: every reply holds `next`, the command to run next, and the agent runs it until it is null ([reference](reference.md#output-for-programs)). It notes `ok`, `error`, `conflicts` and `skipped` of each `run`, `wait` or `pull` reply before running `next`: a `jobs`, `logs` or `check` reply only adds detail and does not repeat them.
 
+If the worker sleeps, a person can wake it with `runthere wake NAME --wait 60`, or the agent's commands can do it first with `--wake` (`runthere run --wake -- ...`). That works only from a computer on the worker's own network, and only if the worker is set up for it: see [The worker is asleep](troubleshooting.md#the-worker-is-asleep). An agent that cannot reach the worker should say so and ask its user, not try again in a loop.
+
 ## Why it behaves this way
 
 | Agent constraint | What runthere does |

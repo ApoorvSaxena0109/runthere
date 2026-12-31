@@ -404,6 +404,8 @@ runthere pair --ip 192.168.1.50 --name desktop
 | Change the default | `runthere use desktop` |
 | List what is saved | `runthere hosts` |
 
+If a worker sleeps, `runthere wake NAME --wait 60` can wake it from a computer on its network, and `run --wake` does it first; see [The worker is asleep](troubleshooting.md#the-worker-is-asleep).
+
 runthere never chooses a machine for you. A command that takes a job ID finds the right worker by itself on the client that submitted the job; `runthere jobs` lists the jobs of all workers.
 
 ## Keep the worker running
