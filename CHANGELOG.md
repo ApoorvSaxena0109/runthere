@@ -22,6 +22,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 - One damaged entry in `hosts.json` no longer disables every command. The message names the entry and says to remove it with `runthere forget NAME`; the other saved workers keep working and nothing is deleted. A damaged `listen.json` no longer crashes `new-token`.
 ### Added
 
+- `runthere mcp` is a Model Context Protocol server, so coding agents such as Claude Code, Cursor and Codex can use runthere as tools: workers, check, run, jobs, wait, logs, pull and cancel. `--read-only` offers only the tools that look, and `--worker NAME` fixes the worker.
 - `runthere pair --ip A,B` takes several addresses and uses the first that answers. Where Tailscale runs on the client its addresses are tried first, and where it does not they are skipped. When `serve` or `code` finds a Tailscale address next to a network one, they print a single `pair` command for both.
 - When no address answers, `pair` says why for each one: another network, nothing listening, a worker that accepts the connection but does not answer (it may be paused), or a Tailscale address on a computer without Tailscale.
 

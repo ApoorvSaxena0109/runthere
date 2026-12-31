@@ -758,6 +758,14 @@ def cmd_agent_show(args) -> int:
     return 0
 
 
+def cmd_mcp(args) -> int:
+    from . import mcp  # only this command needs it
+    if args.worker and args.worker.startswith("-"):
+        raise RunthereError(f"--worker {args.worker!r}: a worker's name does not start with '-'; "
+                            "see `runthere hosts`", "usage")
+    return mcp.serve(mcp.Settings(read_only=args.read_only, worker=args.worker))
+
+
 def cmd_token(args) -> int:
     print(resolve_token(args.host))
     return 0
@@ -2300,6 +2308,13 @@ def build_parser() -> Parser:
     where.add_argument("--project", action="store_true",
                        help="for agents working in the current directory, not for all of yours")
     where.add_argument("--dir", help="write one copy into this skills folder")
+
+    sub = command("mcp", cmd_mcp, "serve runthere to MCP clients (coding agents) on stdin and stdout")
+    sub.add_argument("--read-only", action="store_true",
+                     help="offer only workers, check, jobs, logs and wait without downloads: "
+                          "no run, pull or cancel")
+    sub.add_argument("--worker", metavar="NAME", type=nonempty,
+                     help="always use this saved worker; the agent cannot choose another")
 
     sub = remote("check", cmd_check, "compare this machine with the worker (alias: status)",
                  aliases=("status",))

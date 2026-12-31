@@ -126,6 +126,7 @@ When you are done, press Ctrl+C in the first terminal, close both, and remove th
 | `check.py`, `system.py`, `tools.sh` | `runthere check`: facts about each machine |
 | `report.py` | The `--json` output and the next command it suggests |
 | `agent.py`, `SKILL.md` | Installing the instructions for AI agents, and the instructions |
+| `mcp.py` | `runthere mcp`: the tools for coding agents that speak the Model Context Protocol |
 | `store.py` | Files under `RUNTHERE_HOME` |
 | `portable.py` | What differs between Windows and the other systems |
 
