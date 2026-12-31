@@ -20,7 +20,7 @@ from pathlib import Path
 
 from . import RunthereError, blobs, owner, processes, security
 from .auth import WorkerAuth
-from .jobs import FINISHED, _delete, find_docker
+from .jobs import DOCKER_CLEANUP_SECONDS, FINISHED, _delete, find_docker
 
 RECENT_SECONDS = 60  # a partial upload this new may still be arriving
 
@@ -250,7 +250,12 @@ def _stop_leftovers(control: owner.Control) -> None:
             session = record.get("pid") if record.get("pid") in pids else None
             processes.kill_job(job_id, session)
         if record.get("state") == "running" and docker:
-            subprocess.run([docker, "rm", "-f", f"runthere-{job_id}"], capture_output=True)
+            try:
+                subprocess.run([docker, "rm", "-f", f"runthere-{job_id}"], capture_output=True,
+                               timeout=DOCKER_CLEANUP_SECONDS)
+            except (OSError, subprocess.SubprocessError) as exc:
+                owner._say(f"Docker did not stop the container of job {job_id}; going on "
+                           f"({exc}). Check it later with `docker ps`.")
 
 
 def cmd_reset(args) -> int:
@@ -287,8 +292,8 @@ def cmd_reset(args) -> int:
     lock = _lock(directory)
     failed = []
     try:
-        _stop_leftovers(control)
         auth.forget_all()  # access ends first, whatever happens after
+        _stop_leftovers(control)
         for name in ("cert.pem", "key.pem"):
             with contextlib.suppress(FileNotFoundError):
                 (directory / name).unlink()

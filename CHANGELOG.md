@@ -4,6 +4,12 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Fixed
+
+- `runthere worker reset` now revokes every token first and gives Docker 10 seconds to remove a leftover container, so a Docker that does not answer can no longer leave paired computers with access.
+- A job whose process cannot be stopped after a cancel or timeout (for example stuck on a hung mount) no longer holds its place for ever: after 10 seconds it is recorded as lost, with a note saying so.
+- With `--max-job-disk-mb`, measuring a job's folder no longer delays a cancel, a timeout or a revoked token on a job that made very many files.
+
 ## [0.1.5] - 2026-12-30
 
 **Upgrade both machines** to get all of this: several changes are on the worker. Upgrade with `pipx upgrade runthere`, `uv tool upgrade runthere` or `brew upgrade runthere`, then restart `runthere serve`.

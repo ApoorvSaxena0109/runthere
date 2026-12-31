@@ -1,6 +1,9 @@
 """`worker clean` and `worker reset`: what goes, what stays, and nothing without a yes."""
 
 import os
+import stat
+import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -236,6 +239,55 @@ class ServingTests(test_owner.Live):
         self.assertFalse(self.server.jobs.directory(running).exists())
         with self.assertRaises(RunthereError):
             client.job(running)
+
+
+class DockerLeftoverTests(unittest.TestCase):
+    """Docker that does not answer must not stop `worker reset` from revoking access."""
+
+    def setUp(self):
+        self.root = isolate(self)
+        self.directory = store.server_dir()
+        record(self.directory, "b" * 12, state="running")  # no process is alive
+        WorkerAuth(self.directory).issue("laptop")
+
+    def fake_docker(self, script):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        path = Path(temporary.name) / "docker"
+        path.write_text("#!/bin/sh\n" + script)
+        path.chmod(path.stat().st_mode | stat.S_IXUSR)
+        patch = mock.patch.object(cleanup, "find_docker", return_value=str(path))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_a_docker_that_does_not_answer_is_given_up_on(self):
+        self.fake_docker("exec sleep 30\n")
+        with mock.patch.object(cleanup, "DOCKER_CLEANUP_SECONDS", 0.5):
+            began = time.monotonic()
+            cleanup._stop_leftovers(owner._control())
+        self.assertLess(time.monotonic() - began, 5)
+
+    def test_a_docker_that_is_gone_is_not_an_error(self):
+        with mock.patch.object(cleanup, "find_docker", return_value="/nonexistent/docker"):
+            cleanup._stop_leftovers(owner._control())
+
+    def test_reset_revokes_even_if_docker_hangs(self):
+        self.fake_docker("exec sleep 30\n")
+        with mock.patch.object(cleanup, "DOCKER_CLEANUP_SECONDS", 0.5):
+            code, _, err = invoke("reset", "--yes")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(WorkerAuth(self.directory).list_tokens(), {})
+
+    def test_reset_revokes_before_it_waits_for_docker(self):
+        seen = []
+
+        def stop(control):
+            seen.append(dict(WorkerAuth(self.directory).list_tokens()))
+
+        with mock.patch.object(cleanup, "_stop_leftovers", stop):
+            code, _, err = invoke("reset", "--yes")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(seen, [{}])
 
 
 if __name__ == "__main__":
