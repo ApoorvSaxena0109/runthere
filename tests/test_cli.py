@@ -302,7 +302,7 @@ class SavedWorkerTests(unittest.TestCase):
 class HostListTests(unittest.TestCase):
     def test_a_long_name_stays_apart_from_its_address(self):
         name = "a" * 40
-        config = {"default": name, "hosts": {name: {}}}
+        config = {"default": name, "hosts": {name: {}}, "damaged": {}}
         out = io.StringIO()
         with mock.patch.object(cli, "load_hosts", return_value=config), \
                 mock.patch.object(cli.reach, "saved", return_value=[("10.0.0.1", 7722)]), \

@@ -420,7 +420,8 @@ class LinuxTests(ServiceCase):
         self.server.mkdir(parents=True)
         later, earlier = time.time() + 600, time.time() - 600
         (self.server / "tokens.json").write_text(json.dumps({
-            "a": {"expires": later}, "b": {"expires": None}, "c": {"expires": earlier}}))
+            "a": {"hash": "x", "expires": later}, "b": {"hash": "x", "expires": None},
+            "c": {"hash": "x", "expires": earlier}}))
         (self.server / "pairing.json").write_text(json.dumps({"expires": later}))
         self.install()
         self.assertIn("2 token(s) can run commands here now", self.text())
@@ -691,7 +692,7 @@ class LinuxTests(ServiceCase):
 
     def test_remove_twice_keeps_tokens_and_data(self):
         self.server.mkdir(parents=True)
-        (self.server / "tokens.json").write_text(json.dumps({"a": {"expires": None}}))
+        (self.server / "tokens.json").write_text(json.dumps({"a": {"hash": "x", "expires": None}}))
         (self.server / "jobs").mkdir()
         self.install(tunnel="me@server")
         self.forget_calls()
