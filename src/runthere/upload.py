@@ -121,7 +121,7 @@ def _wait_turn(call, *args):
 
 def submit(worker, directory: Path, command: list[str], env: dict | None = None,
            timeout: int | None = None, no_queue: bool = False, new: bool = False,
-           keep_workspace: bool = False) -> Submitted:
+           keep_workspace: bool = False, name: str | None = None) -> Submitted:
     """Create a job from `directory`, uploading whatever the worker lacks."""
     status = worker.status()
     limit = status["max_upload_bytes"]
@@ -131,6 +131,8 @@ def submit(worker, directory: Path, command: list[str], env: dict | None = None,
         "dry_run": False, "new": new, "submit_id": secrets.token_hex(16),
         "project": project.root.name.encode("utf-8", "replace").decode()[:255],
     }
+    if name is not None:
+        spec["name"] = name
     if keep_workspace:  # one workspace for each folder this computer sends
         spec["workspace"] = hashlib.sha256(os.fsencode(project.root)).hexdigest()[:32]
         # Still here, so the workspace keeps its copies. Their names stay on this computer.

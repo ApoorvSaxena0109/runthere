@@ -253,6 +253,10 @@ Symbolic links and special files are not uploaded. Neither are `.git`, `.hg`, `.
 
 On the client, an upload needs room in the temporary directory for the current batch and, when compression is used, a compressed copy. A single large file can occupy a batch on its own. If the temporary directory is full, set `TMPDIR` to a folder with more space before running the client.
 
+Use `runthere run --name baseline -- python3 train.py` to tell similar runs apart in `jobs`, `jobs JOB_ID` and the worker's `worker status`. Pick a name you can share with the worker owner. A name is only for display. Changing it alone attaches to the unfinished job and keeps its original name. Use `--new` to start another run.
+
+An older worker still runs the command. If the requested name was not kept, the client says so on stderr. With `--json`, a named job has a `name` field. When you request a name, `data.name_kept` says whether it matches the stored name.
+
 If an unfinished job of yours has the same command, `--env` values, timeout and files, `run` attaches to it instead of starting a second one. Ctrl+C then only stops watching.
 
 Otherwise Ctrl+C cancels the job. If it comes while the worker is still taking the job, `run` waits for the answer and then cancels the new job. A second Ctrl+C gives up and says that the job may have been created: look with `runthere jobs`. With `--json`, that reply has `exit_code` 130, `state` null, a `transfer` error and `runthere jobs --json` as `next`. With runthere 0.1.0, Ctrl+C at that moment can leave the job running without saying so: look with `runthere jobs`.
@@ -268,6 +272,7 @@ Otherwise Ctrl+C cancels the job. If it comes while the worker is still taking t
 | `--timeout SECONDS` | Stop the job after this long |
 | `-d`, `--detach` | Submit, print the job ID and return. Fetch results later with `wait` or `pull` |
 | `--no-queue` | Fail if the worker is busy instead of queueing. Checked before anything is uploaded |
+| `--name NAME` | Label this job with 1 to 64 printable characters, including at least one non-space character |
 | `--new` | Start another job even if the same one is unfinished |
 | `--workspace` | Keep this project's folder on the worker from run to run. See [Keeping a workspace](#keeping-a-workspace) |
 | `--tail N` | Do not stream the output; print its last N lines when the job ends. With `--json` they go into the object. No effect with `--detach` |

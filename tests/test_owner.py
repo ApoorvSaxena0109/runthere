@@ -128,6 +128,16 @@ class Live(WorkerCase):
 
 
 class LiveTests(Live):
+    def test_status_keeps_job_name_separate_from_token_label(self):
+        client = self.worker()
+        status, result = self.submit(client, ["sleep", "30"], name="baseline")
+        self.assertEqual(status, 201)
+        self.wait(client, result["job"]["id"], states={"running"})
+        report = json.loads(invoke("status", "--json")[1])["data"]
+        job = report["jobs"][0]
+        self.assertEqual((job["name"], job["label"]), ("baseline", "test"))
+        self.assertIn("baseline", invoke("status")[1])
+
     def test_status_of_a_serving_worker(self):
         client = self.worker()
         job = self.start(client, ["sh", "-c", "sleep 30"])

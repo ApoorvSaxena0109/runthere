@@ -1473,6 +1473,8 @@ def preview_upload(args) -> int:
 def cmd_run(args) -> int:
     out = args.out
     out.state = "not_submitted"
+    if args.name is not None and not manifest.valid_job_name(args.name):
+        raise RunthereError("--name needs 1 to 64 printable characters and cannot be blank", "usage")
     if args.dry_run:  # before anything that needs a worker
         return preview_upload(args)
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
@@ -1501,7 +1503,7 @@ def cmd_run(args) -> int:
             if worker.progress:
                 meter("reading the project")
             sent = worker.submit(directory, command, env, args.timeout, args.no_queue, args.new,
-                                 args.workspace)
+                                 args.workspace, name=args.name)
     except (RunthereError, KeyboardInterrupt) as exc:
         if getattr(exc, "unanswered", False):
             out.state = None  # not "not_submitted": the job may exist
@@ -1536,6 +1538,14 @@ def cmd_run(args) -> int:
                 f"{left_out_text(sent.skipped, 5)}")
         if sent.left_out:
             say(f"runthere: not uploaded (ignore rules): {left_out_text(sent.left_out)}")
+        if args.name:
+            out.data["name_kept"] = args.name == job.get("name")
+        if args.name and args.name != job.get("name"):
+            if sent.existing:
+                kept = f"keeps its name {job['name']!r}" if job.get("name") else "has no name"
+                say(f"runthere: the existing job {kept}. Use --new for a separate job.")
+            else:
+                say("runthere: the worker did not keep the job name. Upgrade it to store names.")
         if args.workspace and not job.get("workspace"):
             say("runthere: this worker cannot keep a workspace; the job runs in a fresh folder")
         if sent.existing:
@@ -1721,8 +1731,9 @@ def print_jobs(jobs: list, width: int = 0) -> None:
         start, end = job.get("started"), job.get("finished")
         elapsed = owner.duration(end - start) if start is not None and end is not None else ""
         code = job.get("exit_code")
+        name = f"{job['name']}: " if job.get("name") else ""
         print(f"{prefix}{job['id']:<14}{job['state']:<11}{when(job['created']):<18}"
-              f"{code if code is not None else '':<7}{elapsed:<9}{command_text(job)[:60]}")
+              f"{code if code is not None else '':<7}{elapsed:<9}{name}{command_text(job)[:60]}")
 
 
 def listed_jobs(jobs: list[dict], newest: int | None = None,
@@ -1816,6 +1827,8 @@ def show_job(args) -> int:
     if not args.json:
         code = "" if job["exit_code"] is None else f" (exit {job['exit_code']})"
         print(f"job {args.job_id}: {job['state']}{code}")
+        if job.get("name"):
+            print(f"  name     {job['name']}")
         print(f"  command  {command_text(job)}")
         print(f"  created  {when(job['created'])}")
     if not finished:
@@ -2283,6 +2296,7 @@ def build_parser() -> Parser:
     sub.add_argument("--timeout", type=number(int, 1, LARGEST, "a number of seconds, 1 or more"),
                      help="stop the job after this many seconds")
     sub.add_argument("-d", "--detach", action="store_true", help="submit, print the job ID and return")
+    sub.add_argument("--name", help="give the job a name (up to 64 printable characters)")
     sub.add_argument("--no-queue", action="store_true", help="fail instead of queueing if busy")
     sub.add_argument("--new", action="store_true",
                      help="start another job even if the same one is unfinished")

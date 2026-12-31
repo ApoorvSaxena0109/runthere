@@ -4,6 +4,10 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Added
+
+- Label a job with `run --name baseline` to recognize it in `jobs`, `jobs JOB_ID` and `worker status` ([#166](https://github.com/ApoorvSaxena0109/runthere/issues/166)).
+
 ## [0.1.5] - 2026-12-30
 
 **Upgrade both machines** to get all of this: several changes are on the worker. Upgrade with `pipx upgrade runthere`, `uv tool upgrade runthere` or `brew upgrade runthere`, then restart `runthere serve`.
