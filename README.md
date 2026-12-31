@@ -36,9 +36,11 @@ Your agent can use it too. Ask:
 
 It checks what the other computer has, sends the project, waits for the job and brings the results back. Claude Code, Codex, Cursor and Gemini CLI learn the commands from a skill that `runthere agent install` writes. On the other computer you can watch, stop or cut off its jobs at any time.
 
-**What it is not:** a sandbox. Without `--docker` a job can do whatever your user can do on the worker. It is also early software (version 0.1.5, commands may still change), and the worker runs on Linux or macOS, with a Windows client.
+**What it is not:** a sandbox. Without `--docker` a job can do whatever your user can do on the worker.
 
 **Why not `ssh` and `rsync`?** With them, you or your agent write the exclude list, keep the job alive if the connection drops and work out what to copy back. `runthere run` leaves out common secret files by default, queues the job and keeps it running without the connection, and does not overwrite files you edited meanwhile. The worker needs no SSH server.
+
+> **Status:** version 0.1.5; commands may still change. Runs on Linux and macOS, with a Windows client.
 
 Only one computer? You can try it on itself in a minute: see the [quick start](#quick-start).
 
