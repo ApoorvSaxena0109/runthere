@@ -13,7 +13,7 @@ from helpers import environment
 from test_first_run import Command
 
 from runthere import RunthereError, check, cli, download, manifest, security
-from runthere.store import home, user_home
+from runthere.store import home, user_home, write_json
 
 ERROR = 125
 
@@ -90,7 +90,7 @@ class DamagedEntryTests(Command):
     def write(self, **hosts) -> Path:
         home().mkdir(parents=True, exist_ok=True)
         path = home() / "hosts.json"
-        path.write_text(json.dumps({"default": "good", "hosts": hosts}))
+        write_json(path, {"default": "good", "hosts": hosts})
         return path
 
     def saved(self) -> dict:
