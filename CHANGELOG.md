@@ -13,6 +13,9 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 - `runthere worker reset` now revokes every token first and gives Docker 10 seconds to remove a leftover container, so a Docker that does not answer can no longer leave paired computers with access.
 - A job whose process cannot be stopped after a cancel or timeout (for example stuck on a hung mount) no longer holds its place for ever: after 10 seconds it is recorded as lost, with a note saying so.
 - With `--max-job-disk-mb`, measuring a job's folder no longer delays a cancel, a timeout or a revoked token on a job that made very many files.
+- Commands no longer crash with a traceback when the home directory cannot be found, as in a container run with an arbitrary user ID. `run` and `check` work with `RUNTHERE_HOME` set; without it the message says to set `RUNTHERE_HOME` or `HOME`.
+- `pair` and `login` no longer crash when standard input is closed, and runthere's messages stay on stderr, so `--json` still prints one object, when standard error is closed.
+- One damaged entry in `hosts.json` no longer disables every command. The message names the entry and says to remove it with `runthere forget NAME`; the other saved workers keep working and nothing is deleted. A damaged `listen.json` no longer crashes `new-token`.
 
 ## [0.1.5] - 2026-12-30
 

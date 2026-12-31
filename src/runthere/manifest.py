@@ -17,7 +17,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from . import OutOfTime, RunthereError, portable
-from .store import home, private_dir, write_json
+from .store import home, private_dir, user_home, write_json
 
 # Files that usually hold secrets.
 SECRETS = (
@@ -178,7 +178,10 @@ def _left_out(relative: str, patterns: list[str]) -> bool:
 def home_held(root: Path) -> str | None:
     """Where the home directory is inside `root`, unless an upload of `root` leaves it
     out. A home that does not exist has nothing to upload."""
-    home = Path.home().resolve()
+    found = user_home()
+    if found is None:
+        return None
+    home = found.resolve()
     if home == root or not os.path.isdir(home) or not home.is_relative_to(root):
         return None
     patterns = [pattern.rstrip("/") for pattern in load_ignores(root)]

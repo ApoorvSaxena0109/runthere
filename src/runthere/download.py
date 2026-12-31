@@ -22,6 +22,7 @@ from itertools import chain
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from . import OutOfTime, RunthereError, Unreachable, blobs, manifest, portable, upload
+from .store import user_home
 
 JOB_ID = re.compile(r"[0-9a-f]{12}")
 MAX_CHANGED_FILES = 1000  # what --changed fetches without being asked by name
@@ -158,7 +159,8 @@ def _refusal(parts: tuple, roots: list) -> str | None:
 def check_destination(destination: Path) -> None:
     """--changed writes whatever a job touched: not into a whole home or disk."""
     resolved = Path(destination).resolve()
-    if resolved == Path(resolved.anchor) or Path.home().resolve().is_relative_to(resolved):
+    user = user_home()
+    if resolved == Path(resolved.anchor) or (user and user.resolve().is_relative_to(resolved)):
         raise RunthereError("--changed does not write into a home or root directory, or one "
                             "that holds them; give --into a project folder", "usage")
 
