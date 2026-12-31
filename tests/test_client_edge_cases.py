@@ -82,7 +82,7 @@ class ClosedStreamTests(unittest.TestCase):
 
 
 def entry(**changes) -> dict:
-    token = security.encode_token("127.0.0.1", 9, "00" * 32, "secret")
+    token = security.encode_token("127.0.0.1", 9, "00" * 32, "ab" * 16)
     return {key: value for key, value in {"token": token, **changes}.items() if value is not None}
 
 
