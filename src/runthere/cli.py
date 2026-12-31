@@ -28,14 +28,15 @@ from pathlib import Path
 from . import (DEFAULT_PORT, OutOfTime, RunthereError, __version__, access, agent, check,
                download, limits, manifest, owner, portable, reach, records, report, route, security,
                service, system, upload)
-from .auth import WorkerAuth
+from .auth import DamagedTokens, WorkerAuth
 from .awake import Keeper
 from .client import ADDRESS_REPLACED, Unreachable, Worker, pair, split_address
 from .jobs import (DOCKER_NETWORKS, FINISHED, SECRET_NAME, check_docker_shm_size, docker_notes,
                    find_docker, job_environment)
-from .hosts import (changing_hosts, client_secret, left_behind, load_hosts, plain_name, put_first,
+from .hosts import (changing_hosts, client_secret, damaged_message, left_behind, load_hosts,
+                    plain_name, put_first,
                     require_host, save_host, say_if_another_machine as say_if_another_machine)
-from .store import read_json, server_dir, write_json
+from .store import read_json, server_dir, user_home, write_json
 
 EXIT_USAGE = 2
 EXIT_RUNTHERE_ERROR = 125
@@ -147,7 +148,7 @@ def ask(prompt: str) -> str:
     print(prompt, end="", file=sys.stderr, flush=True)
     try:
         return input().strip()
-    except EOFError:
+    except (EOFError, RuntimeError):  # RuntimeError: stdin was closed
         say()
         raise RunthereError("no terminal input. Pairing is done by a person: run `runthere pair` "
                             "in your own terminal and type the code when asked", "usage") from None
@@ -522,7 +523,13 @@ def cmd_code(args) -> int:
 
 def cmd_new_token(args) -> int:
     directory = server_dir()
-    listen = read_json(directory / "listen.json", {"bind": "0.0.0.0", "port": DEFAULT_PORT})
+    listen = {"bind": "0.0.0.0", "port": DEFAULT_PORT}
+    try:  # a file cut short by a crash is not a reason to stop: use the usual values
+        found = read_json(directory / "listen.json", listen)
+        found["bind"], found["port"]
+        listen = found
+    except (ValueError, KeyError, TypeError):
+        pass
     ip, others = args.ip, []
     port = args.port or listen["port"]
     if ip:
@@ -566,6 +573,14 @@ def cmd_revoke(args) -> int:
         raise RunthereError("--same-client goes with token IDs, not with --all or --expired", "usage")
     if args.all:
         auth.close_pairing()  # first, or a waiting code could issue a token just afterwards
+        try:
+            auth.list_tokens()
+        except DamagedTokens:  # nothing in it can be read, and all of it is to go
+            auth.forget_all()
+            owner.Control(server_dir()).log("revoke", token="all", reason="damaged token list")
+            say("Discarded the damaged token list. Every computer has to pair again: "
+                "run `runthere code` here.")
+            return 0
     tokens = auth.list_tokens()
     # Before anything is revoked: revoking forgets which computer an ended token was of.
     now, relatives = time.time(), access.same_client(tokens)
@@ -751,6 +766,8 @@ def cmd_token(args) -> int:
 def cmd_hosts(args) -> int:
     config = load_hosts()
     warn_worker_override()
+    for name, entry in config["damaged"].items():
+        say(f"runthere: {damaged_message(name, entry)}")
     found = []
     for name, entry in config["hosts"].items():
         addresses = reach.saved(entry)
@@ -780,7 +797,8 @@ def cmd_use(args) -> int:
 
 def cmd_forget(args) -> int:
     with changing_hosts() as config:
-        if config["hosts"].pop(args.name, None) is None:
+        if (config["hosts"].pop(args.name, None) is None
+                and config["damaged"].pop(args.name, None) is None):
             raise RunthereError(f"no saved worker called {args.name!r} (see `runthere hosts`)", "usage")
         changed = config["default"] == args.name
         if changed:
@@ -1453,7 +1471,8 @@ def project_folder(args) -> Path:
     directory = Path(args.dir).resolve()
     if not directory.is_dir():
         raise RunthereError(f"{directory} is not a directory", "usage")
-    if directory in (Path.home().resolve(), Path(directory.anchor)):
+    user = user_home()  # None where it cannot be found: then only the root is refused
+    if directory in ((user.resolve(),) if user else ()) or directory == Path(directory.anchor):
         raise RunthereError("refusing to upload a whole home or root directory; cd into a "
                             f"project, or try it:\n    {first_job()}", "usage")
     if held := manifest.home_held(directory):
@@ -2502,6 +2521,11 @@ def run_command(args) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     began = time.monotonic()
+    # A launcher may close a standard stream: Python then has None in its place, and
+    # messages would go to stdout, or reading would crash. An empty stream stands in.
+    for name, mode in (("stdin", "r"), ("stdout", "w"), ("stderr", "w")):
+        if getattr(sys, name) is None:
+            setattr(sys, name, open(os.devnull, mode, encoding="utf-8"))
     # A character that the output cannot encode, as in a job's command, must not crash us.
     # Other error handlers stay: the C locale's passes on bytes of names as they are.
     for stream in (sys.stdout, sys.stderr):

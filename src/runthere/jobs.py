@@ -35,6 +35,7 @@ MAX_ENV_LINE = 65535  # bytes; `docker run --env-file` refuses longer lines
 SHUTDOWN_SECONDS = 20  # to stop every job: docker's grace period, then ours
 FREE_SECONDS = 2  # how often the free space is looked at while a job runs
 DISK_SECONDS = 5  # the least time between two measurements of a job's folder
+KILL_WAIT_SECONDS = 10  # how long to wait for a killed job's main process to be gone
 DOCKER_CLEANUP_SECONDS = 10  # a stopped Docker daemon must not keep a worker slot or startup blocked
 
 
@@ -755,7 +756,16 @@ class JobManager:
             with contextlib.suppress(FileNotFoundError):
                 (directory / ENV_FILE).unlink()
             self._park(job)  # before what the job changed is listed
-        code = process.wait()
+        try:
+            code = process.wait(timeout=KILL_WAIT_SECONDS)
+        except subprocess.TimeoutExpired:
+            # Stuck in the kernel (a hung mount or driver): do not hold the slot for ever.
+            self._say(job, "the job's process could not be stopped and is still there. Its "
+                           "computer may need a restart; the job is recorded as lost")
+            threading.Thread(target=process.wait, daemon=True).start()  # reaps it if it ever ends
+            self._finish(job, state="lost", exit_code=125, finished=time.time())
+            self._flush([self.directory(job["id"])])
+            return
         if outcome == "failed" and code == 0:
             code = 125  # a limit stopped it: an exit of 0 on the way out is not success
         state = outcome or ("succeeded" if code == 0 else "failed")
@@ -843,9 +853,19 @@ class JobManager:
                                    f"{self.limits.min_free_mb} MB free, which its owner keeps free")
             if not outcome and self.limits.job_disk_mb and time.monotonic() > check_size:
                 began = time.monotonic()
-                used = bounds.folder_bytes(work)
+
+                def interrupted() -> bool:
+                    """A cancel, a timeout, a revocation or the job's end must not wait for a scan."""
+                    return (job["id"] in self.cancel_requested or self.closing
+                            or not self.exists(job["token_id"])
+                            or process.poll() is not None
+                            or bool(deadline and time.monotonic() > deadline))
+
+                used = bounds.folder_bytes(work, stop=interrupted)
                 # A large tree takes long to measure: then look less often.
                 check_size = time.monotonic() + max(DISK_SECONDS, 20 * (time.monotonic() - began))
+                if interrupted():
+                    continue  # the loop handles why; a partial total says nothing about the limit
                 if used > self.limits.job_disk_mb << 20:
                     outcome = "failed"
                     stopped.append(f"stopped: the job's folder took {used >> 20} MB, over the "

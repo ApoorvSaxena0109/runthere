@@ -4,6 +4,18 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Fixed
+
+- A damaged `tokens.json` no longer drops connections or fails running jobs: the worker answers that the token list is damaged, healthy jobs go on, and `runthere tokens` and `revoke` say so. `runthere revoke --all` discards the damaged list so that computers can pair again.
+- A pairing code is no longer used up, and no token is left that nobody holds, when the worker cannot save the new token; the client is told to try again.
+- A worker whose log cannot be written (a full disk) no longer drops the connection of a request that succeeded.
+- `runthere pair` against an address that is not a runthere worker now says so, instead of reporting an internal error.
+- `runthere worker reset` now revokes every token first and gives Docker 10 seconds to remove a leftover container, so a Docker that does not answer can no longer leave paired computers with access.
+- A job whose process cannot be stopped after a cancel or timeout (for example stuck on a hung mount) no longer holds its place for ever: after 10 seconds it is recorded as lost, with a note saying so.
+- With `--max-job-disk-mb`, measuring a job's folder no longer delays a cancel, a timeout or a revoked token on a job that made very many files.
+- Commands no longer crash with a traceback when the home directory cannot be found, as in a container run with an arbitrary user ID. `run` and `check` work with `RUNTHERE_HOME` set; without it the message says to set `RUNTHERE_HOME` or `HOME`.
+- `pair` and `login` no longer crash when standard input is closed, and runthere's messages stay on stderr, so `--json` still prints one object, when standard error is closed.
+- One damaged entry in `hosts.json` no longer disables every command. The message names the entry and says to remove it with `runthere forget NAME`; the other saved workers keep working and nothing is deleted. A damaged `listen.json` no longer crashes `new-token`.
 ### Added
 
 - `runthere pair --ip A,B` takes several addresses and uses the first that answers. Where Tailscale runs on the client its addresses are tried first, and where it does not they are skipped. When `serve` or `code` finds a Tailscale address next to a network one, they print a single `pair` command for both.

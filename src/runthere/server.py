@@ -26,7 +26,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from . import (RunthereError, __version__, access, blobs, limits as bounds, manifest, owner,
                results, security, system, workspace)
-from .auth import WorkerAuth
+from .auth import DamagedTokens, WorkerAuth
 from .jobs import FINISHED, Busy, JobManager, env_file_problem
 from .store import write_json
 
@@ -326,7 +326,11 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def _event(self, message: str) -> None:
-        print(f"[{time.strftime('%H:%M:%S')}] {self.client_address[0]}  {message}", flush=True)
+        """One line for the owner. A log that cannot be written (a full disk) must never
+        turn an action that was done into a dropped connection."""
+        with contextlib.suppress(OSError, ValueError):
+            print(f"[{time.strftime('%H:%M:%S')}] {self.client_address[0]}  {message}",
+                  flush=True)
 
     def parse_request(self) -> bool:
         source, self.rfile = self.rfile, _HeaderBudget(self.rfile)
@@ -353,6 +357,8 @@ class Handler(BaseHTTPRequestHandler):
             self._route(method, url)
         except ApiError as exc:
             self._json({"error": str(exc)}, exc.status)
+        except DamagedTokens as exc:  # a fault of the worker, not a bad request
+            self._json({"error": str(exc)}, 503)
         except RunthereError as exc:
             self._json({"error": str(exc)}, 400)
 
@@ -488,6 +494,14 @@ class Handler(BaseHTTPRequestHandler):
         try:
             result = self.server.auth.redeem(proof, nonce, self.server.fingerprint, label,
                                              identity)
+        except DamagedTokens:
+            self._event("pairing failed: tokens.json is damaged; the code is still valid")
+            raise
+        except OSError as exc:  # nothing was saved, and the code still works
+            self._event(f"pairing failed: could not save the token: {exc}")
+            raise ApiError(503, "the worker could not save the new token (is its disk full?). "
+                                "The pairing code is still valid: try again once it is fixed") \
+                from None
         except RunthereError as exc:
             self._event(f"pairing refused: {exc}")
             if code_open:

@@ -175,12 +175,18 @@ def pair(host: str, port: int, code: str, label: str,
         response = connection.getresponse()
         if response.status != 200:
             raise _error_from(response)
-        result = json.loads(_body(response, MAX_SMALL_REPLY))
+        try:
+            result = json.loads(_body(response, MAX_SMALL_REPLY))
+        except (ValueError, RecursionError):
+            result = None
     except (OSError, http.client.HTTPException) as exc:
         raise _unreachable(host, port, exc) from exc
     finally:
         connection.close()
 
+    if not isinstance(result, dict):
+        raise RunthereError(f"{host}:{port} did not answer like a runthere worker. Check the "
+                            "address and the port", "usage")
     expected = security.pairing_proof("server", code, connection.fingerprint, nonce)
     if not hmac.compare_digest(expected, str(result.get("proof"))):
         raise RunthereError("the other side does not know the pairing code; not saving its token",
