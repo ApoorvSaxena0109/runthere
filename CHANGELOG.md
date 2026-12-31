@@ -4,6 +4,10 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Changed
+
+- The README now opens with what runthere does, a four-command example and its limits, before the demo.
+
 ### Fixed
 
 - A damaged `tokens.json` no longer drops connections or fails running jobs: the worker answers that the token list is damaged, healthy jobs go on, and `runthere tokens` and `revoke` say so. `runthere revoke --all` discards the damaged list so that computers can pair again.
