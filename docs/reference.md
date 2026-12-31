@@ -397,6 +397,12 @@ Use `runthere rm --finished` to remove every finished job on the chosen worker. 
 
 If a link cannot be made, a copy is written instead; a folder already there is updated in place. Running it again updates the skill after an upgrade. No instruction file of yours, such as `CLAUDE.md` or `AGENTS.md`, is touched.
 
+### `runthere mcp [--read-only] [--worker NAME]`
+
+Serve runthere to a coding agent that speaks the Model Context Protocol, on standard input and standard output (one JSON-RPC message per line). It is started by the agent's client, not by hand; [Use it from an MCP client](agents.md#use-it-from-an-mcp-client) has the settings for Claude Code, Cursor and Codex. The tools are `runthere_workers`, `runthere_check`, `runthere_run`, `runthere_jobs`, `runthere_wait`, `runthere_logs`, `runthere_pull` and `runthere_cancel`. Each runs the matching command with `--json` and returns its reply, so the fields and exit codes are those of [Output for programs](#output-for-programs), with an `mcp` entry added. A call that ends with exit `75` while the job runs is not an error; `mcp.next_tool` gives the call that goes on.
+
+`--read-only` leaves out `runthere_run`, `runthere_pull` and `runthere_cancel`, and the download options of `runthere_wait`. `--worker NAME` always uses that saved worker. `runthere_run` waits at most 60 seconds unless `max_wait` says otherwise. Values that start with `-` are refused, input the tool does not take is refused with a message, and the job's command comes after `--`.
+
 ## When a worker's address changes
 
 A worker is recognised by its certificate, not its address. For each saved worker the client keeps a list of addresses. When the first does not answer, or answers with another certificate, the next is tried, and the one that works goes to the front. Nothing but the TLS handshake happens at an address until the certificate there matches the one in the token. With more than one address, each gets up to 5 seconds (15 with only one).

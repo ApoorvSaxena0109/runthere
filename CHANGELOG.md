@@ -4,6 +4,10 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Changed
+
+- The README now opens with what runthere does, a four-command example and its limits, before the demo.
+
 ### Fixed
 
 - A damaged `tokens.json` no longer drops connections or fails running jobs: the worker answers that the token list is damaged, healthy jobs go on, and `runthere tokens` and `revoke` say so. `runthere revoke --all` discards the damaged list so that computers can pair again.
@@ -20,6 +24,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 - `runthere wake [NAME] [--mac ADDRESS] [--broadcast ADDRESS] [--wait SECONDS]` wakes a sleeping worker with a Wake-on-LAN packet and, with `--wait`, waits until it answers (exit 69 if it does not). It works only from a computer on the worker's own network and for a worker set to wake for it; the packet does not cross Tailscale or the internet, and `wake` says so. A worker now tells the MAC addresses of its network cards to a computer that pairs; `runthere worker status` shows them.
 - `run --wake` and `check --wake` wake a worker that does not answer and wait for it (`--wake-wait SECONDS`, default 60). Without them, the message for an unreachable worker that has a saved MAC address adds `It may be asleep: runthere wake NAME --wait 60`. The new troubleshooting section [The worker is asleep](docs/troubleshooting.md#the-worker-is-asleep) has the steps for macOS, Windows and Linux.
+- `runthere mcp` is a Model Context Protocol server, so coding agents such as Claude Code, Cursor and Codex can use runthere as tools: workers, check, run, jobs, wait, logs, pull and cancel. `--read-only` offers only the tools that look, and `--worker NAME` fixes the worker.
 - `runthere pair --ip A,B` takes several addresses and uses the first that answers. Where Tailscale runs on the client its addresses are tried first, and where it does not they are skipped. When `serve` or `code` finds a Tailscale address next to a network one, they print a single `pair` command for both.
 - When no address answers, `pair` says why for each one: another network, nothing listening, a worker that accepts the connection but does not answer (it may be paused), or a Tailscale address on a computer without Tailscale.
 

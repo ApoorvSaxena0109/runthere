@@ -16,29 +16,42 @@ English · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main
 
 ### Give your coding agent a second computer
 
-**Your agent's tests slow your laptop: run them on your other computer.**
+runthere is a command-line tool that lets **your coding agent run builds, tests and training on another computer you own.** Pair the two once with a short code. There is no account, no cloud and no SSH server: the computers talk directly over TLS, and the worker is known by its pinned certificate.
 
-runthere is a command-line tool that lets your coding agent use another machine you own. Claude Code works on the machine it runs on; with runthere it can also use your other one: a GPU desktop, a spare Linux box or a Mac. Pair them once, then just ask:
+```bash
+# on both computers
+uv tool install runthere
 
-> Train this on my desktop and bring the model back.
+# on the other computer: shows a pairing code
+runthere serve
 
-The agent checks what that machine has, sends the project, waits for the job and brings the results back. On the other machine you can watch, stop or cut off its jobs at any time. Without Docker it is not a sandbox: a job can do whatever your user can do there.
+# on this one: type the code once
+runthere pair --ip ADDRESS
+```
 
-You can also type the commands yourself. The two machines talk directly over TLS, with no account and no hosted service.
+Then run anything there and get the results back:
 
 ```bash
 runthere run -o model/ -- python3 train.py
 ```
 
+Your agent can use it too. Ask:
+
+> Train this on my desktop and bring the model back.
+
+It checks what the other computer has, sends the project, waits for the job and brings the results back. Claude Code, Codex, Cursor and Gemini CLI learn the commands from a skill that `runthere agent install` writes. On the other computer you can watch, stop or cut off its jobs at any time.
+
+**What it is not:** a sandbox. Without `--docker` a job can do whatever your user can do on the worker.
+
 **Why not `ssh` and `rsync`?** With them, you or your agent write the exclude list, keep the job alive if the connection drops and work out what to copy back. `runthere run` leaves out common secret files by default, queues the job and keeps it running without the connection, and does not overwrite files you edited meanwhile. The worker needs no SSH server.
 
 > **Status:** version 0.1.5; commands may still change. Runs on Linux and macOS, with a Windows client.
 
+Only one computer? You can try it on itself in a minute: see the [quick start](#quick-start).
+
 ![Two terminals: runthere serve on the desktop shows a pairing code; on the laptop, runthere pair takes it and runthere run runs the tests on the desktop and brings the report back.](https://raw.githubusercontent.com/ApoorvSaxena0109/runthere/main/docs/assets/demo.svg)
 
 *Real output, recorded between two containers named laptop and desktop on one computer. Lines are shortened with "..."; typing and pauses are paced for reading.*
-
-If runthere saves you time, a star on GitHub helps others find it.
 
 ## Contents
 
@@ -201,6 +214,8 @@ If this computer is not paired yet, stop and tell me. I will pair it myself.
 
 The skill goes where Claude Code, Codex, Cursor and Gemini CLI look for skills; `runthere agent show` prints it for any other agent. For programs, `--json` gives one object with the outcome and the next command to run, and `--max-wait` returns before the agent's own command timeout. [Guide for agents](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/agents.md).
 
+An agent with MCP support can use runthere as tools instead: `claude mcp add runthere -- runthere mcp` ([other clients](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/agents.md#use-it-from-an-mcp-client)).
+
 ## Safety
 
 - **A token lets its holder run any command on the worker, as your user.** That is the same power as an SSH login. Give one only to people and agents you would give that to.
@@ -229,7 +244,7 @@ Wondering why not just SSH? [What runthere adds](https://github.com/ApoorvSaxena
 
 ## Contributing and license
 
-Bug reports and fixes are welcome: see [CONTRIBUTING.md](https://github.com/ApoorvSaxena0109/runthere/blob/main/CONTRIBUTING.md) and the [Code of Conduct](https://github.com/ApoorvSaxena0109/runthere/blob/main/CODE_OF_CONDUCT.md). Changes are listed in [CHANGELOG.md](https://github.com/ApoorvSaxena0109/runthere/blob/main/CHANGELOG.md).
+Bug reports and fixes are welcome: see [CONTRIBUTING.md](https://github.com/ApoorvSaxena0109/runthere/blob/main/CONTRIBUTING.md) and the [Code of Conduct](https://github.com/ApoorvSaxena0109/runthere/blob/main/CODE_OF_CONDUCT.md). Changes are listed in [CHANGELOG.md](https://github.com/ApoorvSaxena0109/runthere/blob/main/CHANGELOG.md). If runthere saves you time, a star on GitHub helps others find it.
 
 [![Contributors](https://contrib.rocks/image?repo=ApoorvSaxena0109/runthere)](https://github.com/ApoorvSaxena0109/runthere/graphs/contributors)
 

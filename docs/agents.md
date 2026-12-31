@@ -7,6 +7,7 @@ An agent working on a small or busy machine can send heavy commands to a machine
 - [Set-up](#set-up)
 - [The loop an agent follows](#the-loop-an-agent-follows)
 - [Why it behaves this way](#why-it-behaves-this-way)
+- [Use it from an MCP client](#use-it-from-an-mcp-client)
 - [Limiting what an agent can do](#limiting-what-an-agent-can-do)
 
 ## Set-up
@@ -94,6 +95,74 @@ If the worker sleeps, a person can wake it with `runthere wake NAME --wait 60`, 
 | State may be forgotten between turns | `jobs --json` lists the newest jobs submitted with the token |
 
 A client that is terminated or killed leaves its job running. Only Ctrl+C (SIGINT) cancels it.
+
+## Use it from an MCP client
+
+An agent that speaks the [Model Context Protocol](https://modelcontextprotocol.io), such as Claude Code, Cursor or Codex, can use runthere as tools instead of running commands. `runthere mcp` is the server: it talks to the client over standard input and output, and each tool runs the ordinary command with `--json`, so a job behaves exactly as it does at the command line. Pair this computer with the worker first, as in [Set-up](#set-up); the server uses the same saved workers, and `RUNTHERE_HOME`, `RUNTHERE_TOKEN` and `RUNTHERE_HOST` as the client does.
+
+Claude Code:
+
+```bash
+claude mcp add runthere -- runthere mcp
+```
+
+To share it with a project, put this in `.mcp.json` in the project folder (`claude mcp add --scope project runthere -- runthere mcp` writes it):
+
+```json
+{
+  "mcpServers": {
+    "runthere": { "command": "runthere", "args": ["mcp"] }
+  }
+}
+```
+
+Cursor, in `.cursor/mcp.json` in the project, or `~/.cursor/mcp.json` for all projects:
+
+```json
+{
+  "mcpServers": {
+    "runthere": { "command": "runthere", "args": ["mcp"] }
+  }
+}
+```
+
+Codex, in `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.runthere]
+command = "runthere"
+args = ["mcp"]
+```
+
+If the client cannot find `runthere`, because it was started without your shell's `PATH`, give the full path that `which runthere` prints as the command.
+
+The tools:
+
+| Tool | Does |
+|---|---|
+| `runthere_workers` | Lists the saved workers |
+| `runthere_check` | Compares this computer with a worker |
+| `runthere_run` | Sends the project, runs a command, waits up to `max_wait` seconds, brings back the files named in `outputs` |
+| `runthere_jobs` | Lists jobs, or shows one |
+| `runthere_wait` | Goes on waiting for a job, and brings back its files |
+| `runthere_logs` | Reads the end of a job's output |
+| `runthere_pull` | Downloads files from a finished job |
+| `runthere_cancel` | Stops jobs |
+
+The command of `runthere_run` is a list of strings, never a shell string. `max_wait` is 60 seconds unless the agent sets it, so a call never hangs for hours. When it runs out, the reply says the job keeps running (the command exits `75`, which is not an error) and gives the `runthere_wait` call that goes on. Every reply is the object that `--json` prints, under [Output for programs](reference.md#output-for-programs), with a short `mcp` entry added. Output is limited to 64 KB a reply. An agent passes the names of environment variables for the job (`env_names`), never their values: the job gets the value from the environment the server runs in, which you can set in the client's configuration of the server (the `env` setting of `.mcp.json` and `.cursor/mcp.json`).
+
+Some clients end a tool call after a minute or so. If yours does, set `max_wait` lower in your instructions to the agent.
+
+To limit what an agent can do, start the server with one or both of these options, in the client's configuration after `runthere mcp`:
+
+```bash
+claude mcp add runthere -- runthere mcp --read-only --worker desktop
+```
+
+- `--read-only` offers only `runthere_workers`, `runthere_check`, `runthere_jobs`, `runthere_logs` and `runthere_wait`, and `runthere_wait` without downloads. The agent can look, but cannot run, download or cancel.
+- `--worker NAME` fixes the worker. The agent cannot choose another, and `runthere_workers` lists only that one.
+
+A token is permission to run commands on the worker, and an MCP client holds it for the agent, so an agent that can call `runthere_run` can run anything there as your user, and text it reads can try to steer it. Use the options above, the limits in the next section, and `--docker` on the worker. The server writes no messages to standard output except protocol replies, and its own notes go to standard error.
 
 ## Limiting what an agent can do
 

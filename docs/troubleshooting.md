@@ -128,6 +128,8 @@ That lasts until the next boot. To keep it, add the line to what your system run
 | A Python module is missing | Jobs use the worker's Python. Activate the environment before `runthere serve`. See [Dependencies](getting-started.md#dependencies-and-large-data). |
 | `python3 -m venv` fails about `ensurepip` | On Debian and Ubuntu, run `sudo apt install python3-venv` on the worker. |
 | Under `--docker`, your command is passed to another program | The image has an entrypoint, which applies as with `docker run`. Use another image. |
+| An MCP client lists no `runthere` tools, or cannot start the server | The client may not have your shell's `PATH`: give the full path from `which runthere` as the command. Run `runthere mcp` in a terminal and type `{"jsonrpc":"2.0","id":1,"method":"ping"}`: it should answer `{"jsonrpc": "2.0", "id": 1, "result": {}}`. See [Use it from an MCP client](agents.md#use-it-from-an-mcp-client). |
+| An MCP tool says the job is still running | It reached `max_wait` seconds; the job was not stopped. Call `runthere_wait` as the reply says, and do not submit the command again. |
 | `refusing to upload a whole home or root directory` | `cd` into a project folder first. |
 | `refusing to upload ...: your home directory is inside it` | `cd` into a project folder. If this folder is the project, as where a container or CI keeps the home directory inside it, add the line that the message names to its `.runthereignore`. |
 | `the project is ... MB, over the worker's ... MB limit` | Leave data out with `.runthereignore`, or raise `serve --max-upload-mb`. |
