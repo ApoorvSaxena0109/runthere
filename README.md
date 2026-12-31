@@ -19,9 +19,14 @@ English · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main
 runthere is a command-line tool that lets **your coding agent run builds, tests and training on another computer you own.** Pair the two once with a short code. There is no account, no cloud and no SSH server: the computers talk directly over TLS, and the worker is known by its pinned certificate.
 
 ```bash
-uv tool install runthere           # on both computers
-runthere serve                     # on the other computer: shows a pairing code
-runthere pair --ip ADDRESS         # on this one: type the code once
+# on both computers
+uv tool install runthere
+
+# on the other computer: shows a pairing code
+runthere serve
+
+# on this one: type the code once
+runthere pair --ip ADDRESS
 ```
 
 Then run anything there and get the results back:
