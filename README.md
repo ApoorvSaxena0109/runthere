@@ -200,6 +200,8 @@ If this computer is not paired yet, stop and tell me. I will pair it myself.
 
 The skill goes where Claude Code, Codex, Cursor and Gemini CLI look for skills; `runthere agent show` prints it for any other agent. For programs, `--json` gives one object with the outcome and the next command to run, and `--max-wait` returns before the agent's own command timeout. [Guide for agents](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/agents.md).
 
+An agent with MCP support can use runthere as tools instead: `claude mcp add runthere -- runthere mcp` ([other clients](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/agents.md#use-it-from-an-mcp-client)).
+
 ## Safety
 
 - **A token lets its holder run any command on the worker, as your user.** That is the same power as an SSH login. Give one only to people and agents you would give that to.
