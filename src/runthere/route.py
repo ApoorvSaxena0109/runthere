@@ -58,6 +58,7 @@ def stage(host: str, port: int, timeout: float = PROBE_SECONDS) -> str:
         return "unreachable"
     try:
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2  # as the real client does
         context.check_hostname = False
         context.verify_mode = ssl.CERT_NONE
         context.wrap_socket(sock, server_hostname=None).close()
