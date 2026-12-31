@@ -102,7 +102,7 @@ The owner's view of the worker, and the controls. These act on the files of the 
 
 | Command | What it does |
 |---|---|
-| `runthere worker status` | Whether `serve` runs, whether it is paused, whether a pairing code is open (never the code), tokens (saying which are of the same computer), unfinished jobs with their commands, and disk use. `--json` prints it in the [usual envelope](#output-for-programs), under `data` |
+| `runthere worker status` | Whether `serve` runs, whether it is paused, whether a pairing code is open (never the code), tokens (saying which are of the same computer), unfinished jobs with their commands, disk use, and a `Wake` line with the MAC addresses of its network cards (what a client is told when it pairs, for [`runthere wake`](#runthere-wake-name)). `--json` prints it in the [usual envelope](#output-for-programs), under `data` |
 | `runthere worker pause` | Refuse new jobs and uploads, and start nothing that is waiting. `--now` also cancels the running jobs. The pause lasts until `resume`, also across restarts. Use `--for 2h` to resume automatically after two hours (`s`, `m`, `h` or `d`). `worker status` reports the end time, as `data.paused.until` in JSON. Pairing stays possible, and finished results can still be downloaded |
 | `runthere worker resume` | Accept and start jobs again |
 | `runthere worker cancel ID`, `--all` or `--token ID` | Cancel one job, every running and queued job, or every running and queued job from one token |
@@ -211,6 +211,8 @@ The port must be reachable from the client: SSH getting through does not mean th
 
 A saved worker is never replaced unasked. After `runthere worker reset`, `pair` without `--name` keeps the old entry and saves the new one under another name, such as `NAME-2`; it then says how to remove the old one. `pair --name NAME` replaces the old entry at once.
 
+The worker also tells a client that pairs the MAC addresses of its physical network cards, which the client saves for [`runthere wake`](#runthere-wake-name). A worker from before that does not, and then `wake` needs `--mac`.
+
 Saves the token and does not print it; `runthere token` prints it when you need it elsewhere (use `--host NAME` to select this worker explicitly).
 
 ### `runthere login [TOKEN]`
@@ -231,6 +233,8 @@ Workers report how many days they keep finished jobs. With `--json`, look for `d
 
 Compare this machine with a worker, to decide where to run something. `runthere status` is the same command.
 
+`--wake` and `--wake-wait SECONDS` wake the worker first if it does not answer, as for [`run`](#runthere-run-options----command-args). It needs one worker.
+
 With one saved worker, with `RUNTHERE_TOKEN` or `RUNTHERE_HOST` set, or with `--host NAME`, it reports:
 
 - **Both machines:** operating system, CPU count and load, memory, free disk, GPUs, power source and battery, and the versions of `python3`, `node`, `gcc`, `g++`, `clang`, `make`, `cmake`, `cargo`, `go`, `java`, `docker`, `nvcc`, `git`, `uv` and `ffmpeg`, whether `python3` can make a virtual environment, and the `torch`, `tensorflow`, `jax` and `numpy` installed for that `python3` (read from their metadata, not imported; packages installed with `pip --user` are not seen).
@@ -242,6 +246,22 @@ With one saved worker, with `RUNTHERE_TOKEN` or `RUNTHERE_HOST` set, or with `--
 With two or more saved workers and no `--host`, `RUNTHERE_HOST` or `RUNTHERE_TOKEN`, it asks all of them and prints one line for each, then one for this machine. Under a worker that runs jobs in Docker, a second line names the image. A worker that does not answer is shown as unreachable; the command fails only if none can be asked. With `--json`, each entry of `data.workers` has that worker's CPUs, load, memory, disk, GPUs, power and limits, but not its tools: use `--host NAME` for those. runthere never chooses a machine for you: pick one and pass `--host NAME`.
 
 The worker finds its tool versions with its own copy of a short shell script, in the environment jobs get, and gives up after 20 seconds, keeping what it found.
+
+### `runthere wake [NAME]`
+
+Wake a sleeping worker with a Wake-on-LAN packet, then, with `--wait`, wait for it to answer. It works only if this computer is on the worker's own network and the worker is set to wake for it: see [The worker is asleep](troubleshooting.md#the-worker-is-asleep) for what that takes on each system, and for why it often does not work over Wi-Fi. A broadcast does not cross Tailscale or the internet; for a saved address that is a Tailscale address or is not on one of this computer's networks, `wake` says that the packet will most likely not arrive, and sends it anyway. runthere cannot tell whether a packet worked except by seeing the worker answer.
+
+The packet is 6 bytes of `0xFF` and then the worker's MAC address 16 times, sent by UDP to ports 9 and 7. The MAC addresses are the ones the worker told this computer when it paired (the network cards listed by `runthere worker status` there). The broadcast addresses are worked out from the worker's saved address: the broadcast address of the local network that holds it, taken from this computer's own netmask, or a /24 guess if it is not on one, and `255.255.255.255`.
+
+| Option | Meaning |
+|---|---|
+| `NAME` | Saved worker; default is the default one |
+| `--mac AA:BB:CC:DD:EE:FF` | The worker's MAC address, instead of the saved ones. Needed when none is saved (a worker from before this existed, or paired by `login` or `setup`). Written with `:`, `-` or as `aabb.ccdd.eeff`. Repeatable. Without a saved worker it sends the packet, but cannot wait |
+| `--broadcast ADDRESS` | IPv4 broadcast address to send to, such as `192.168.1.255`, instead of the ones worked out |
+| `--wait SECONDS` | Then ask the worker for up to this long, every 2 seconds, until a TLS handshake completes at one of its saved addresses. Exit `0` if it answers and `69` if it does not, with the usual causes. Without it, `wake` says how to check later |
+| `--json` | See [Output for programs](#output-for-programs). `data.wake` holds the MAC addresses, the broadcast addresses, the ports and, with `--wait`, `answered` |
+
+`run` and `check` take `--wake`: if the worker does not answer, send the packet, wait up to 60 seconds (`--wake-wait SECONDS` changes that) for it to answer, then carry on. A worker with no saved MAC address is not woken, and the command fails as it would have. Without `--wake`, the message for an unreachable worker that has a saved MAC address adds `It may be asleep: runthere wake NAME --wait 60`. `check --wake` needs one worker: with several saved, name it with `--host`.
 
 ### `runthere run [options] -- command [args...]`
 
@@ -445,6 +465,7 @@ Error types: `usage`, `unreachable`, `auth` (no token, or it was refused), `cert
 | job's own | `run`, `wait` and `logs --follow` pass it through |
 | `0` | Success |
 | `2` | The command line could not be parsed |
+| `69` | `wake --wait`: the packet was sent and the worker did not answer in time |
 | `75` | `--max-wait` elapsed; the job is still running, or the upload or download is not finished |
 | `124` | The job hit its `--timeout`, or the worker's `--max-timeout` |
 | `125` | runthere failed or refused the command: usage (`error.type` is `usage` with `--json`), network, token, upload or download |

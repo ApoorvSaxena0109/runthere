@@ -29,7 +29,7 @@ import time
 import unicodedata
 from pathlib import Path
 
-from . import RunthereError, __version__, access, portable, processes, store
+from . import RunthereError, __version__, access, portable, processes, store, system
 
 if os.name != "nt":  # the worker needs Linux or macOS, but tests run one on Windows
     import fcntl
@@ -809,6 +809,9 @@ def render(report: dict) -> str:
     pairing = report["pairing"]
     lines.append("Pairing   " + ("no code is open" if pairing is None else
                                  f"a code is OPEN until {when(pairing['expires'])}"))
+    if report.get("wake"):
+        lines.append(f"Wake      {', '.join(clean(mac, 17) for mac in report['wake'])} "
+                     "(network cards; `runthere wake` on a computer on this network uses them)")
     if report["service"]:
         when_back = "boot" if report.get("lingering") else "login"
         lines.append(f"Service   installed; it starts again at {when_back} "
@@ -1012,6 +1015,7 @@ def _wait_finished(control: Control, job_ids: list[str]) -> dict:
 
 def cmd_status(args) -> int:
     report = _control().report()
+    report["wake"] = system.mac_addresses()  # what a client that pairs is told
     if args.json:
         args.out.data = report  # `cli.main` prints it, in the same envelope as elsewhere
     else:

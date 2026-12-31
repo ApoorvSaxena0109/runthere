@@ -114,6 +114,7 @@ When you are done, press Ctrl+C in the first terminal, close both, and remove th
 | `auth.py`, `security.py` | Pairing codes, tokens and TLS certificates |
 | `access.py` | Token lifetimes and renewal |
 | `awake.py` | Keeping the worker awake while jobs run |
+| `wake.py` | Waking a sleeping worker: the Wake-on-LAN packet, where to send it, and waiting for the worker |
 | `limits.py` | Owner-defined limits on jobs |
 | `owner.py` | Local worker status, logs and queue controls |
 | `cleanup.py` | Freeing worker storage and resetting a worker |

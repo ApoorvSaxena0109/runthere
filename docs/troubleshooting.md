@@ -9,6 +9,7 @@ Messages from runthere start with `runthere:`. Find yours below. `runthere check
 - [Starting the worker](#starting-the-worker)
 - [Pairing](#pairing)
 - [Connecting](#connecting)
+- [The worker is asleep](#the-worker-is-asleep)
 - [Running jobs](#running-jobs)
 - [Getting results](#getting-results)
 - [Exit codes](#exit-codes)
@@ -55,7 +56,7 @@ Messages from runthere start with `runthere:`. Find yours below. `runthere check
 
 **`cannot reach 192.168.1.42:7722`.** Check in this order:
 
-1. Is `runthere serve` still running on the worker? Is the worker awake?
+1. Is `runthere serve` still running on the worker? Is the worker awake? If it may be asleep, see [The worker is asleep](#the-worker-is-asleep).
 2. Does the worker's firewall allow the port? With ufw: `sudo ufw allow 7722/tcp`. With firewalld, as on Fedora and RHEL: `sudo firewall-cmd --permanent --add-port=7722/tcp`, then `sudo firewall-cmd --reload`.
 3. Are both machines on the same network or VPN? Some guest and campus networks block machines from reaching each other. Then use a VPN or the [SSH tunnel](getting-started.md#when-the-client-cannot-reach-the-worker).
 4. Did the worker's address change? On the client, `runthere find NAME` looks for it on the local network. Or read the address that `runthere serve` or `runthere code` shows there, and run `runthere address NAME new-ip` on the client. There is no need to pair again. See [When a worker's address changes](reference.md#when-a-workers-address-changes).
@@ -73,6 +74,48 @@ Messages from runthere start with `runthere:`. Find yours below. `runthere check
 | `access to this worker ends ...` | A warning, not an error. Download the results you need, then pair again: `runthere code` on the worker, `runthere pair` on the client. |
 | `the token is damaged` or `not a runthere token` | Copy the whole token, starting with `rt_`. |
 | `tunnel` ends at once with an error from ssh about forwarding | The port is taken on the other machine, perhaps by another tunnel. Use another port on both: `serve --bind 127.0.0.1 --port 7723` and `tunnel --port 7723`. |
+
+## The worker is asleep
+
+A laptop that sleeps, or switches to battery, stops answering, and `cannot reach` does not say why. If a saved worker has a wake address, the message adds `It may be asleep: runthere wake NAME --wait 60`. That command sends a Wake-on-LAN packet: a small UDP message that a network card can be set to listen for while its computer sleeps. runthere cannot know whether it worked. The only sign is that the worker answers afterwards, which is why `--wait` exists.
+
+```bash
+runthere wake NAME --wait 60
+runthere run --wake -- make
+```
+
+What decides whether it works:
+
+- **The packet must start on the worker's own network.** It is a broadcast, and a broadcast does not cross Tailscale, a VPN or the internet. From a computer on another network, `runthere wake` says that it will most likely not arrive, and sends it anyway. Run it from a computer on the worker's network instead (a second machine at home, a Raspberry Pi); there, the worker can be saved by pairing, or named with `runthere wake --mac AA:BB:CC:DD:EE:FF`.
+- **The worker must be set to listen for it.** That is usually possible for wired Ethernet only. Wi-Fi Wake-on-LAN is unreliable on most computers.
+- **A worker on battery wakes, but takes no jobs.** runthere starts no new job on battery (`serve --allow-battery` changes that), so wake the worker and plug it in.
+- **It must be able to serve again once awake.** `runthere serve` or the [background service](getting-started.md#keep-the-worker-running) has to be running, and the worker may come back at another address: `runthere find NAME`.
+
+Where to find the worker's MAC address: `runthere worker status` on the worker has a `Wake` line with the addresses of its network cards, and they are saved on the client when it pairs. A worker paired before this was added has none: run `runthere pair --name NAME` again, or give one with `--mac`. On the worker, the system also shows it: macOS System Settings, Network, the connection, Details, Hardware; Linux `ip link`; the line after `link/ether`.
+
+### macOS
+
+Open System Settings, then Battery (on a desktop Mac, Energy), then Options, and turn on **Wake for network access**. Ethernet is far more likely to work than Wi-Fi. On Apple silicon, and on laptops generally, the option may apply only while the charger is connected, and how a sleeping Mac answers a magic packet is up to the system: runthere has not been tried against a sleeping Mac, so test it with `runthere wake NAME --wait 60` while the Mac is asleep and plugged in, before you rely on it. If it fails, keep the Mac awake instead: `runthere serve --stay-awake`, plugged in, with the lid open (a closed lid sleeps it).
+
+### Windows
+
+A Windows computer cannot be a worker (WSL included), so there is nothing to wake. Windows can send the packet: install runthere there, pair, and run `runthere wake NAME --wait 60` while on the worker's network.
+
+### Linux
+
+Check that the card can wake the computer, where `eth0` is its name in `ip link`:
+
+```bash
+sudo ethtool eth0 | grep Wake-on
+```
+
+`Wake-on: g` means it wakes on a magic packet. `d` means it does not. Turn it on:
+
+```bash
+sudo ethtool -s eth0 wol g
+```
+
+That lasts until the next boot. To keep it, add the line to what your system runs at start: with NetworkManager, `nmcli connection modify "Wired connection 1" 802-3-ethernet.wake-on-lan magic`; with systemd-networkd, `WakeOnLan=magic` under `[Link]` in the interface's `.link` file. On a PC the BIOS or UEFI setup also has a switch, often called Wake on LAN or Power On By PCI-E, that has to be on. Suspend to RAM wakes more often than hibernation.
 
 ## Running jobs
 
@@ -135,6 +178,7 @@ A job's own exit code is passed through. These come from runthere:
 | Code | Meaning |
 |---|---|
 | `2` | The command line could not be parsed. Check the options and the position of `--`. |
+| `69` | `runthere wake --wait` sent the packet and the worker did not answer in time. See [The worker is asleep](#the-worker-is-asleep) |
 | `75` | `--max-wait` ran out; run the `wait`, `run` or `pull` command that the message gives to carry on |
 | `124` | The job hit its `--timeout` |
 | `125` | runthere failed or refused the command (usage, network, token, upload), or a download was incomplete |
