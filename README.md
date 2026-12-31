@@ -16,29 +16,30 @@ English · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main
 
 ### Give your coding agent a second computer
 
-**Your agent's tests slow your laptop: run them on your other computer.**
-
-runthere is a command-line tool that lets your coding agent use another machine you own. Claude Code works on the machine it runs on; with runthere it can also use your other one: a GPU desktop, a spare Linux box or a Mac. Pair them once, then just ask:
-
-> Train this on my desktop and bring the model back.
-
-The agent checks what that machine has, sends the project, waits for the job and brings the results back. On the other machine you can watch, stop or cut off its jobs at any time. Without Docker it is not a sandbox: a job can do whatever your user can do there.
-
-You can also type the commands yourself. The two machines talk directly over TLS, with no account and no hosted service.
+**runthere lets your coding agent run builds, tests and training on another computer you own.** Pair the two once with a short code. There is no account, no cloud and no SSH server: the computers talk directly over TLS, and the worker is known by its pinned certificate.
 
 ```bash
+uv tool install runthere           # on both computers
+runthere serve                     # on the other computer: shows a pairing code
+runthere pair --ip ADDRESS         # on this one: type the code once
 runthere run -o model/ -- python3 train.py
 ```
 
+Then your agent can use it too. Ask:
+
+> Train this on my desktop and bring the model back.
+
+It checks what the other computer has, sends the project, waits for the job and brings the results back. Claude Code, Codex, Cursor and Gemini CLI learn the commands from a skill that `runthere agent install` writes. On the other computer you can watch, stop or cut off its jobs at any time.
+
+**What it is not:** a sandbox. Without `--docker` a job can do whatever your user can do on the worker. It is also early software (version 0.1.5, commands may still change), and the worker runs on Linux or macOS, with a Windows client.
+
 **Why not `ssh` and `rsync`?** With them, you or your agent write the exclude list, keep the job alive if the connection drops and work out what to copy back. `runthere run` leaves out common secret files by default, queues the job and keeps it running without the connection, and does not overwrite files you edited meanwhile. The worker needs no SSH server.
 
-> **Status:** version 0.1.5; commands may still change. Runs on Linux and macOS, with a Windows client.
+Only one computer? You can try it on itself in a minute: see the [quick start](#quick-start).
 
 ![Two terminals: runthere serve on the desktop shows a pairing code; on the laptop, runthere pair takes it and runthere run runs the tests on the desktop and brings the report back.](https://raw.githubusercontent.com/ApoorvSaxena0109/runthere/main/docs/assets/demo.svg)
 
 *Real output, recorded between two containers named laptop and desktop on one computer. Lines are shortened with "..."; typing and pauses are paced for reading.*
-
-If runthere saves you time, a star on GitHub helps others find it.
 
 ## Contents
 
@@ -228,7 +229,7 @@ Wondering why not just SSH? [What runthere adds](https://github.com/ApoorvSaxena
 
 ## Contributing and license
 
-Bug reports and fixes are welcome: see [CONTRIBUTING.md](https://github.com/ApoorvSaxena0109/runthere/blob/main/CONTRIBUTING.md) and the [Code of Conduct](https://github.com/ApoorvSaxena0109/runthere/blob/main/CODE_OF_CONDUCT.md). Changes are listed in [CHANGELOG.md](https://github.com/ApoorvSaxena0109/runthere/blob/main/CHANGELOG.md).
+Bug reports and fixes are welcome: see [CONTRIBUTING.md](https://github.com/ApoorvSaxena0109/runthere/blob/main/CONTRIBUTING.md) and the [Code of Conduct](https://github.com/ApoorvSaxena0109/runthere/blob/main/CODE_OF_CONDUCT.md). Changes are listed in [CHANGELOG.md](https://github.com/ApoorvSaxena0109/runthere/blob/main/CHANGELOG.md). If runthere saves you time, a star on GitHub helps others find it.
 
 [![Contributors](https://contrib.rocks/image?repo=ApoorvSaxena0109/runthere)](https://github.com/ApoorvSaxena0109/runthere/graphs/contributors)
 
