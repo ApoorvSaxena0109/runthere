@@ -83,7 +83,6 @@ def _delete(path: Path) -> bool:
     else:
         with contextlib.suppress(OSError):
             path.unlink()
-    return not os.path.lexists(path)
 def _run(work: Path, program: list[str], env: dict, log: Path, timeout: int | None) -> int:
     """Run a job, capturing its output and enforcing limits."""
     with open(log, "wb") as output:
@@ -95,17 +94,8 @@ def _run(work: Path, program: list[str], env: dict, log: Path, timeout: int | No
         except subprocess.TimeoutExpired:
             process.kill()
             return 124
-        except subprocess.TimeoutExpired:
             process.kill()
             return 124
-
-
-def _not_started(work: Path, program: str, not_found: bool) -> str | None:
-    """Why a program that is there did not start, or None if there is nothing to add to
-    what the system said. It says "not found" also when it is the interpreter that is
-    missing."""
-    if "/" not in program:
-        return None  # looked up in PATH
     path = work / program  # an absolute one stays as it is
     try:
         if not path.is_file():
