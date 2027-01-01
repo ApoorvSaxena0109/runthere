@@ -33,7 +33,7 @@ runthere はコマンドラインツールなので、コマンドを自分で�
 runthere run -o model/ -- python3 train.py
 ```
 
-> **ステータス:** バージョン 0.1.5 です。コマンドは今後変わる可能性があります。Linux と macOS で動作し、Windows 用のクライアントもあります。
+> **ステータス:** バージョン 0.1.6 です。コマンドは今後変わる可能性があります。Linux と macOS で動作し、Windows 用のクライアントもあります。
 
 ![2 つのターミナル。デスクトップの runthere serve がペアリングコードを表示し、ノートパソコンの runthere pair がそのコードを受け取り、runthere run がデスクトップでテストを実行してレポートを持ち帰ります。](https://raw.githubusercontent.com/ApoorvSaxena0109/runthere/main/docs/assets/demo.svg)
 
@@ -85,7 +85,7 @@ runthere serve
 アドレスと、1 回だけ使えるペアリングコードが表示されます。
 
 ```text
-runthere 0.1.5 is sharing this machine (laptop)
+runthere 0.1.6 is sharing this machine (laptop)
   address      192.168.1.42   port 7722
   isolation    none: jobs run as you
   fingerprint  0e0f51542e74c985...
@@ -168,9 +168,12 @@ runthere pair --ip 192.168.1.50 --name desktop
 `runthere check` はマシンごとに 1 行ずつ表示するので、そこから選べます。(この例は 1 台のテスト用コンピューター上の 2 つのワーカーによるものなので、数値は同じです。)
 
 ```text
-* laptop   free (0 running, 0 queued)  Linux x86_64  8 CPUs, load 0.95  memory 3.5 GB free of 9.6 GB  GPU none detected
-  desktop  free (0 running, 0 queued)  Linux x86_64  8 CPUs, load 0.95  memory 3.5 GB free of 9.6 GB  GPU none detected
-  here                                 Linux x86_64  8 CPUs, load 0.95  memory 3.5 GB free of 9.6 GB  GPU none detected
+* laptop   free (0 running, 0 queued)    Linux x86_64  4 CPUs, load 1.81  memory 15.1 GB free of 15.7 GB  GPU none detected  runthere 0.1.6
+    Finished jobs can be removed after 7 days.
+  desktop  free (0 running, 0 queued)    Linux x86_64  4 CPUs, load 1.81  memory 15.1 GB free of 15.7 GB  GPU none detected  runthere 0.1.6
+    Finished jobs can be removed after 7 days.
+  here                                   Linux x86_64  4 CPUs, load 1.81  memory 15.1 GB free of 15.7 GB  GPU none detected  runthere 0.1.6
+For the link speed, tools and upload size of one: runthere check --host NAME
 ```
 
 ```bash

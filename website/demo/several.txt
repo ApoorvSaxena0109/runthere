@@ -1,15 +1,15 @@
 % title: Two workers, both on one test computer, so the figures match
 % columns
 $ runthere check
-* desktop  free (0 running, 0 queued)    Linux x86_64  8 CPUs, load 4.32  memory 5.9 GB free of 9.6 GB  GPU none detected  runthere 0.1.5
+* desktop  free (0 running, 0 queued)    Linux x86_64  4 CPUs, load 2.47  memory 15.1 GB free of 15.7 GB  GPU none detected  runthere 0.1.6
     Finished jobs can be removed after 7 days.
-  homelab  free (0 running, 0 queued)    Linux x86_64  8 CPUs, load 4.32  memory 5.9 GB free of 9.6 GB  GPU none detected  runthere 0.1.5
+  homelab  free (0 running, 0 queued)    Linux x86_64  4 CPUs, load 2.47  memory 15.1 GB free of 15.7 GB  GPU none detected  runthere 0.1.6
     Finished jobs can be removed after 7 days.
-  here                                   Linux x86_64  8 CPUs, load 4.32  memory 5.9 GB free of 9.6 GB  GPU none detected  runthere 0.1.5
+  here                                   Linux x86_64  4 CPUs, load 2.47  memory 15.1 GB free of 15.7 GB  GPU none detected  runthere 0.1.6
 For the link speed, tools and upload size of one: runthere check --host NAME
 $ runthere run --host homelab -- uname -n
 runthere: uploaded runthere-test/: 0 of 0 files (0 KB sent)
-runthere: job 9dfd55abbcd5 on homelab (192.168.1.50): uname -n
-runthere: if this is interrupted, pick the job up with: runthere wait 9dfd55abbcd5 --host homelab
+runthere: job 74397f7937d6 on homelab (192.168.1.50): uname -n
+runthere: Ctrl+C cancels the job; if only the connection drops it keeps running; pick the job up with: runthere wait 74397f7937d6 --host homelab
 homelab
-runthere: job 9dfd55abbcd5 succeeded
+runthere: job 74397f7937d6 succeeded
