@@ -33,7 +33,7 @@ runthere 是一個命令列工具，所以你也可以自己輸入指令。兩�
 runthere run -o model/ -- python3 train.py
 ```
 
-> **目前狀態：** 版本 0.1.5；指令之後仍可能變動。可在 Linux 與 macOS 上執行，另有 Windows 用戶端。
+> **目前狀態：** 版本 0.1.6；指令之後仍可能變動。可在 Linux 與 macOS 上執行，另有 Windows 用戶端。
 
 ![兩個終端機：桌機上的 runthere serve 顯示配對碼；筆電上的 runthere pair 輸入配對碼，接著 runthere run 在桌機上執行測試，並把報告帶回來。](https://raw.githubusercontent.com/ApoorvSaxena0109/runthere/main/docs/assets/demo.svg)
 
@@ -85,7 +85,7 @@ runthere serve
 它會印出自己的位址和一組一次性配對碼：
 
 ```text
-runthere 0.1.5 is sharing this machine (laptop)
+runthere 0.1.6 is sharing this machine (laptop)
   address      192.168.1.42   port 7722
   isolation    none: jobs run as you
   fingerprint  0e0f51542e74c985...
@@ -168,9 +168,12 @@ runthere pair --ip 192.168.1.50 --name desktop
 現在 `runthere check` 會為每台機器各顯示一行，方便你挑選。（這個範例來自同一台測試電腦上的兩個工作端，所以數字相同。）
 
 ```text
-* laptop   free (0 running, 0 queued)  Linux x86_64  8 CPUs, load 0.95  memory 3.5 GB free of 9.6 GB  GPU none detected
-  desktop  free (0 running, 0 queued)  Linux x86_64  8 CPUs, load 0.95  memory 3.5 GB free of 9.6 GB  GPU none detected
-  here                                 Linux x86_64  8 CPUs, load 0.95  memory 3.5 GB free of 9.6 GB  GPU none detected
+* laptop   free (0 running, 0 queued)    Linux x86_64  4 CPUs, load 1.81  memory 15.1 GB free of 15.7 GB  GPU none detected  runthere 0.1.6
+    Finished jobs can be removed after 7 days.
+  desktop  free (0 running, 0 queued)    Linux x86_64  4 CPUs, load 1.81  memory 15.1 GB free of 15.7 GB  GPU none detected  runthere 0.1.6
+    Finished jobs can be removed after 7 days.
+  here                                   Linux x86_64  4 CPUs, load 1.81  memory 15.1 GB free of 15.7 GB  GPU none detected  runthere 0.1.6
+For the link speed, tools and upload size of one: runthere check --host NAME
 ```
 
 ```bash

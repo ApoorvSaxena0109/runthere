@@ -4,6 +4,12 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+## [0.1.6] - 2027-01-01
+
+**Upgrade both machines** to get all of this: several changes are on the worker. Upgrade with `pipx upgrade runthere`, `uv tool upgrade runthere` or `brew upgrade runthere`, then restart `runthere serve`.
+
+In short: coding agents can use runthere as tools through MCP, a sleeping worker can be woken over the network, you can see and free what the worker keeps for you, pairing tries several addresses and says why none answered, and damaged files or a full disk no longer take a worker down.
+
 ### Changed
 
 - The README now opens with what runthere does, a four-command example and its limits, before the demo.
@@ -38,7 +44,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 - `runthere files` shows what the worker keeps for you: the uploaded files held for reuse, each job's folder size (largest first) and the worker's free disk. `runthere files free --cache` deletes the uploaded files (refused while a job is unfinished) and `runthere files free --jobs` removes finished jobs, as `rm --finished` does.
 - `runthere wake [NAME] [--mac ADDRESS] [--broadcast ADDRESS] [--wait SECONDS]` wakes a sleeping worker with a Wake-on-LAN packet and, with `--wait`, waits until it answers (exit 69 if it does not). It works only from a computer on the worker's own network and for a worker set to wake for it; the packet does not cross Tailscale or the internet, and `wake` says so. A worker now tells the MAC addresses of its network cards to a computer that pairs; `runthere worker status` shows them.
-- `run --wake` and `check --wake` wake a worker that does not answer and wait for it (`--wake-wait SECONDS`, default 60). Without them, the message for an unreachable worker that has a saved MAC address adds `It may be asleep: runthere wake NAME --wait 60`. The new troubleshooting section [The worker is asleep](docs/troubleshooting.md#the-worker-is-asleep) has the steps for macOS, Windows and Linux.
+- `run --wake` and `check --wake` wake a worker that does not answer and wait for it (`--wake-wait SECONDS`, default 60). Without them, the message for an unreachable worker that has a saved MAC address adds `It may be asleep: runthere wake NAME --wait 60`. The new troubleshooting section [The worker is asleep](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/troubleshooting.md#the-worker-is-asleep) has the steps for macOS, Windows and Linux.
 - `runthere mcp` is a Model Context Protocol server, so coding agents such as Claude Code, Cursor and Codex can use runthere as tools: workers, check, run, jobs, wait, logs, pull and cancel. `--read-only` offers only the tools that look, and `--worker NAME` fixes the worker.
 - `runthere pair --ip A,B` takes several addresses and uses the first that answers. Where Tailscale runs on the client its addresses are tried first, and where it does not they are skipped. When `serve` or `code` finds a Tailscale address next to a network one, they print a single `pair` command for both.
 - When no address answers, `pair` says why for each one: another network, nothing listening, a worker that accepts the connection but does not answer (it may be paused), or a Tailscale address on a computer without Tailscale.
@@ -311,6 +317,7 @@ First release.
 - The worker needs Linux or macOS. Windows can only be the client.
 - Memory and CPU limits without Docker need Linux with systemd and delegated cgroup controllers. macOS has neither.
 
+[0.1.6]: https://github.com/ApoorvSaxena0109/runthere/releases/tag/v0.1.6
 [0.1.5]: https://github.com/ApoorvSaxena0109/runthere/releases/tag/v0.1.5
 [0.1.4]: https://github.com/ApoorvSaxena0109/runthere/releases/tag/v0.1.4
 [0.1.3]: https://github.com/ApoorvSaxena0109/runthere/releases/tag/v0.1.3

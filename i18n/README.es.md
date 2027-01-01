@@ -33,7 +33,7 @@ runthere es una herramienta de línea de comandos, así que también puedes escr
 runthere run -o model/ -- python3 train.py
 ```
 
-> **Estado:** versión 0.1.5; los comandos todavía pueden cambiar. Funciona en Linux y macOS, y tiene un cliente para Windows.
+> **Estado:** versión 0.1.6; los comandos todavía pueden cambiar. Funciona en Linux y macOS, y tiene un cliente para Windows.
 
 ![Dos terminales: runthere serve en el equipo de sobremesa muestra un código de emparejamiento; en el portátil, runthere pair lo recibe y runthere run ejecuta los tests en el sobremesa y trae de vuelta el informe.](https://raw.githubusercontent.com/ApoorvSaxena0109/runthere/main/docs/assets/demo.svg)
 
@@ -85,7 +85,7 @@ runthere serve
 Muestra su dirección y un código de emparejamiento de un solo uso:
 
 ```text
-runthere 0.1.5 is sharing this machine (laptop)
+runthere 0.1.6 is sharing this machine (laptop)
   address      192.168.1.42   port 7722
   isolation    none: jobs run as you
   fingerprint  0e0f51542e74c985...
@@ -168,9 +168,12 @@ Los emparejamientos se guardan en cada equipo, así que cada equipo que envíe t
 Ahora `runthere check` muestra una línea por cada una, para que puedas elegir. (Este ejemplo procede de dos workers en un mismo equipo de pruebas, por eso las cifras coinciden.)
 
 ```text
-* laptop   free (0 running, 0 queued)  Linux x86_64  8 CPUs, load 0.95  memory 3.5 GB free of 9.6 GB  GPU none detected
-  desktop  free (0 running, 0 queued)  Linux x86_64  8 CPUs, load 0.95  memory 3.5 GB free of 9.6 GB  GPU none detected
-  here                                 Linux x86_64  8 CPUs, load 0.95  memory 3.5 GB free of 9.6 GB  GPU none detected
+* laptop   free (0 running, 0 queued)    Linux x86_64  4 CPUs, load 1.81  memory 15.1 GB free of 15.7 GB  GPU none detected  runthere 0.1.6
+    Finished jobs can be removed after 7 days.
+  desktop  free (0 running, 0 queued)    Linux x86_64  4 CPUs, load 1.81  memory 15.1 GB free of 15.7 GB  GPU none detected  runthere 0.1.6
+    Finished jobs can be removed after 7 days.
+  here                                   Linux x86_64  4 CPUs, load 1.81  memory 15.1 GB free of 15.7 GB  GPU none detected  runthere 0.1.6
+For the link speed, tools and upload size of one: runthere check --host NAME
 ```
 
 ```bash

@@ -33,7 +33,7 @@ runthere는 코딩 에이전트가 여러분이 소유한 다른 컴퓨터를 �
 runthere run -o model/ -- python3 train.py
 ```
 
-> **상태:** 버전 0.1.5입니다. 명령어는 앞으로 바뀔 수 있습니다. Linux와 macOS에서 실행되며, Windows 클라이언트를 지원합니다.
+> **상태:** 버전 0.1.6입니다. 명령어는 앞으로 바뀔 수 있습니다. Linux와 macOS에서 실행되며, Windows 클라이언트를 지원합니다.
 
 ![두 개의 터미널: 데스크톱의 runthere serve가 페어링 코드를 표시하고, 노트북에서 runthere pair로 코드를 입력한 뒤 runthere run으로 데스크톱에서 테스트를 실행하고 리포트를 가져옵니다.](https://raw.githubusercontent.com/ApoorvSaxena0109/runthere/main/docs/assets/demo.svg)
 
@@ -85,7 +85,7 @@ runthere serve
 주소와 일회용 페어링 코드가 출력됩니다.
 
 ```text
-runthere 0.1.5 is sharing this machine (laptop)
+runthere 0.1.6 is sharing this machine (laptop)
   address      192.168.1.42   port 7722
   isolation    none: jobs run as you
   fingerprint  0e0f51542e74c985...
@@ -168,9 +168,12 @@ runthere pair --ip 192.168.1.50 --name desktop
 이제 `runthere check`를 실행하면 컴퓨터마다 한 줄씩 표시되어 고를 수 있습니다. (이 예시는 테스트 컴퓨터 한 대의 워커 두 개로 기록해 수치가 같습니다.)
 
 ```text
-* laptop   free (0 running, 0 queued)  Linux x86_64  8 CPUs, load 0.95  memory 3.5 GB free of 9.6 GB  GPU none detected
-  desktop  free (0 running, 0 queued)  Linux x86_64  8 CPUs, load 0.95  memory 3.5 GB free of 9.6 GB  GPU none detected
-  here                                 Linux x86_64  8 CPUs, load 0.95  memory 3.5 GB free of 9.6 GB  GPU none detected
+* laptop   free (0 running, 0 queued)    Linux x86_64  4 CPUs, load 1.81  memory 15.1 GB free of 15.7 GB  GPU none detected  runthere 0.1.6
+    Finished jobs can be removed after 7 days.
+  desktop  free (0 running, 0 queued)    Linux x86_64  4 CPUs, load 1.81  memory 15.1 GB free of 15.7 GB  GPU none detected  runthere 0.1.6
+    Finished jobs can be removed after 7 days.
+  here                                   Linux x86_64  4 CPUs, load 1.81  memory 15.1 GB free of 15.7 GB  GPU none detected  runthere 0.1.6
+For the link speed, tools and upload size of one: runthere check --host NAME
 ```
 
 ```bash

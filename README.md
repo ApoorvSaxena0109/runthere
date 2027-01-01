@@ -45,7 +45,7 @@ It checks what the other computer has, sends the project, waits for the job and 
 
 **Why not `ssh` and `rsync`?** With them, you or your agent write the exclude list, keep the job alive if the connection drops and work out what to copy back. `runthere run` leaves out common secret files by default, queues the job and keeps it running without the connection, and does not overwrite files you edited meanwhile. The worker needs no SSH server.
 
-> **Status:** version 0.1.5; commands may still change. Runs on Linux and macOS, with a Windows client.
+> **Status:** version 0.1.6; commands may still change. Runs on Linux and macOS, with a Windows client.
 
 Only one computer? You can try it on itself in a minute: see the [quick start](#quick-start).
 
@@ -105,7 +105,7 @@ runthere serve
 It prints its address and a one-time pairing code:
 
 ```text
-runthere 0.1.5 is sharing this machine (laptop)
+runthere 0.1.6 is sharing this machine (laptop)
   address      192.168.1.42   port 7722
   isolation    none: jobs run as you
   fingerprint  0e0f51542e74c985...
@@ -167,7 +167,7 @@ Run these on the client, inside your project folder.
 | Compare this machine with the worker | `runthere check` |
 | See your jobs | `runthere jobs` |
 
-- **What is sent:** the current folder; after the first time, only what changed. `.git`, `.hg`, `.svn`, `node_modules`, virtual environments (including folders containing `pyvenv.cfg` or a `conda-meta/` directory), caches, `.ssh`, `.aws` and files named `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`, `*.p12`, `*.pfx`, `*.ppk`, `.netrc`, `.npmrc` or `.pypirc` are left out. Other secret or key files are uploaded unless listed in a `.runthereignore` file.
+- **What is sent:** the current folder; after the first time, only what changed. `.git`, `.hg`, `.svn`, `node_modules`, virtual environments (including folders containing `pyvenv.cfg` or a `conda-meta/` directory), caches, `.ssh`, `.aws` and files named `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`, `*.p12`, `*.pfx`, `*.ppk`, `*.jks`, `*.keystore`, `.netrc`, `.npmrc`, `.pypirc`, `.pgpass` or `.git-credentials` are left out. Other secret or key files are uploaded unless listed in a `.runthereignore` file.
 - **What comes back:** only what you ask for. A file you have changed yourself in the meantime is not overwritten.
 - **Software:** jobs use what is installed on the worker, and runthere installs nothing. `node_modules` and virtual environments are not sent, so the job installs the project's packages, e.g. `runthere run --workspace -- sh -c 'npm install && npm test'`. For Python, activate an environment *before* `runthere serve`, or [use Docker](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#run-jobs-in-docker).
 - **Ctrl+C** cancels the job, and says so if the worker cannot be reached to do it. A lost connection does not.
@@ -189,9 +189,12 @@ Pairings are saved per computer, so each computer that sends work, such as each 
 `runthere check` now shows one line for each, so you can pick. (This example comes from two workers on one test computer, so the figures match.)
 
 ```text
-* laptop   free (0 running, 0 queued)  Linux x86_64  8 CPUs, load 0.95  memory 3.5 GB free of 9.6 GB  GPU none detected
-  desktop  free (0 running, 0 queued)  Linux x86_64  8 CPUs, load 0.95  memory 3.5 GB free of 9.6 GB  GPU none detected
-  here                                 Linux x86_64  8 CPUs, load 0.95  memory 3.5 GB free of 9.6 GB  GPU none detected
+* laptop   free (0 running, 0 queued)    Linux x86_64  4 CPUs, load 1.81  memory 15.1 GB free of 15.7 GB  GPU none detected  runthere 0.1.6
+    Finished jobs can be removed after 7 days.
+  desktop  free (0 running, 0 queued)    Linux x86_64  4 CPUs, load 1.81  memory 15.1 GB free of 15.7 GB  GPU none detected  runthere 0.1.6
+    Finished jobs can be removed after 7 days.
+  here                                   Linux x86_64  4 CPUs, load 1.81  memory 15.1 GB free of 15.7 GB  GPU none detected  runthere 0.1.6
+For the link speed, tools and upload size of one: runthere check --host NAME
 ```
 
 ```bash
