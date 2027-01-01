@@ -184,7 +184,9 @@ class ReplacedWorkerTests(WorkerCase):
                          "After `runthere worker reset` there is nothing to revoke"):
             self.assertIn(expected, second)
         self.assertNotIn("rt_", second)
-        self.assertNotIn("revoke", self.pair_as_box(other))  # the same machine again
+        again = self.pair_as_box(other)  # the same machine again: no other certificate to say
+        self.assertNotIn("another certificate", again)
+        self.assertIn("earlier token", again)
 
     def pair_again(self, server) -> str:
         """As the certificate error leads to: `pair` with what `serve` shows, and no name."""

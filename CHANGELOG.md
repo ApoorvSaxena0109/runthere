@@ -28,6 +28,11 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 - `run` says which files it sent although their names look like secrets (`credentials.json`, `api_key.txt`, ...) and how to keep them off the worker, and it lists every skipped file up to 20 instead of "and 1 more". `.git-credentials`, `.pgpass`, `*.jks` and `*.keystore` are left out by default too.
 - The worker's certificate and key are written whole, the certificate last, and a damaged or mismatched pair is named instead of failing with a traceback on every start. A job whose log cannot be opened no longer leaks a file descriptor, and the event log keeps three older files instead of one.
 - The line printed by `run` no longer suggests `wait` after Ctrl+C; it says the job keeps running if the connection drops and that Ctrl+C cancels it.
+- With `--max-job-disk-mb`, a job in a retained workspace (`run --workspace`) is measured by what it adds, not by what earlier jobs left there; before, a workspace that had grown past the limit made every later job fail.
+- `runthere jobs` lists the newest 20 jobs and every unfinished one, as `--json` already did, and says how many older ones are left out; `-n N` still picks the count.
+- Pairing a worker again says that the earlier token still works and how to revoke it.
+- `runthere service` waits 45 seconds, not 30, for a stop, restart or removal, because the unit may take its whole 30-second grace period to end a job.
+- In a pipe or under an agent, `run` and `pull` print a plain progress line every 15 seconds once a transfer has lasted 10 seconds, so that a large upload is not mistaken for a hang; a terminal still gets its live line.
 
 ### Added
 

@@ -722,6 +722,8 @@ class JobManager:
                 work = self._prepare_workspace(job)
             argv, environment = self._command(job, work)
             log_path = directory / "output.log"
+            # Before the job can add to it.
+            already = self._already_there(work) if work != directory / "work" else None
             with open(log_path, "ab") as log:
                 reading, writing = os.pipe() if self.limits.log_mb else (None, None)
                 try:
@@ -745,7 +747,7 @@ class JobManager:
                 bounds.lower_priority(process.pid, self.limits.nice)
                 with contextlib.suppress(OSError):  # for finding it again after a crash
                     self._update(job, pid=process.pid, born=processes.started(process.pid))
-                outcome = self._supervise(job, process, stopped, work)
+                outcome = self._supervise(job, process, stopped, work, already)
             finally:
                 try:
                     left_running = self._clean_up(job, process)
@@ -821,10 +823,19 @@ class JobManager:
         except Exception:  # whatever the job left behind, its outcome stands
             return None
 
+    def _already_there(self, work: Path) -> int | None:
+        """What a retained workspace holds before its job starts: for the size limit only what
+        the job adds counts, or one big leftover would stop every later job. None for a fresh
+        folder, which holds only what was uploaded."""
+        if not self.limits.job_disk_mb:
+            return None
+        return bounds.folder_bytes(work, stop=lambda: self.closing)
+
     def _supervise(self, job: dict, process: subprocess.Popen, stopped: list,
-                   work: Path) -> str | None:
+                   work: Path, already: int | None = None) -> str | None:
         """Wait for the job, stopping it if asked to or past a limit. Returns why it
-        was stopped, and adds what to tell about a limit to `stopped`."""
+        was stopped, and adds what to tell about a limit to `stopped`. `already` is what a
+        retained workspace held when the job started."""
         allowed, most = job["timeout"], self.limits.max_timeout
         capped = bool(most) and (not allowed or most < allowed)
         allowed = most if capped else allowed
@@ -866,10 +877,13 @@ class JobManager:
                 check_size = time.monotonic() + max(DISK_SECONDS, 20 * (time.monotonic() - began))
                 if interrupted():
                     continue  # the loop handles why; a partial total says nothing about the limit
-                if used > self.limits.job_disk_mb << 20:
+                grown = max(0, used - (already or 0))
+                if grown > self.limits.job_disk_mb << 20:
                     outcome = "failed"
-                    stopped.append(f"stopped: the job's folder took {used >> 20} MB, over the "
-                                   f"{self.limits.job_disk_mb} MB the worker's owner allows")
+                    verb = "took" if already is None else "grew by"
+                    stopped.append(f"stopped: the job's folder {verb} "
+                                   f"{grown >> 20} MB, over the {self.limits.job_disk_mb} MB the "
+                                   "worker's owner allows")
             if outcome:
                 self._terminate(job, process)
                 return outcome

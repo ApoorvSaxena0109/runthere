@@ -14,7 +14,7 @@ from unittest import mock
 
 from workercase import WorkerCase
 
-from runthere import RunthereError, check, cli, jobs, limits, service
+from runthere import RunthereError, check, cli, jobs, limits, service, workspace
 from runthere.limits import Limits
 
 PYTHON = sys.executable
@@ -178,6 +178,36 @@ class DiskTests(JobCase):
         code = "open('big', 'wb').write(b'x' * (4 << 20)); import time; time.sleep(30)"
         job, log = self.run_job([PYTHON, "-c", code])
         self.assertEqual(job["state"], "failed")
+        self.assertIn(b"over the 2 MB", log)
+
+    def workspace_job(self, worker, code):
+        """One job in the computer's retained workspace: the same client, so the same folder."""
+        job = worker.submit(self.project, [PYTHON, "-c", code], keep_workspace=True).job
+        job = self.wait(worker, job["id"])
+        return job, self.log(job)
+
+    @unittest.skipUnless(workspace.supported(), "the worker needs Linux or macOS")
+    def test_what_earlier_jobs_left_in_a_workspace_does_not_count(self):
+        worker = self.worker()
+        for name in ("one", "two"):  # each is under the limit, together they are over it
+            job, log = self.workspace_job(
+                worker, f"open('{name}', 'wb').write(b'x' * (3 << 19))")
+            self.assertEqual(job["state"], "succeeded", log)
+        # The workspace now holds more than the 2 MB limit; a job that adds nothing still runs.
+        job, log = self.workspace_job(worker, "import os, time; time.sleep(1.5); "
+                                              "print(sorted(os.listdir('.')))")
+        self.assertEqual(job["state"], "succeeded", log)
+        self.assertIn(b"'one'", log)  # it did run in the workspace the others filled
+
+    @unittest.skipUnless(workspace.supported(), "the worker needs Linux or macOS")
+    def test_a_job_in_a_workspace_is_stopped_for_what_it_adds(self):
+        worker = self.worker()
+        for name in ("one", "two"):
+            self.workspace_job(worker, f"open('{name}', 'wb').write(b'x' * (3 << 19))")
+        job, log = self.workspace_job(
+            worker, "open('three', 'wb').write(b'x' * (4 << 20)); import time; time.sleep(30)")
+        self.assertEqual(job["state"], "failed")
+        self.assertIn(b"grew by", log)
         self.assertIn(b"over the 2 MB", log)
 
     def test_a_scan_of_the_folder_does_not_hold_up_a_cancel(self):
