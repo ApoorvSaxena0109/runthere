@@ -57,6 +57,7 @@ class ShownVersionTests(unittest.TestCase):
     def test_the_version_in_sample_output(self):
         paths = [ROOT / "README.md", *ROOT.glob("i18n/README.*.md"),
                  ROOT / "docs" / "assets" / "demo.svg",
+                 ROOT / "docs" / "assets" / "demo-tailscale.svg",
                  ROOT / "examples" / "several-workers" / "README.md",
                  # Not part of the sdist.
                  *ROOT.glob("website/demo/*.txt"),

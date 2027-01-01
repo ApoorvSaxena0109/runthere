@@ -1,0 +1,425 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="986" viewBox="0 0 860 986" xml:space="preserve" role="img" aria-labelledby="t d">
+<title id="t">runthere over Tailscale: run the tests on a MacBook</title>
+<desc id="d">On a Linux computer, the tests pass. runthere check compares it with a MacBook reached over Tailscale. runthere run sends the project, runs the same tests on the MacBook, and brings test-report.txt back.</desc>
+<style>
+text{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono','Liberation Mono',monospace;font-size:12px;white-space:pre}
+@keyframes k1{0%,0.026%{opacity:0}0.027%{opacity:1}4.479%{opacity:1}4.480%{opacity:0}100%{opacity:0}}.k1{animation:k1 27.0s linear infinite}
+@keyframes k2{0%,4.479%{opacity:0}4.480%{opacity:1}4.668%{opacity:1}4.669%{opacity:0}100%{opacity:0}}.k2{animation:k2 27.0s linear infinite}
+@keyframes k3{0%,4.668%{opacity:0}4.669%{opacity:1}5.224%{opacity:1}5.225%{opacity:0}100%{opacity:0}}.k3{animation:k3 27.0s linear infinite}
+@keyframes k4{0%,5.224%{opacity:0}5.225%{opacity:1}5.413%{opacity:1}5.414%{opacity:0}100%{opacity:0}}.k4{animation:k4 27.0s linear infinite}
+@keyframes k5{0%,5.413%{opacity:0}5.414%{opacity:1}5.598%{opacity:1}5.599%{opacity:0}100%{opacity:0}}.k5{animation:k5 27.0s linear infinite}
+@keyframes k6{0%,5.598%{opacity:0}5.599%{opacity:1}5.784%{opacity:1}5.785%{opacity:0}100%{opacity:0}}.k6{animation:k6 27.0s linear infinite}
+@keyframes k7{0%,5.784%{opacity:0}5.785%{opacity:1}5.973%{opacity:1}5.974%{opacity:0}100%{opacity:0}}.k7{animation:k7 27.0s linear infinite}
+@keyframes k8{0%,5.973%{opacity:0}5.974%{opacity:1}6.158%{opacity:1}6.159%{opacity:0}100%{opacity:0}}.k8{animation:k8 27.0s linear infinite}
+@keyframes k9{0%,6.158%{opacity:0}6.159%{opacity:1}6.343%{opacity:1}6.344%{opacity:0}100%{opacity:0}}.k9{animation:k9 27.0s linear infinite}
+@keyframes k10{0%,6.343%{opacity:0}6.344%{opacity:1}6.903%{opacity:1}6.904%{opacity:0}100%{opacity:0}}.k10{animation:k10 27.0s linear infinite}
+@keyframes k11{0%,6.903%{opacity:0}6.904%{opacity:1}7.088%{opacity:1}7.089%{opacity:0}100%{opacity:0}}.k11{animation:k11 27.0s linear infinite}
+@keyframes k12{0%,7.088%{opacity:0}7.089%{opacity:1}7.647%{opacity:1}7.648%{opacity:0}100%{opacity:0}}.k12{animation:k12 27.0s linear infinite}
+@keyframes k13{0%,7.647%{opacity:0}7.648%{opacity:1}7.833%{opacity:1}7.834%{opacity:0}100%{opacity:0}}.k13{animation:k13 27.0s linear infinite}
+@keyframes k14{0%,7.833%{opacity:0}7.834%{opacity:1}100%{opacity:1}}.k14{animation:k14 27.0s linear infinite}
+@keyframes k15{0%,9.333%{opacity:0}9.334%{opacity:1}100%{opacity:1}}.k15{animation:k15 27.0s linear infinite}
+@keyframes k16{0%,9.337%{opacity:0}9.338%{opacity:1}13.053%{opacity:1}13.054%{opacity:0}100%{opacity:0}}.k16{animation:k16 27.0s linear infinite}
+@keyframes k17{0%,13.053%{opacity:0}13.054%{opacity:1}13.238%{opacity:1}13.239%{opacity:0}100%{opacity:0}}.k17{animation:k17 27.0s linear infinite}
+@keyframes k18{0%,13.238%{opacity:0}13.239%{opacity:1}13.423%{opacity:1}13.424%{opacity:0}100%{opacity:0}}.k18{animation:k18 27.0s linear infinite}
+@keyframes k19{0%,13.423%{opacity:0}13.424%{opacity:1}13.612%{opacity:1}13.613%{opacity:0}100%{opacity:0}}.k19{animation:k19 27.0s linear infinite}
+@keyframes k20{0%,13.612%{opacity:0}13.613%{opacity:1}13.798%{opacity:1}13.799%{opacity:0}100%{opacity:0}}.k20{animation:k20 27.0s linear infinite}
+@keyframes k21{0%,13.798%{opacity:0}13.799%{opacity:1}13.983%{opacity:1}13.984%{opacity:0}100%{opacity:0}}.k21{animation:k21 27.0s linear infinite}
+@keyframes k22{0%,13.983%{opacity:0}13.984%{opacity:1}14.172%{opacity:1}14.173%{opacity:0}100%{opacity:0}}.k22{animation:k22 27.0s linear infinite}
+@keyframes k23{0%,14.172%{opacity:0}14.173%{opacity:1}14.731%{opacity:1}14.732%{opacity:0}100%{opacity:0}}.k23{animation:k23 27.0s linear infinite}
+@keyframes k24{0%,14.731%{opacity:0}14.732%{opacity:1}14.917%{opacity:1}14.918%{opacity:0}100%{opacity:0}}.k24{animation:k24 27.0s linear infinite}
+@keyframes k25{0%,14.917%{opacity:0}14.918%{opacity:1}15.476%{opacity:1}15.477%{opacity:0}100%{opacity:0}}.k25{animation:k25 27.0s linear infinite}
+@keyframes k26{0%,15.476%{opacity:0}15.477%{opacity:1}15.665%{opacity:1}15.666%{opacity:0}100%{opacity:0}}.k26{animation:k26 27.0s linear infinite}
+@keyframes k27{0%,15.665%{opacity:0}15.666%{opacity:1}15.850%{opacity:1}15.851%{opacity:0}100%{opacity:0}}.k27{animation:k27 27.0s linear infinite}
+@keyframes k28{0%,15.850%{opacity:0}15.851%{opacity:1}16.039%{opacity:1}16.040%{opacity:0}100%{opacity:0}}.k28{animation:k28 27.0s linear infinite}
+@keyframes k29{0%,16.039%{opacity:0}16.040%{opacity:1}16.225%{opacity:1}16.226%{opacity:0}100%{opacity:0}}.k29{animation:k29 27.0s linear infinite}
+@keyframes k30{0%,16.225%{opacity:0}16.226%{opacity:1}16.413%{opacity:1}16.414%{opacity:0}100%{opacity:0}}.k30{animation:k30 27.0s linear infinite}
+@keyframes k31{0%,16.413%{opacity:0}16.414%{opacity:1}16.599%{opacity:1}16.600%{opacity:0}100%{opacity:0}}.k31{animation:k31 27.0s linear infinite}
+@keyframes k32{0%,16.599%{opacity:0}16.600%{opacity:1}16.788%{opacity:1}16.789%{opacity:0}100%{opacity:0}}.k32{animation:k32 27.0s linear infinite}
+@keyframes k33{0%,16.788%{opacity:0}16.789%{opacity:1}17.347%{opacity:1}17.348%{opacity:0}100%{opacity:0}}.k33{animation:k33 27.0s linear infinite}
+@keyframes k34{0%,17.347%{opacity:0}17.348%{opacity:1}17.532%{opacity:1}17.533%{opacity:0}100%{opacity:0}}.k34{animation:k34 27.0s linear infinite}
+@keyframes k35{0%,17.532%{opacity:0}17.533%{opacity:1}17.721%{opacity:1}17.722%{opacity:0}100%{opacity:0}}.k35{animation:k35 27.0s linear infinite}
+@keyframes k36{0%,17.721%{opacity:0}17.722%{opacity:1}17.907%{opacity:1}17.908%{opacity:0}100%{opacity:0}}.k36{animation:k36 27.0s linear infinite}
+@keyframes k37{0%,17.907%{opacity:0}17.908%{opacity:1}18.470%{opacity:1}18.471%{opacity:0}100%{opacity:0}}.k37{animation:k37 27.0s linear infinite}
+@keyframes k38{0%,18.470%{opacity:0}18.471%{opacity:1}19.029%{opacity:1}19.030%{opacity:0}100%{opacity:0}}.k38{animation:k38 27.0s linear infinite}
+@keyframes k39{0%,19.029%{opacity:0}19.030%{opacity:1}19.215%{opacity:1}19.216%{opacity:0}100%{opacity:0}}.k39{animation:k39 27.0s linear infinite}
+@keyframes k40{0%,19.215%{opacity:0}19.216%{opacity:1}19.403%{opacity:1}19.404%{opacity:0}100%{opacity:0}}.k40{animation:k40 27.0s linear infinite}
+@keyframes k41{0%,19.403%{opacity:0}19.404%{opacity:1}19.589%{opacity:1}19.590%{opacity:0}100%{opacity:0}}.k41{animation:k41 27.0s linear infinite}
+@keyframes k42{0%,19.589%{opacity:0}19.590%{opacity:1}20.148%{opacity:1}20.149%{opacity:0}100%{opacity:0}}.k42{animation:k42 27.0s linear infinite}
+@keyframes k43{0%,20.148%{opacity:0}20.149%{opacity:1}20.337%{opacity:1}20.338%{opacity:0}100%{opacity:0}}.k43{animation:k43 27.0s linear infinite}
+@keyframes k44{0%,20.337%{opacity:0}20.338%{opacity:1}100%{opacity:1}}.k44{animation:k44 27.0s linear infinite}
+@keyframes k45{0%,22.041%{opacity:0}22.042%{opacity:1}100%{opacity:1}}.k45{animation:k45 27.0s linear infinite}
+@keyframes k46{0%,22.041%{opacity:0}22.042%{opacity:1}100%{opacity:1}}.k46{animation:k46 27.0s linear infinite}
+@keyframes k47{0%,22.045%{opacity:0}22.046%{opacity:1}26.321%{opacity:1}26.322%{opacity:0}100%{opacity:0}}.k47{animation:k47 27.0s linear infinite}
+@keyframes k48{0%,26.321%{opacity:0}26.322%{opacity:1}26.506%{opacity:1}26.507%{opacity:0}100%{opacity:0}}.k48{animation:k48 27.0s linear infinite}
+@keyframes k49{0%,26.506%{opacity:0}26.507%{opacity:1}26.695%{opacity:1}26.696%{opacity:0}100%{opacity:0}}.k49{animation:k49 27.0s linear infinite}
+@keyframes k50{0%,26.695%{opacity:0}26.696%{opacity:1}26.880%{opacity:1}26.881%{opacity:0}100%{opacity:0}}.k50{animation:k50 27.0s linear infinite}
+@keyframes k51{0%,26.880%{opacity:0}26.881%{opacity:1}27.069%{opacity:1}27.070%{opacity:0}100%{opacity:0}}.k51{animation:k51 27.0s linear infinite}
+@keyframes k52{0%,27.069%{opacity:0}27.070%{opacity:1}27.255%{opacity:1}27.256%{opacity:0}100%{opacity:0}}.k52{animation:k52 27.0s linear infinite}
+@keyframes k53{0%,27.255%{opacity:0}27.256%{opacity:1}27.443%{opacity:1}27.444%{opacity:0}100%{opacity:0}}.k53{animation:k53 27.0s linear infinite}
+@keyframes k54{0%,27.443%{opacity:0}27.444%{opacity:1}27.629%{opacity:1}27.630%{opacity:0}100%{opacity:0}}.k54{animation:k54 27.0s linear infinite}
+@keyframes k55{0%,27.629%{opacity:0}27.630%{opacity:1}28.188%{opacity:1}28.189%{opacity:0}100%{opacity:0}}.k55{animation:k55 27.0s linear infinite}
+@keyframes k56{0%,28.188%{opacity:0}28.189%{opacity:1}28.373%{opacity:1}28.374%{opacity:0}100%{opacity:0}}.k56{animation:k56 27.0s linear infinite}
+@keyframes k57{0%,28.373%{opacity:0}28.374%{opacity:1}28.562%{opacity:1}28.563%{opacity:0}100%{opacity:0}}.k57{animation:k57 27.0s linear infinite}
+@keyframes k58{0%,28.562%{opacity:0}28.563%{opacity:1}28.751%{opacity:1}28.752%{opacity:0}100%{opacity:0}}.k58{animation:k58 27.0s linear infinite}
+@keyframes k59{0%,28.751%{opacity:0}28.752%{opacity:1}28.937%{opacity:1}28.938%{opacity:0}100%{opacity:0}}.k59{animation:k59 27.0s linear infinite}
+@keyframes k60{0%,28.937%{opacity:0}28.938%{opacity:1}100%{opacity:1}}.k60{animation:k60 27.0s linear infinite}
+@keyframes k61{0%,35.239%{opacity:0}35.240%{opacity:1}100%{opacity:1}}.k61{animation:k61 27.0s linear infinite}
+@keyframes k62{0%,35.239%{opacity:0}35.240%{opacity:1}100%{opacity:1}}.k62{animation:k62 27.0s linear infinite}
+@keyframes k63{0%,35.239%{opacity:0}35.240%{opacity:1}100%{opacity:1}}.k63{animation:k63 27.0s linear infinite}
+@keyframes k64{0%,35.239%{opacity:0}35.240%{opacity:1}100%{opacity:1}}.k64{animation:k64 27.0s linear infinite}
+@keyframes k65{0%,35.239%{opacity:0}35.240%{opacity:1}100%{opacity:1}}.k65{animation:k65 27.0s linear infinite}
+@keyframes k66{0%,35.239%{opacity:0}35.240%{opacity:1}100%{opacity:1}}.k66{animation:k66 27.0s linear infinite}
+@keyframes k67{0%,35.239%{opacity:0}35.240%{opacity:1}100%{opacity:1}}.k67{animation:k67 27.0s linear infinite}
+@keyframes k68{0%,35.239%{opacity:0}35.240%{opacity:1}100%{opacity:1}}.k68{animation:k68 27.0s linear infinite}
+@keyframes k69{0%,35.239%{opacity:0}35.240%{opacity:1}100%{opacity:1}}.k69{animation:k69 27.0s linear infinite}
+@keyframes k70{0%,35.239%{opacity:0}35.240%{opacity:1}100%{opacity:1}}.k70{animation:k70 27.0s linear infinite}
+@keyframes k71{0%,35.239%{opacity:0}35.240%{opacity:1}100%{opacity:1}}.k71{animation:k71 27.0s linear infinite}
+@keyframes k72{0%,35.239%{opacity:0}35.240%{opacity:1}100%{opacity:1}}.k72{animation:k72 27.0s linear infinite}
+@keyframes k73{0%,35.239%{opacity:0}35.240%{opacity:1}100%{opacity:1}}.k73{animation:k73 27.0s linear infinite}
+@keyframes k74{0%,35.239%{opacity:0}35.240%{opacity:1}100%{opacity:1}}.k74{animation:k74 27.0s linear infinite}
+@keyframes k75{0%,35.239%{opacity:0}35.240%{opacity:1}100%{opacity:1}}.k75{animation:k75 27.0s linear infinite}
+@keyframes k76{0%,35.239%{opacity:0}35.240%{opacity:1}100%{opacity:1}}.k76{animation:k76 27.0s linear infinite}
+@keyframes k77{0%,35.239%{opacity:0}35.240%{opacity:1}100%{opacity:1}}.k77{animation:k77 27.0s linear infinite}
+@keyframes k78{0%,35.239%{opacity:0}35.240%{opacity:1}100%{opacity:1}}.k78{animation:k78 27.0s linear infinite}
+@keyframes k79{0%,35.239%{opacity:0}35.240%{opacity:1}100%{opacity:1}}.k79{animation:k79 27.0s linear infinite}
+@keyframes k80{0%,35.239%{opacity:0}35.240%{opacity:1}100%{opacity:1}}.k80{animation:k80 27.0s linear infinite}
+@keyframes k81{0%,35.239%{opacity:0}35.240%{opacity:1}100%{opacity:1}}.k81{animation:k81 27.0s linear infinite}
+@keyframes k82{0%,35.239%{opacity:0}35.240%{opacity:1}100%{opacity:1}}.k82{animation:k82 27.0s linear infinite}
+@keyframes k83{0%,35.239%{opacity:0}35.240%{opacity:1}100%{opacity:1}}.k83{animation:k83 27.0s linear infinite}
+@keyframes k84{0%,35.239%{opacity:0}35.240%{opacity:1}100%{opacity:1}}.k84{animation:k84 27.0s linear infinite}
+@keyframes k85{0%,35.239%{opacity:0}35.240%{opacity:1}100%{opacity:1}}.k85{animation:k85 27.0s linear infinite}
+@keyframes k86{0%,35.391%{opacity:0}35.392%{opacity:1}40.207%{opacity:1}40.208%{opacity:0}100%{opacity:0}}.k86{animation:k86 27.0s linear infinite}
+@keyframes k87{0%,40.207%{opacity:0}40.208%{opacity:1}40.393%{opacity:1}40.394%{opacity:0}100%{opacity:0}}.k87{animation:k87 27.0s linear infinite}
+@keyframes k88{0%,40.393%{opacity:0}40.394%{opacity:1}40.582%{opacity:1}40.583%{opacity:0}100%{opacity:0}}.k88{animation:k88 27.0s linear infinite}
+@keyframes k89{0%,40.582%{opacity:0}40.583%{opacity:1}40.767%{opacity:1}40.768%{opacity:0}100%{opacity:0}}.k89{animation:k89 27.0s linear infinite}
+@keyframes k90{0%,40.767%{opacity:0}40.768%{opacity:1}40.952%{opacity:1}40.953%{opacity:0}100%{opacity:0}}.k90{animation:k90 27.0s linear infinite}
+@keyframes k91{0%,40.952%{opacity:0}40.953%{opacity:1}41.141%{opacity:1}41.142%{opacity:0}100%{opacity:0}}.k91{animation:k91 27.0s linear infinite}
+@keyframes k92{0%,41.141%{opacity:0}41.142%{opacity:1}41.326%{opacity:1}41.327%{opacity:0}100%{opacity:0}}.k92{animation:k92 27.0s linear infinite}
+@keyframes k93{0%,41.326%{opacity:0}41.327%{opacity:1}41.512%{opacity:1}41.513%{opacity:0}100%{opacity:0}}.k93{animation:k93 27.0s linear infinite}
+@keyframes k94{0%,41.512%{opacity:0}41.513%{opacity:1}42.071%{opacity:1}42.072%{opacity:0}100%{opacity:0}}.k94{animation:k94 27.0s linear infinite}
+@keyframes k95{0%,42.071%{opacity:0}42.072%{opacity:1}42.260%{opacity:1}42.261%{opacity:0}100%{opacity:0}}.k95{animation:k95 27.0s linear infinite}
+@keyframes k96{0%,42.260%{opacity:0}42.261%{opacity:1}42.445%{opacity:1}42.446%{opacity:0}100%{opacity:0}}.k96{animation:k96 27.0s linear infinite}
+@keyframes k97{0%,42.445%{opacity:0}42.446%{opacity:1}43.009%{opacity:1}43.010%{opacity:0}100%{opacity:0}}.k97{animation:k97 27.0s linear infinite}
+@keyframes k98{0%,43.009%{opacity:0}43.010%{opacity:1}43.194%{opacity:1}43.195%{opacity:0}100%{opacity:0}}.k98{animation:k98 27.0s linear infinite}
+@keyframes k99{0%,43.194%{opacity:0}43.195%{opacity:1}43.753%{opacity:1}43.754%{opacity:0}100%{opacity:0}}.k99{animation:k99 27.0s linear infinite}
+@keyframes k100{0%,43.753%{opacity:0}43.754%{opacity:1}43.938%{opacity:1}43.939%{opacity:0}100%{opacity:0}}.k100{animation:k100 27.0s linear infinite}
+@keyframes k101{0%,43.938%{opacity:0}43.939%{opacity:1}44.127%{opacity:1}44.128%{opacity:0}100%{opacity:0}}.k101{animation:k101 27.0s linear infinite}
+@keyframes k102{0%,44.127%{opacity:0}44.128%{opacity:1}44.313%{opacity:1}44.314%{opacity:0}100%{opacity:0}}.k102{animation:k102 27.0s linear infinite}
+@keyframes k103{0%,44.313%{opacity:0}44.314%{opacity:1}44.502%{opacity:1}44.503%{opacity:0}100%{opacity:0}}.k103{animation:k103 27.0s linear infinite}
+@keyframes k104{0%,44.502%{opacity:0}44.503%{opacity:1}44.687%{opacity:1}44.688%{opacity:0}100%{opacity:0}}.k104{animation:k104 27.0s linear infinite}
+@keyframes k105{0%,44.687%{opacity:0}44.688%{opacity:1}44.876%{opacity:1}44.877%{opacity:0}100%{opacity:0}}.k105{animation:k105 27.0s linear infinite}
+@keyframes k106{0%,44.876%{opacity:0}44.877%{opacity:1}45.061%{opacity:1}45.062%{opacity:0}100%{opacity:0}}.k106{animation:k106 27.0s linear infinite}
+@keyframes k107{0%,45.061%{opacity:0}45.062%{opacity:1}45.246%{opacity:1}45.247%{opacity:0}100%{opacity:0}}.k107{animation:k107 27.0s linear infinite}
+@keyframes k108{0%,45.246%{opacity:0}45.247%{opacity:1}45.435%{opacity:1}45.436%{opacity:0}100%{opacity:0}}.k108{animation:k108 27.0s linear infinite}
+@keyframes k109{0%,45.435%{opacity:0}45.436%{opacity:1}45.621%{opacity:1}45.622%{opacity:0}100%{opacity:0}}.k109{animation:k109 27.0s linear infinite}
+@keyframes k110{0%,45.621%{opacity:0}45.622%{opacity:1}45.810%{opacity:1}45.811%{opacity:0}100%{opacity:0}}.k110{animation:k110 27.0s linear infinite}
+@keyframes k111{0%,45.810%{opacity:0}45.811%{opacity:1}45.995%{opacity:1}45.996%{opacity:0}100%{opacity:0}}.k111{animation:k111 27.0s linear infinite}
+@keyframes k112{0%,45.995%{opacity:0}45.996%{opacity:1}46.180%{opacity:1}46.181%{opacity:0}100%{opacity:0}}.k112{animation:k112 27.0s linear infinite}
+@keyframes k113{0%,46.180%{opacity:0}46.181%{opacity:1}46.369%{opacity:1}46.370%{opacity:0}100%{opacity:0}}.k113{animation:k113 27.0s linear infinite}
+@keyframes k114{0%,46.369%{opacity:0}46.370%{opacity:1}46.928%{opacity:1}46.929%{opacity:0}100%{opacity:0}}.k114{animation:k114 27.0s linear infinite}
+@keyframes k115{0%,46.928%{opacity:0}46.929%{opacity:1}47.114%{opacity:1}47.115%{opacity:0}100%{opacity:0}}.k115{animation:k115 27.0s linear infinite}
+@keyframes k116{0%,47.114%{opacity:0}47.115%{opacity:1}47.673%{opacity:1}47.674%{opacity:0}100%{opacity:0}}.k116{animation:k116 27.0s linear infinite}
+@keyframes k117{0%,47.673%{opacity:0}47.674%{opacity:1}47.858%{opacity:1}47.859%{opacity:0}100%{opacity:0}}.k117{animation:k117 27.0s linear infinite}
+@keyframes k118{0%,47.858%{opacity:0}47.859%{opacity:1}48.418%{opacity:1}48.419%{opacity:0}100%{opacity:0}}.k118{animation:k118 27.0s linear infinite}
+@keyframes k119{0%,48.418%{opacity:0}48.419%{opacity:1}48.607%{opacity:1}48.608%{opacity:0}100%{opacity:0}}.k119{animation:k119 27.0s linear infinite}
+@keyframes k120{0%,48.607%{opacity:0}48.608%{opacity:1}49.166%{opacity:1}49.167%{opacity:0}100%{opacity:0}}.k120{animation:k120 27.0s linear infinite}
+@keyframes k121{0%,49.166%{opacity:0}49.167%{opacity:1}49.352%{opacity:1}49.353%{opacity:0}100%{opacity:0}}.k121{animation:k121 27.0s linear infinite}
+@keyframes k122{0%,49.352%{opacity:0}49.353%{opacity:1}49.537%{opacity:1}49.538%{opacity:0}100%{opacity:0}}.k122{animation:k122 27.0s linear infinite}
+@keyframes k123{0%,49.537%{opacity:0}49.538%{opacity:1}49.726%{opacity:1}49.727%{opacity:0}100%{opacity:0}}.k123{animation:k123 27.0s linear infinite}
+@keyframes k124{0%,49.726%{opacity:0}49.727%{opacity:1}49.911%{opacity:1}49.912%{opacity:0}100%{opacity:0}}.k124{animation:k124 27.0s linear infinite}
+@keyframes k125{0%,49.911%{opacity:0}49.912%{opacity:1}50.100%{opacity:1}50.101%{opacity:0}100%{opacity:0}}.k125{animation:k125 27.0s linear infinite}
+@keyframes k126{0%,50.100%{opacity:0}50.101%{opacity:1}50.285%{opacity:1}50.286%{opacity:0}100%{opacity:0}}.k126{animation:k126 27.0s linear infinite}
+@keyframes k127{0%,50.285%{opacity:0}50.286%{opacity:1}50.474%{opacity:1}50.475%{opacity:0}100%{opacity:0}}.k127{animation:k127 27.0s linear infinite}
+@keyframes k128{0%,50.474%{opacity:0}50.475%{opacity:1}51.030%{opacity:1}51.031%{opacity:0}100%{opacity:0}}.k128{animation:k128 27.0s linear infinite}
+@keyframes k129{0%,51.030%{opacity:0}51.031%{opacity:1}51.219%{opacity:1}51.220%{opacity:0}100%{opacity:0}}.k129{animation:k129 27.0s linear infinite}
+@keyframes k130{0%,51.219%{opacity:0}51.220%{opacity:1}51.778%{opacity:1}51.779%{opacity:0}100%{opacity:0}}.k130{animation:k130 27.0s linear infinite}
+@keyframes k131{0%,51.778%{opacity:0}51.779%{opacity:1}51.964%{opacity:1}51.965%{opacity:0}100%{opacity:0}}.k131{animation:k131 27.0s linear infinite}
+@keyframes k132{0%,51.964%{opacity:0}51.965%{opacity:1}52.153%{opacity:1}52.154%{opacity:0}100%{opacity:0}}.k132{animation:k132 27.0s linear infinite}
+@keyframes k133{0%,52.153%{opacity:0}52.154%{opacity:1}52.338%{opacity:1}52.339%{opacity:0}100%{opacity:0}}.k133{animation:k133 27.0s linear infinite}
+@keyframes k134{0%,52.338%{opacity:0}52.339%{opacity:1}52.523%{opacity:1}52.524%{opacity:0}100%{opacity:0}}.k134{animation:k134 27.0s linear infinite}
+@keyframes k135{0%,52.523%{opacity:0}52.524%{opacity:1}52.712%{opacity:1}52.713%{opacity:0}100%{opacity:0}}.k135{animation:k135 27.0s linear infinite}
+@keyframes k136{0%,52.712%{opacity:0}52.713%{opacity:1}52.901%{opacity:1}52.902%{opacity:0}100%{opacity:0}}.k136{animation:k136 27.0s linear infinite}
+@keyframes k137{0%,52.901%{opacity:0}52.902%{opacity:1}53.086%{opacity:1}53.087%{opacity:0}100%{opacity:0}}.k137{animation:k137 27.0s linear infinite}
+@keyframes k138{0%,53.086%{opacity:0}53.087%{opacity:1}53.646%{opacity:1}53.647%{opacity:0}100%{opacity:0}}.k138{animation:k138 27.0s linear infinite}
+@keyframes k139{0%,53.646%{opacity:0}53.647%{opacity:1}53.831%{opacity:1}53.832%{opacity:0}100%{opacity:0}}.k139{animation:k139 27.0s linear infinite}
+@keyframes k140{0%,53.831%{opacity:0}53.832%{opacity:1}54.391%{opacity:1}54.392%{opacity:0}100%{opacity:0}}.k140{animation:k140 27.0s linear infinite}
+@keyframes k141{0%,54.391%{opacity:0}54.392%{opacity:1}54.576%{opacity:1}54.577%{opacity:0}100%{opacity:0}}.k141{animation:k141 27.0s linear infinite}
+@keyframes k142{0%,54.576%{opacity:0}54.577%{opacity:1}54.761%{opacity:1}54.762%{opacity:0}100%{opacity:0}}.k142{animation:k142 27.0s linear infinite}
+@keyframes k143{0%,54.761%{opacity:0}54.762%{opacity:1}54.946%{opacity:1}54.947%{opacity:0}100%{opacity:0}}.k143{animation:k143 27.0s linear infinite}
+@keyframes k144{0%,54.946%{opacity:0}54.947%{opacity:1}55.506%{opacity:1}55.507%{opacity:0}100%{opacity:0}}.k144{animation:k144 27.0s linear infinite}
+@keyframes k145{0%,55.506%{opacity:0}55.507%{opacity:1}56.065%{opacity:1}56.066%{opacity:0}100%{opacity:0}}.k145{animation:k145 27.0s linear infinite}
+@keyframes k146{0%,56.065%{opacity:0}56.066%{opacity:1}56.250%{opacity:1}56.251%{opacity:0}100%{opacity:0}}.k146{animation:k146 27.0s linear infinite}
+@keyframes k147{0%,56.250%{opacity:0}56.251%{opacity:1}56.436%{opacity:1}56.437%{opacity:0}100%{opacity:0}}.k147{animation:k147 27.0s linear infinite}
+@keyframes k148{0%,56.436%{opacity:0}56.437%{opacity:1}56.995%{opacity:1}56.996%{opacity:0}100%{opacity:0}}.k148{animation:k148 27.0s linear infinite}
+@keyframes k149{0%,56.995%{opacity:0}56.996%{opacity:1}57.180%{opacity:1}57.181%{opacity:0}100%{opacity:0}}.k149{animation:k149 27.0s linear infinite}
+@keyframes k150{0%,57.180%{opacity:0}57.181%{opacity:1}57.366%{opacity:1}57.367%{opacity:0}100%{opacity:0}}.k150{animation:k150 27.0s linear infinite}
+@keyframes k151{0%,57.366%{opacity:0}57.367%{opacity:1}57.555%{opacity:1}57.556%{opacity:0}100%{opacity:0}}.k151{animation:k151 27.0s linear infinite}
+@keyframes k152{0%,57.555%{opacity:0}57.556%{opacity:1}57.740%{opacity:1}57.741%{opacity:0}100%{opacity:0}}.k152{animation:k152 27.0s linear infinite}
+@keyframes k153{0%,57.740%{opacity:0}57.741%{opacity:1}57.925%{opacity:1}57.926%{opacity:0}100%{opacity:0}}.k153{animation:k153 27.0s linear infinite}
+@keyframes k154{0%,57.925%{opacity:0}57.926%{opacity:1}58.110%{opacity:1}58.111%{opacity:0}100%{opacity:0}}.k154{animation:k154 27.0s linear infinite}
+@keyframes k155{0%,58.110%{opacity:0}58.111%{opacity:1}58.299%{opacity:1}58.300%{opacity:0}100%{opacity:0}}.k155{animation:k155 27.0s linear infinite}
+@keyframes k156{0%,58.299%{opacity:0}58.300%{opacity:1}58.485%{opacity:1}58.486%{opacity:0}100%{opacity:0}}.k156{animation:k156 27.0s linear infinite}
+@keyframes k157{0%,58.485%{opacity:0}58.486%{opacity:1}58.670%{opacity:1}58.671%{opacity:0}100%{opacity:0}}.k157{animation:k157 27.0s linear infinite}
+@keyframes k158{0%,58.670%{opacity:0}58.671%{opacity:1}58.859%{opacity:1}58.860%{opacity:0}100%{opacity:0}}.k158{animation:k158 27.0s linear infinite}
+@keyframes k159{0%,58.859%{opacity:0}58.860%{opacity:1}59.044%{opacity:1}59.045%{opacity:0}100%{opacity:0}}.k159{animation:k159 27.0s linear infinite}
+@keyframes k160{0%,59.044%{opacity:0}59.045%{opacity:1}59.229%{opacity:1}59.230%{opacity:0}100%{opacity:0}}.k160{animation:k160 27.0s linear infinite}
+@keyframes k161{0%,59.229%{opacity:0}59.230%{opacity:1}59.415%{opacity:1}59.416%{opacity:0}100%{opacity:0}}.k161{animation:k161 27.0s linear infinite}
+@keyframes k162{0%,59.415%{opacity:0}59.416%{opacity:1}59.604%{opacity:1}59.605%{opacity:0}100%{opacity:0}}.k162{animation:k162 27.0s linear infinite}
+@keyframes k163{0%,59.604%{opacity:0}59.605%{opacity:1}59.789%{opacity:1}59.790%{opacity:0}100%{opacity:0}}.k163{animation:k163 27.0s linear infinite}
+@keyframes k164{0%,59.789%{opacity:0}59.790%{opacity:1}100%{opacity:1}}.k164{animation:k164 27.0s linear infinite}
+@keyframes k165{0%,62.234%{opacity:0}62.235%{opacity:1}64.376%{opacity:1}64.377%{opacity:0}100%{opacity:0}}.k165{animation:k165 27.0s linear infinite}
+@keyframes k166{0%,64.528%{opacity:0}64.529%{opacity:1}100%{opacity:1}}.k166{animation:k166 27.0s linear infinite}
+@keyframes k167{0%,64.531%{opacity:0}64.532%{opacity:1}100%{opacity:1}}.k167{animation:k167 27.0s linear infinite}
+@keyframes k168{0%,64.531%{opacity:0}64.532%{opacity:1}100%{opacity:1}}.k168{animation:k168 27.0s linear infinite}
+@keyframes k169{0%,64.531%{opacity:0}64.532%{opacity:1}100%{opacity:1}}.k169{animation:k169 27.0s linear infinite}
+@keyframes k170{0%,65.335%{opacity:0}65.336%{opacity:1}100%{opacity:1}}.k170{animation:k170 27.0s linear infinite}
+@keyframes k171{0%,65.335%{opacity:0}65.336%{opacity:1}100%{opacity:1}}.k171{animation:k171 27.0s linear infinite}
+@keyframes k172{0%,65.335%{opacity:0}65.336%{opacity:1}100%{opacity:1}}.k172{animation:k172 27.0s linear infinite}
+@keyframes k173{0%,65.335%{opacity:0}65.336%{opacity:1}100%{opacity:1}}.k173{animation:k173 27.0s linear infinite}
+@keyframes k174{0%,65.335%{opacity:0}65.336%{opacity:1}100%{opacity:1}}.k174{animation:k174 27.0s linear infinite}
+@keyframes k175{0%,65.335%{opacity:0}65.336%{opacity:1}100%{opacity:1}}.k175{animation:k175 27.0s linear infinite}
+@keyframes k176{0%,65.335%{opacity:0}65.336%{opacity:1}100%{opacity:1}}.k176{animation:k176 27.0s linear infinite}
+@keyframes k177{0%,66.977%{opacity:0}66.978%{opacity:1}67.117%{opacity:1}67.118%{opacity:0}100%{opacity:0}}.k177{animation:k177 27.0s linear infinite}
+@keyframes k178{0%,67.929%{opacity:0}67.930%{opacity:1}100%{opacity:1}}.k178{animation:k178 27.0s linear infinite}
+@keyframes k179{0%,68.059%{opacity:0}68.060%{opacity:1}72.875%{opacity:1}72.876%{opacity:0}100%{opacity:0}}.k179{animation:k179 27.0s linear infinite}
+@keyframes k180{0%,72.875%{opacity:0}72.876%{opacity:1}73.064%{opacity:1}73.065%{opacity:0}100%{opacity:0}}.k180{animation:k180 27.0s linear infinite}
+@keyframes k181{0%,73.064%{opacity:0}73.065%{opacity:1}73.624%{opacity:1}73.625%{opacity:0}100%{opacity:0}}.k181{animation:k181 27.0s linear infinite}
+@keyframes k182{0%,73.624%{opacity:0}73.625%{opacity:1}73.809%{opacity:1}73.810%{opacity:0}100%{opacity:0}}.k182{animation:k182 27.0s linear infinite}
+@keyframes k183{0%,73.809%{opacity:0}73.810%{opacity:1}74.368%{opacity:1}74.369%{opacity:0}100%{opacity:0}}.k183{animation:k183 27.0s linear infinite}
+@keyframes k184{0%,74.368%{opacity:0}74.369%{opacity:1}74.557%{opacity:1}74.558%{opacity:0}100%{opacity:0}}.k184{animation:k184 27.0s linear infinite}
+@keyframes k185{0%,74.557%{opacity:0}74.558%{opacity:1}74.742%{opacity:1}74.743%{opacity:0}100%{opacity:0}}.k185{animation:k185 27.0s linear infinite}
+@keyframes k186{0%,74.742%{opacity:0}74.743%{opacity:1}74.931%{opacity:1}74.932%{opacity:0}100%{opacity:0}}.k186{animation:k186 27.0s linear infinite}
+@keyframes k187{0%,74.931%{opacity:0}74.932%{opacity:1}75.491%{opacity:1}75.492%{opacity:0}100%{opacity:0}}.k187{animation:k187 27.0s linear infinite}
+@keyframes k188{0%,75.491%{opacity:0}75.492%{opacity:1}75.676%{opacity:1}75.677%{opacity:0}100%{opacity:0}}.k188{animation:k188 27.0s linear infinite}
+@keyframes k189{0%,75.676%{opacity:0}75.677%{opacity:1}76.236%{opacity:1}76.237%{opacity:0}100%{opacity:0}}.k189{animation:k189 27.0s linear infinite}
+@keyframes k190{0%,76.236%{opacity:0}76.237%{opacity:1}76.421%{opacity:1}76.422%{opacity:0}100%{opacity:0}}.k190{animation:k190 27.0s linear infinite}
+@keyframes k191{0%,76.421%{opacity:0}76.422%{opacity:1}76.606%{opacity:1}76.607%{opacity:0}100%{opacity:0}}.k191{animation:k191 27.0s linear infinite}
+@keyframes k192{0%,76.606%{opacity:0}76.607%{opacity:1}76.795%{opacity:1}76.796%{opacity:0}100%{opacity:0}}.k192{animation:k192 27.0s linear infinite}
+@keyframes k193{0%,76.795%{opacity:0}76.796%{opacity:1}76.980%{opacity:1}76.981%{opacity:0}100%{opacity:0}}.k193{animation:k193 27.0s linear infinite}
+@keyframes k194{0%,76.980%{opacity:0}76.981%{opacity:1}77.166%{opacity:1}77.167%{opacity:0}100%{opacity:0}}.k194{animation:k194 27.0s linear infinite}
+@keyframes k195{0%,77.166%{opacity:0}77.167%{opacity:1}77.355%{opacity:1}77.356%{opacity:0}100%{opacity:0}}.k195{animation:k195 27.0s linear infinite}
+@keyframes k196{0%,77.355%{opacity:0}77.356%{opacity:1}77.540%{opacity:1}77.541%{opacity:0}100%{opacity:0}}.k196{animation:k196 27.0s linear infinite}
+@keyframes k197{0%,77.540%{opacity:0}77.541%{opacity:1}77.725%{opacity:1}77.726%{opacity:0}100%{opacity:0}}.k197{animation:k197 27.0s linear infinite}
+@keyframes k198{0%,77.725%{opacity:0}77.726%{opacity:1}77.914%{opacity:1}77.915%{opacity:0}100%{opacity:0}}.k198{animation:k198 27.0s linear infinite}
+@keyframes k199{0%,77.914%{opacity:0}77.915%{opacity:1}78.099%{opacity:1}78.100%{opacity:0}100%{opacity:0}}.k199{animation:k199 27.0s linear infinite}
+@keyframes k200{0%,78.099%{opacity:0}78.100%{opacity:1}78.288%{opacity:1}78.289%{opacity:0}100%{opacity:0}}.k200{animation:k200 27.0s linear infinite}
+@keyframes k201{0%,78.288%{opacity:0}78.289%{opacity:1}78.474%{opacity:1}78.475%{opacity:0}100%{opacity:0}}.k201{animation:k201 27.0s linear infinite}
+@keyframes k202{0%,78.474%{opacity:0}78.475%{opacity:1}78.659%{opacity:1}78.660%{opacity:0}100%{opacity:0}}.k202{animation:k202 27.0s linear infinite}
+@keyframes k203{0%,78.659%{opacity:0}78.660%{opacity:1}78.848%{opacity:1}78.849%{opacity:0}100%{opacity:0}}.k203{animation:k203 27.0s linear infinite}
+@keyframes k204{0%,78.848%{opacity:0}78.849%{opacity:1}100%{opacity:1}}.k204{animation:k204 27.0s linear infinite}
+@keyframes k205{0%,80.348%{opacity:0}80.349%{opacity:1}100%{opacity:1}}.k205{animation:k205 27.0s linear infinite}
+@keyframes k206{0%,80.359%{opacity:0}80.360%{opacity:1}100%{opacity:1}}.k206{animation:k206 27.0s linear infinite}
+@keyframes k207{0%,80.359%{opacity:0}80.360%{opacity:1}100%{opacity:1}}.k207{animation:k207 27.0s linear infinite}
+@keyframes k208{0%,80.359%{opacity:0}80.360%{opacity:1}100%{opacity:1}}.k208{animation:k208 27.0s linear infinite}
+</style>
+<rect width="860" height="986" rx="10" fill="#161a22"/>
+<circle cx="22" cy="17" r="5" fill="#ff5f56"/><circle cx="40" cy="17" r="5" fill="#ffbd2e"/><circle cx="58" cy="17" r="5" fill="#27c93f"/>
+<text class="k1" x="20" y="34" fill="#c9d1d9" opacity="0">$</text>
+<text class="k2" x="20" y="34" fill="#e6edf3" opacity="0">$ c</text>
+<text class="k3" x="20" y="34" fill="#e6edf3" opacity="0">$ cd</text>
+<text class="k4" x="20" y="34" fill="#e6edf3" opacity="0">$ cd p</text>
+<text class="k5" x="20" y="34" fill="#e6edf3" opacity="0">$ cd pr</text>
+<text class="k6" x="20" y="34" fill="#e6edf3" opacity="0">$ cd pro</text>
+<text class="k7" x="20" y="34" fill="#e6edf3" opacity="0">$ cd proj</text>
+<text class="k8" x="20" y="34" fill="#e6edf3" opacity="0">$ cd proje</text>
+<text class="k9" x="20" y="34" fill="#e6edf3" opacity="0">$ cd projec</text>
+<text class="k10" x="20" y="34" fill="#e6edf3" opacity="0">$ cd project</text>
+<text class="k11" x="20" y="34" fill="#e6edf3" opacity="0">$ cd project &amp;</text>
+<text class="k12" x="20" y="34" fill="#e6edf3" opacity="0">$ cd project &amp;&amp;</text>
+<text class="k13" x="20" y="34" fill="#e6edf3" opacity="0">$ cd project &amp;&amp; l</text>
+<text class="k14" x="20" y="34" fill="#e6edf3" opacity="0">$ cd project &amp;&amp; ls</text>
+<text class="k15" x="20" y="52" fill="#c9d1d9" opacity="0">calc.py  test_calc.py</text>
+<text class="k16" x="20" y="70" fill="#c9d1d9" opacity="0">$</text>
+<text class="k17" x="20" y="70" fill="#e6edf3" opacity="0">$ p</text>
+<text class="k18" x="20" y="70" fill="#e6edf3" opacity="0">$ py</text>
+<text class="k19" x="20" y="70" fill="#e6edf3" opacity="0">$ pyt</text>
+<text class="k20" x="20" y="70" fill="#e6edf3" opacity="0">$ pyth</text>
+<text class="k21" x="20" y="70" fill="#e6edf3" opacity="0">$ pytho</text>
+<text class="k22" x="20" y="70" fill="#e6edf3" opacity="0">$ python</text>
+<text class="k23" x="20" y="70" fill="#e6edf3" opacity="0">$ python3</text>
+<text class="k24" x="20" y="70" fill="#e6edf3" opacity="0">$ python3 -</text>
+<text class="k25" x="20" y="70" fill="#e6edf3" opacity="0">$ python3 -m</text>
+<text class="k26" x="20" y="70" fill="#e6edf3" opacity="0">$ python3 -m u</text>
+<text class="k27" x="20" y="70" fill="#e6edf3" opacity="0">$ python3 -m un</text>
+<text class="k28" x="20" y="70" fill="#e6edf3" opacity="0">$ python3 -m uni</text>
+<text class="k29" x="20" y="70" fill="#e6edf3" opacity="0">$ python3 -m unit</text>
+<text class="k30" x="20" y="70" fill="#e6edf3" opacity="0">$ python3 -m unitt</text>
+<text class="k31" x="20" y="70" fill="#e6edf3" opacity="0">$ python3 -m unitte</text>
+<text class="k32" x="20" y="70" fill="#e6edf3" opacity="0">$ python3 -m unittes</text>
+<text class="k33" x="20" y="70" fill="#e6edf3" opacity="0">$ python3 -m unittest</text>
+<text class="k34" x="20" y="70" fill="#e6edf3" opacity="0">$ python3 -m unittest 2</text>
+<text class="k35" x="20" y="70" fill="#e6edf3" opacity="0">$ python3 -m unittest 2&gt;</text>
+<text class="k36" x="20" y="70" fill="#e6edf3" opacity="0">$ python3 -m unittest 2&gt;&amp;</text>
+<text class="k37" x="20" y="70" fill="#e6edf3" opacity="0">$ python3 -m unittest 2&gt;&amp;1</text>
+<text class="k38" x="20" y="70" fill="#e6edf3" opacity="0">$ python3 -m unittest 2&gt;&amp;1 |</text>
+<text class="k39" x="20" y="70" fill="#e6edf3" opacity="0">$ python3 -m unittest 2&gt;&amp;1 | t</text>
+<text class="k40" x="20" y="70" fill="#e6edf3" opacity="0">$ python3 -m unittest 2&gt;&amp;1 | ta</text>
+<text class="k41" x="20" y="70" fill="#e6edf3" opacity="0">$ python3 -m unittest 2&gt;&amp;1 | tai</text>
+<text class="k42" x="20" y="70" fill="#e6edf3" opacity="0">$ python3 -m unittest 2&gt;&amp;1 | tail</text>
+<text class="k43" x="20" y="70" fill="#e6edf3" opacity="0">$ python3 -m unittest 2&gt;&amp;1 | tail -</text>
+<text class="k44" x="20" y="70" fill="#e6edf3" opacity="0">$ python3 -m unittest 2&gt;&amp;1 | tail -3</text>
+<text class="k45" x="20" y="88" fill="#c9d1d9" opacity="0">Ran 3 tests in 0.000s</text>
+<text class="k46" x="20" y="124" fill="#c9d1d9" opacity="0">OK</text>
+<text class="k47" x="20" y="142" fill="#c9d1d9" opacity="0">$</text>
+<text class="k48" x="20" y="142" fill="#e6edf3" opacity="0">$ r</text>
+<text class="k49" x="20" y="142" fill="#e6edf3" opacity="0">$ ru</text>
+<text class="k50" x="20" y="142" fill="#e6edf3" opacity="0">$ run</text>
+<text class="k51" x="20" y="142" fill="#e6edf3" opacity="0">$ runt</text>
+<text class="k52" x="20" y="142" fill="#e6edf3" opacity="0">$ runth</text>
+<text class="k53" x="20" y="142" fill="#e6edf3" opacity="0">$ runthe</text>
+<text class="k54" x="20" y="142" fill="#e6edf3" opacity="0">$ runther</text>
+<text class="k55" x="20" y="142" fill="#e6edf3" opacity="0">$ runthere</text>
+<text class="k56" x="20" y="142" fill="#e6edf3" opacity="0">$ runthere c</text>
+<text class="k57" x="20" y="142" fill="#e6edf3" opacity="0">$ runthere ch</text>
+<text class="k58" x="20" y="142" fill="#e6edf3" opacity="0">$ runthere che</text>
+<text class="k59" x="20" y="142" fill="#e6edf3" opacity="0">$ runthere chec</text>
+<text class="k60" x="20" y="142" fill="#e6edf3" opacity="0">$ runthere check</text>
+<text class="k61" x="20" y="160" fill="#c9d1d9" opacity="0">worker &#x27;mac2&#x27; (100.x.x.x:7722): free (0 running, 0 queued), 1 slot(s)</text>
+<text class="k62" x="20" y="178" fill="#c9d1d9" opacity="0">          here                    there</text>
+<text class="k63" x="20" y="196" fill="#c9d1d9" opacity="0">  system  Linux x86_64            Darwin arm64</text>
+<text class="k64" x="20" y="214" fill="#c9d1d9" opacity="0">  CPU     8 CPUs, load 0.25       10 CPUs, load 1.92</text>
+<text class="k65" x="20" y="232" fill="#c9d1d9" opacity="0">  memory  6.1 GB free of 9.6 GB   3.3 GB free of 16.0 GB</text>
+<text class="k66" x="20" y="250" fill="#c9d1d9" opacity="0">  disk    8.5 GB free             68.9 GB free</text>
+<text class="k67" x="20" y="268" fill="#c9d1d9" opacity="0">  GPU     none detected           none detected</text>
+<text class="k68" x="20" y="286" fill="#c9d1d9" opacity="0">  version 0.1.5                   0.1.5</text>
+<text class="k69" x="20" y="304" fill="#c9d1d9" opacity="0">  power   mains, battery at 48%   mains, battery at 100%</text>
+<text class="k70" x="20" y="322" fill="#c9d1d9" opacity="0">  python3 3.10.12                 3.9.6</text>
+<text class="k71" x="20" y="340" fill="#c9d1d9" opacity="0">  venv    no                      yes</text>
+<text class="k72" x="20" y="358" fill="#c9d1d9" opacity="0">  node    22.24.0                 -</text>
+<text class="k73" x="20" y="376" fill="#c9d1d9" opacity="0">  gcc     11.4.0                  21.0.0</text>
+<text class="k74" x="20" y="394" fill="#c9d1d9" opacity="0">  g++     11.4.0                  21.0.0</text>
+<text class="k75" x="20" y="412" fill="#c9d1d9" opacity="0">  clang   -                       21.0.0</text>
+<text class="k76" x="20" y="430" fill="#c9d1d9" opacity="0">  make    4.3                     3.81</text>
+<text class="k77" x="20" y="448" fill="#c9d1d9" opacity="0">  go      1.18.1                  -</text>
+<text class="k78" x="20" y="466" fill="#c9d1d9" opacity="0">  docker  29.10.2                 -</text>
+<text class="k79" x="20" y="484" fill="#c9d1d9" opacity="0">  git     2.34.1                  2.50.1</text>
+<text class="k80" x="20" y="502" fill="#c9d1d9" opacity="0">  uv      0.14.0                  -</text>
+<text class="k81" x="20" y="520" fill="#c9d1d9" opacity="0">  Finished jobs can be removed after 7 days.</text>
+<text class="k82" x="20" y="538" fill="#c9d1d9" opacity="0">  your access: until 2027-01-31 10:43; use renews it, up to 2027-06-30 10:43</text>
+<text class="k83" x="20" y="556" fill="#c9d1d9" opacity="0">  Its owner&#x27;s limits: 100 MB of output, 1024 MB of disk kept free, nice 10, no new jobs on battery</text>
+<text class="k84" x="20" y="574" fill="#c9d1d9" opacity="0">link: 56.0 ms latency, 2.4 MB/s</text>
+<text class="k85" x="20" y="592" fill="#c9d1d9" opacity="0">project: 2 file(s), 1 KB; 0 KB not yet on the worker</text>
+<text class="k86" x="20" y="610" fill="#c9d1d9" opacity="0">$</text>
+<text class="k87" x="20" y="610" fill="#e6edf3" opacity="0">$ r</text>
+<text class="k88" x="20" y="610" fill="#e6edf3" opacity="0">$ ru</text>
+<text class="k89" x="20" y="610" fill="#e6edf3" opacity="0">$ run</text>
+<text class="k90" x="20" y="610" fill="#e6edf3" opacity="0">$ runt</text>
+<text class="k91" x="20" y="610" fill="#e6edf3" opacity="0">$ runth</text>
+<text class="k92" x="20" y="610" fill="#e6edf3" opacity="0">$ runthe</text>
+<text class="k93" x="20" y="610" fill="#e6edf3" opacity="0">$ runther</text>
+<text class="k94" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere</text>
+<text class="k95" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere r</text>
+<text class="k96" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere ru</text>
+<text class="k97" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run</text>
+<text class="k98" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -</text>
+<text class="k99" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o</text>
+<text class="k100" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o t</text>
+<text class="k101" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o te</text>
+<text class="k102" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o tes</text>
+<text class="k103" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test</text>
+<text class="k104" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-</text>
+<text class="k105" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-r</text>
+<text class="k106" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-re</text>
+<text class="k107" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-rep</text>
+<text class="k108" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-repo</text>
+<text class="k109" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-repor</text>
+<text class="k110" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report</text>
+<text class="k111" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.</text>
+<text class="k112" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.t</text>
+<text class="k113" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.tx</text>
+<text class="k114" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt</text>
+<text class="k115" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -</text>
+<text class="k116" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt --</text>
+<text class="k117" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- s</text>
+<text class="k118" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh</text>
+<text class="k119" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -</text>
+<text class="k120" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c</text>
+<text class="k121" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;</text>
+<text class="k122" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;p</text>
+<text class="k123" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;py</text>
+<text class="k124" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;pyt</text>
+<text class="k125" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;pyth</text>
+<text class="k126" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;pytho</text>
+<text class="k127" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;python</text>
+<text class="k128" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;python3</text>
+<text class="k129" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;python3 -</text>
+<text class="k130" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;python3 -m</text>
+<text class="k131" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;python3 -m u</text>
+<text class="k132" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;python3 -m un</text>
+<text class="k133" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;python3 -m uni</text>
+<text class="k134" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;python3 -m unit</text>
+<text class="k135" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;python3 -m unitt</text>
+<text class="k136" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;python3 -m unitte</text>
+<text class="k137" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;python3 -m unittes</text>
+<text class="k138" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;python3 -m unittest</text>
+<text class="k139" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;python3 -m unittest -</text>
+<text class="k140" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;python3 -m unittest -v</text>
+<text class="k141" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;python3 -m unittest -v 2</text>
+<text class="k142" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;python3 -m unittest -v 2&gt;</text>
+<text class="k143" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;python3 -m unittest -v 2&gt;&amp;</text>
+<text class="k144" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;python3 -m unittest -v 2&gt;&amp;1</text>
+<text class="k145" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;python3 -m unittest -v 2&gt;&amp;1 |</text>
+<text class="k146" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;python3 -m unittest -v 2&gt;&amp;1 | t</text>
+<text class="k147" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;python3 -m unittest -v 2&gt;&amp;1 | te</text>
+<text class="k148" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;python3 -m unittest -v 2&gt;&amp;1 | tee</text>
+<text class="k149" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;python3 -m unittest -v 2&gt;&amp;1 | tee t</text>
+<text class="k150" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;python3 -m unittest -v 2&gt;&amp;1 | tee te</text>
+<text class="k151" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;python3 -m unittest -v 2&gt;&amp;1 | tee tes</text>
+<text class="k152" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;python3 -m unittest -v 2&gt;&amp;1 | tee test</text>
+<text class="k153" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;python3 -m unittest -v 2&gt;&amp;1 | tee test-</text>
+<text class="k154" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;python3 -m unittest -v 2&gt;&amp;1 | tee test-r</text>
+<text class="k155" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;python3 -m unittest -v 2&gt;&amp;1 | tee test-re</text>
+<text class="k156" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;python3 -m unittest -v 2&gt;&amp;1 | tee test-rep</text>
+<text class="k157" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;python3 -m unittest -v 2&gt;&amp;1 | tee test-repo</text>
+<text class="k158" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;python3 -m unittest -v 2&gt;&amp;1 | tee test-repor</text>
+<text class="k159" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;python3 -m unittest -v 2&gt;&amp;1 | tee test-report</text>
+<text class="k160" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;python3 -m unittest -v 2&gt;&amp;1 | tee test-report.</text>
+<text class="k161" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;python3 -m unittest -v 2&gt;&amp;1 | tee test-report.t</text>
+<text class="k162" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;python3 -m unittest -v 2&gt;&amp;1 | tee test-report.tx</text>
+<text class="k163" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;python3 -m unittest -v 2&gt;&amp;1 | tee test-report.txt</text>
+<text class="k164" x="20" y="610" fill="#e6edf3" opacity="0">$ runthere run -o test-report.txt -- sh -c &#x27;python3 -m unittest -v 2&gt;&amp;1 | tee test-report.txt&#x27;</text>
+<text class="k165" x="20" y="628" fill="#8b98ab" opacity="0">runthere: reading the project</text>
+<text class="k166" x="20" y="628" fill="#8b98ab" opacity="0">runthere: uploaded project/: 0 of 2 files (0 KB sent)</text>
+<text class="k167" x="20" y="646" fill="#8b98ab" opacity="0">runthere: job 07433341ce97 on 100.x.x.x: sh -c &#x27;python3 -m unittest -v 2&gt;&amp;1 | tee test-report.txt&#x27;</text>
+<text class="k168" x="20" y="664" fill="#8b98ab" opacity="0">runthere: Ctrl+C cancels the job; if only the connection drops it keeps running; pick the job up with: runthere</text>
+<text class="k169" x="20" y="682" fill="#c9d1d9" opacity="0">wait 07433341ce97 -o test-report.txt</text>
+<text class="k170" x="20" y="700" fill="#c9d1d9" opacity="0">test_add (test_calc.CalcTests) ... ok</text>
+<text class="k171" x="20" y="718" fill="#c9d1d9" opacity="0">test_divide (test_calc.CalcTests) ... ok</text>
+<text class="k172" x="20" y="736" fill="#c9d1d9" opacity="0">test_divide_by_zero (test_calc.CalcTests) ... ok</text>
+<text class="k173" x="20" y="772" fill="#c9d1d9" opacity="0">----------------------------------------------------------------------</text>
+<text class="k174" x="20" y="790" fill="#c9d1d9" opacity="0">Ran 3 tests in 0.000s</text>
+<text class="k175" x="20" y="826" fill="#c9d1d9" opacity="0">OK</text>
+<text class="k176" x="20" y="844" fill="#8b98ab" opacity="0">runthere: job 07433341ce97 succeeded</text>
+<text class="k177" x="20" y="862" fill="#8b98ab" opacity="0">runthere: downloaded 1 KB of 1 KB</text>
+<text class="k178" x="20" y="862" fill="#8b98ab" opacity="0">runthere: downloaded 1 file(s) into ~/project</text>
+<text class="k179" x="20" y="880" fill="#c9d1d9" opacity="0">$</text>
+<text class="k180" x="20" y="880" fill="#e6edf3" opacity="0">$ l</text>
+<text class="k181" x="20" y="880" fill="#e6edf3" opacity="0">$ ls</text>
+<text class="k182" x="20" y="880" fill="#e6edf3" opacity="0">$ ls &amp;</text>
+<text class="k183" x="20" y="880" fill="#e6edf3" opacity="0">$ ls &amp;&amp;</text>
+<text class="k184" x="20" y="880" fill="#e6edf3" opacity="0">$ ls &amp;&amp; h</text>
+<text class="k185" x="20" y="880" fill="#e6edf3" opacity="0">$ ls &amp;&amp; he</text>
+<text class="k186" x="20" y="880" fill="#e6edf3" opacity="0">$ ls &amp;&amp; hea</text>
+<text class="k187" x="20" y="880" fill="#e6edf3" opacity="0">$ ls &amp;&amp; head</text>
+<text class="k188" x="20" y="880" fill="#e6edf3" opacity="0">$ ls &amp;&amp; head -</text>
+<text class="k189" x="20" y="880" fill="#e6edf3" opacity="0">$ ls &amp;&amp; head -4</text>
+<text class="k190" x="20" y="880" fill="#e6edf3" opacity="0">$ ls &amp;&amp; head -4 t</text>
+<text class="k191" x="20" y="880" fill="#e6edf3" opacity="0">$ ls &amp;&amp; head -4 te</text>
+<text class="k192" x="20" y="880" fill="#e6edf3" opacity="0">$ ls &amp;&amp; head -4 tes</text>
+<text class="k193" x="20" y="880" fill="#e6edf3" opacity="0">$ ls &amp;&amp; head -4 test</text>
+<text class="k194" x="20" y="880" fill="#e6edf3" opacity="0">$ ls &amp;&amp; head -4 test-</text>
+<text class="k195" x="20" y="880" fill="#e6edf3" opacity="0">$ ls &amp;&amp; head -4 test-r</text>
+<text class="k196" x="20" y="880" fill="#e6edf3" opacity="0">$ ls &amp;&amp; head -4 test-re</text>
+<text class="k197" x="20" y="880" fill="#e6edf3" opacity="0">$ ls &amp;&amp; head -4 test-rep</text>
+<text class="k198" x="20" y="880" fill="#e6edf3" opacity="0">$ ls &amp;&amp; head -4 test-repo</text>
+<text class="k199" x="20" y="880" fill="#e6edf3" opacity="0">$ ls &amp;&amp; head -4 test-repor</text>
+<text class="k200" x="20" y="880" fill="#e6edf3" opacity="0">$ ls &amp;&amp; head -4 test-report</text>
+<text class="k201" x="20" y="880" fill="#e6edf3" opacity="0">$ ls &amp;&amp; head -4 test-report.</text>
+<text class="k202" x="20" y="880" fill="#e6edf3" opacity="0">$ ls &amp;&amp; head -4 test-report.t</text>
+<text class="k203" x="20" y="880" fill="#e6edf3" opacity="0">$ ls &amp;&amp; head -4 test-report.tx</text>
+<text class="k204" x="20" y="880" fill="#e6edf3" opacity="0">$ ls &amp;&amp; head -4 test-report.txt</text>
+<text class="k205" x="20" y="898" fill="#c9d1d9" opacity="0">calc.py  test_calc.py  test-report.txt</text>
+<text class="k206" x="20" y="916" fill="#c9d1d9" opacity="0">test_add (test_calc.CalcTests) ... ok</text>
+<text class="k207" x="20" y="934" fill="#c9d1d9" opacity="0">test_divide (test_calc.CalcTests) ... ok</text>
+<text class="k208" x="20" y="952" fill="#c9d1d9" opacity="0">test_divide_by_zero (test_calc.CalcTests) ... ok</text>
+</svg>

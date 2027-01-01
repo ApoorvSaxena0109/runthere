@@ -7,6 +7,8 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 ### Changed
 
 - The README now opens with what runthere does, a four-command example and its limits, before the demo.
+- The README shows a second recording, a real run from a Linux desktop to a MacBook over Tailscale.
+- The line `run` prints about Ctrl+C and a dropped connection no longer starts a sentence with a lowercase word.
 
 ### Fixed
 

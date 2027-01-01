@@ -239,7 +239,7 @@ For the website, set Settings > Pages > Source to "GitHub Actions".
 
 1. Set the version in `pyproject.toml` and `src/runthere/__init__.py`. It is also written by hand in the places below, and `tests/test_release.py` fails until they agree:
    - the status note and the sample output in `README.md` and in each `i18n/README.<language>.md`;
-   - `docs/assets/demo.svg`;
+   - `docs/assets/demo.svg` and `docs/assets/demo-tailscale.svg` (the second is a recording of a real run, so record it again rather than edit it);
    - `examples/several-workers/README.md`;
    - `.github/ISSUE_TEMPLATE/bug_report.yml`;
    - the recordings in `website/demo/` (step 3).

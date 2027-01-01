@@ -53,6 +53,10 @@ Only one computer? You can try it on itself in a minute: see the [quick start](#
 
 *Real output, recorded between two containers named laptop and desktop on one computer. Lines are shortened with "..."; typing and pauses are paced for reading.*
 
+![A Linux computer and a MacBook: the tests pass on the Linux computer, runthere check compares the two over Tailscale, and runthere run sends the project, runs the same tests on the MacBook and brings test-report.txt back.](https://raw.githubusercontent.com/ApoorvSaxena0109/runthere/main/docs/assets/demo-tailscale.svg)
+
+*A real run between two different computers, a Linux desktop and a MacBook, over Tailscale. The Tailscale address is hidden and the pairing step is not shown; nothing else is edited except the pauses between steps, which are shortened.*
+
 ## Contents
 
 - [Install](#install)
