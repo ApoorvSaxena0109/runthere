@@ -94,35 +94,6 @@ def _run(work: Path, program: list[str], env: dict, log: Path, timeout: int | No
         except subprocess.TimeoutExpired:
             process.kill()
             return 124
-    path = work / program  # an absolute one stays as it is
-    try:
-        if not path.is_file():
-            return None
-        if not os.access(path, os.X_OK):
-            return f"'{program}' is there but is not executable (try: chmod +x)"
-        if not not_found:
-            return None
-        with open(path, "rb") as handle:
-            line = handle.readline(256)
-    except OSError:
-        return None
-    reason = f"'{program}' is there, but could not start"
-    words = line[2:].split()
-    if not (line.startswith(b"#!") and words):
-        return f"{reason}: the loader or interpreter it needs is not on the worker"
-    interpreter = words[0].decode("utf-8", "replace")
-    reason += f": its first line names the interpreter '{interpreter}'"
-    if line.rstrip(b"\n").endswith(b"\r"):
-        return (f"{reason}, and ends with a Windows line ending (CR LF), which is read as "
-                "part of the line; save the file with LF line endings")
-    return f"{reason}, which is not on the worker"
-
-
-def _missing_in_image(log_path: Path, program: str) -> str | None:
-    """What to add to a job's output when its Docker image does not have the program, of
-    which the process Docker starts first (`--init`) says only that it could not run it."""
-    if "/" in program:  # it may be there, and its interpreter not
-        return None
     try:
         with open(log_path, "rb") as handle:
             handle.seek(max(0, os.fstat(handle.fileno()).st_size - 4096))
