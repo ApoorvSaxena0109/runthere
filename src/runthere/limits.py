@@ -267,7 +267,11 @@ class LogKeeper:
         self.over = 0  # bytes past the limit
         self.ended = threading.Event()
         self.deadline = None
-        self.log = open(path, "ab", buffering=0)
+        try:
+            self.log = open(path, "ab", buffering=0)
+        except BaseException:
+            os.close(descriptor)  # the caller could not close it: it never got the keeper
+            raise
         self.written = self.log.tell()
         self.thread = threading.Thread(target=self._copy, daemon=True)
         self.thread.start()

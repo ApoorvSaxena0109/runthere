@@ -173,7 +173,7 @@ class EndToEndTests(unittest.TestCase):
     def test_codes_are_single_use_and_attempt_limited(self):
         code = self.server.auth.create_code()
         pair("127.0.0.1", self.port, code, "first")
-        with self.assertRaisesRegex(RunthereError, "no active pairing code"):
+        with self.assertRaisesRegex(RunthereError, "already used"):
             pair("127.0.0.1", self.port, code, "again")
 
         code = self.server.auth.create_code()

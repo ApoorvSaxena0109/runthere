@@ -764,7 +764,7 @@ class LogTests(unittest.TestCase):
 
         self.assertEqual(self.control.finished_jobs()[job_id]["exit_code"], 7)
 
-    def test_rotation_keeps_one_old_file(self):
+    def test_rotation_keeps_three_old_files(self):
         with mock.patch.object(owner, "LOG_BYTES", 2000):
             for number in range(200):
                 self.control.log("started", job=f"{number:012x}")
@@ -773,7 +773,7 @@ class LogTests(unittest.TestCase):
         self.assertLessEqual(self.control.log_path.stat().st_size, 2000)
         self.assertLessEqual(old.stat().st_size, 2000)
         self.assertEqual(sorted(p.name for p in self.directory.glob("events.log*")),
-                         ["events.log", "events.log.1"])
+                         ["events.log", "events.log.1", "events.log.2", "events.log.3"])
         self.assertEqual((skipped, entries[-1]["job"]), (0, f"{199:012x}"))
         self.assertGreater(len(entries), 20)
         self.assertEqual(self.control.read_log(2)[0], entries[-2:])

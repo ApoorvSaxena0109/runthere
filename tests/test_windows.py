@@ -248,6 +248,7 @@ class NameRuleTests(unittest.TestCase):
         with mock.patch.object(cli, "load_hosts", return_value=config), \
                 mock.patch.object(cli, "client_secret", return_value="unused"), \
                 mock.patch.object(cli, "pair_and_save", return_value=(name, "", {"token_id": "1"})), \
+                mock.patch.object(cli.route, "stage", return_value="ok"), \
                 mock.patch.object(cli, "say") as say:
             cli.cmd_pair(args)
             self.assertTrue(any('runthere token --host "my pc"' in call.args[0]

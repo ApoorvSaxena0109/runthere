@@ -488,7 +488,9 @@ def cmd_serve(args) -> int:
 
     for each in stops:
         signal.signal(each, stop)
-    control.mark_running(args.bind, server.server_port, bounded.summary())
+    control.mark_running(args.bind, server.server_port, bounded.summary(),
+                         {"code_ttl": args.code_ttl, "token_days": args.token_days,
+                          "max_days": args.max_days, "renew": not args.no_renew})
     control.log("serve", bind=args.bind, port=server.server_port, pid=os.getpid())
     try:
         server.serve_forever()
@@ -507,10 +509,26 @@ def cmd_serve(args) -> int:
     return 0
 
 
+def inherited_code_options(args, running: dict | None) -> None:
+    """Fill what `code` was not told from how `serve` was started, then from the usual values.
+    An owner who started `serve --token-days 7` must not hand out 30 days an hour later.
+    Only what is explicit on the command line can widen it."""
+    kept = (running or {}).get("pairing") or {}
+    for name, usual in (("code_ttl", 600), ("token_days", access.DEFAULT_TOKEN_DAYS),
+                        ("max_days", access.DEFAULT_MAX_DAYS)):
+        if getattr(args, name) is None:
+            value = kept.get(name, usual)
+            setattr(args, name, int(value) if name == "code_ttl" else value)
+    if args.no_renew is None:
+        args.no_renew = not kept.get("renew", True)
+
+
 def cmd_code(args) -> int:
     directory = server_dir()
-    open_pairing(WorkerAuth(directory), args)
     control = owner.Control(directory)
+    # Only a server that is running says how it was started: a crashed one leaves its file.
+    inherited_code_options(args, control.running_info() if control.is_serving() else None)
+    open_pairing(WorkerAuth(directory), args)
     control.log("code-open")
     if not control.is_serving():
         say("    Note: `runthere serve` is not running here; start it before pairing. Started by "
@@ -670,29 +688,59 @@ def pair_and_save(ip: str, port: int, code: str, label: str, secret: str,
     return name, token, result
 
 
+def check_host_name(name: str) -> None:
+    """A name that cannot be used in a command is refused before the code is. Spaces and
+    punctuation are allowed: the commands runthere suggests quote them."""
+    if (not name.strip() or name.startswith("-") or len(name) > 100
+            or any(ord(char) < 32 or ord(char) == 127 for char in name)):
+        raise RunthereError(f"{name!r} is not a usable name: it must not be empty, start with "
+                            "a dash or hold control characters, such as `--name build-box`",
+                            "usage")
+
+
+def check_code_shape(code: str | None) -> None:
+    """Said here, so that a slip of the hand does not use up one of the worker's tries."""
+    if not code:
+        raise RunthereError("the pairing code is needed; `runthere serve` or `runthere code` on "
+                            "the other machine shows it", "usage")
+    typed = security.normalize_code(code)
+    if len(typed) != security.CODE_LENGTH or set(typed) - set(security.CODE_ALPHABET):
+        raise RunthereError(f"that is not a pairing code: it has {security.CODE_LENGTH} letters "
+                            "and digits, never I, O, 0 or 1. Check the other machine and try again",
+                            "usage")
+
+
 def cmd_pair(args) -> int:
     load_hosts()  # a damaged file must be reported before the code is used up
     secret = client_secret()
     if args.code:
         warn_visible("Leave out --code to be asked for it instead.")
+    if args.name is not None:
+        check_host_name(args.name)  # before the code is asked for or used
+    if args.code:
+        check_code_shape(args.code)
     ip = args.ip or ask("IP address of the machine to use: ")
-    code = args.code or ask("Pairing code shown on that machine: ")
-    if not ip or not code:
-        raise RunthereError("both the IP address and the code are needed; `runthere serve` on "
-                            "the other machine shows them")
-    entries = [item.strip() for item in ip.split(",") if item.strip()]
+    entries = [item.strip() for item in (ip or "").split(",") if item.strip()]
+    if not entries:
+        raise RunthereError("give the IP address of the worker; `runthere serve` on the other "
+                            "machine shows it", "usage")
     candidates = [split_address(item, args.port) for item in entries]
+    for host, _ in candidates:
+        if route.invalid_address(host):
+            raise RunthereError(f"{host!r} is not a valid IP address or name; `runthere serve` "
+                                "on the other machine shows the right one", "usage")
     tailscale_here = route.have_tailscale(system.local_addresses())
     if len(candidates) > 1:
         ip, port = route.choose(candidates, tailscale_here, say=say)
     else:
         ip, port = candidates[0]
-    typed = security.normalize_code(code)
-    if len(typed) != security.CODE_LENGTH or set(typed) - set(security.CODE_ALPHABET):
-        # Said here, so that a slip of the hand does not use up one of the worker's tries.
-        raise RunthereError(f"that is not a pairing code: it has {security.CODE_LENGTH} letters "
-                            "and digits, never I, O, 0 or 1. Check the other machine and try again",
-                            "usage")
+        # Before the code is asked for, so that a wrong address or port costs no typing.
+        if route.stage(ip, port) != "ok":
+            more = route.advice(ip, port, tailscale_here)
+            raise Unreachable(f"cannot reach the worker at {ip} port {port}"
+                              + (f"\n{more}" if more else ""))
+    code = args.code or ask("Pairing code shown on that machine: ")
+    check_code_shape(code)
     label = f"{portable.user_name()}@{socket.gethostname()}"
     say(f"runthere: connecting to {ip} port {port} ...")
     try:
@@ -1581,11 +1629,24 @@ def note_windows_habits(directory: Path, command: list[str]) -> None:
                 "read as part of each line; save it with LF line endings")
 
 
-def left_out_text(paths: list, most: int = 6) -> str:
-    """A few of them, the ones nearest the top of the project first."""
+def left_out_text(paths: list, most: int = 20) -> str:
+    """The ones nearest the top of the project first. A list that fits is never cut short:
+    "and 1 more" would hide the very name a person looks for."""
     ordered = sorted(paths, key=lambda path: (path.rstrip("/").count("/"), path))
     shown = ", ".join(download.printable(path) for path in ordered[:most])
-    return shown + (f", and {len(paths) - most} more" if len(paths) > most else "")
+    return shown + (f", and {len(paths) - most} more (`runthere run --dry-run` lists them all)"
+                    if len(paths) > most else "")
+
+
+SECRET_WORDS = re.compile(r"secret|credential|passw(or)?d|(?<![a-z])tokens?(?![a-z])|api[-_.]?key|private[-_.]?key",
+                          re.IGNORECASE)
+
+
+def secret_looking(paths) -> list:
+    """Names that were sent although they look like secrets: the default rules keep out
+    the usual key and environment files, not every name a person may give one."""
+    found = [path for path in paths if SECRET_WORDS.search(path.rsplit("/", 1)[-1])]
+    return sorted(found, key=lambda path: (path.count("/"), path))
 
 
 def cancel_interrupted(args, worker: Worker, job_id: str) -> None:
@@ -1733,6 +1794,11 @@ def cmd_run(args) -> int:
                 f"{left_out_text(sent.skipped, 5)}")
         if sent.left_out:
             say(f"runthere: not uploaded (ignore rules): {left_out_text(sent.left_out)}")
+        looks_secret = secret_looking(sent.manifest)
+        if looks_secret:
+            say(f"runthere: warning: sent, but the name looks like a secret: "
+                f"{left_out_text(looks_secret, 5)}. To keep such a file off the worker, add its "
+                f"name to {manifest.IGNORE_FILE} and run again.")
         if args.workspace and not job.get("workspace"):
             say("runthere: this worker cannot keep a workspace; the job runs in a fresh folder")
         if sent.existing:
@@ -1756,7 +1822,8 @@ def cmd_run(args) -> int:
                 print(job_id)
             say(f"runthere: detached. Follow it with: {again}")
             return 0
-        say(f"runthere: if this is interrupted, pick the job up with: {again}")
+        say("runthere: Ctrl+C cancels the job; if only the connection drops it keeps running. "
+            f"pick the job up with: {again}")
 
         if args.json or args.tail is not None:  # nothing is streamed
             try:
@@ -2329,16 +2396,20 @@ def build_parser() -> Parser:
         sub.set_defaults(handler=handler, command_name=name)
         return sub
 
-    def code_options(sub) -> None:
+    def code_options(sub, inherit: bool = False) -> None:
+        # For `code`, left unset means "as `serve` was started" (see `inherited_code_options`).
+        def default(value):
+            return None if inherit else value
+
         sub.add_argument("--code-ttl", type=number(int, 1, LARGEST, "a number of seconds, 1 or more"),
-                         default=600, help="seconds the code stays valid (default 600)")
-        sub.add_argument("--token-days", type=token_days, default=access.DEFAULT_TOKEN_DAYS,
+                         default=default(600), help="seconds the code stays valid (default 600)")
+        sub.add_argument("--token-days", type=token_days, default=default(access.DEFAULT_TOKEN_DAYS),
                          help="a paired token ends after this many days without use; "
                               "0 means no expiry (default 30)")
-        sub.add_argument("--max-days", type=max_days, default=access.DEFAULT_MAX_DAYS,
+        sub.add_argument("--max-days", type=max_days, default=default(access.DEFAULT_MAX_DAYS),
                          help="however much it is used, it ends this many days after pairing "
                               "(default 180)")
-        sub.add_argument("--no-renew", action="store_true",
+        sub.add_argument("--no-renew", action="store_true", default=default(False),
                          help="fixed end date: using the token does not extend it")
 
     def remote(name: str, handler, help_text: str, aliases: tuple = (),
@@ -2377,7 +2448,7 @@ def build_parser() -> Parser:
     code_options(sub)
     limits.add_options(sub)
 
-    code_options(command("code", cmd_code, "[worker] show a new pairing code"))
+    code_options(command("code", cmd_code, "[worker] show a new pairing code"), inherit=True)
     sub = command("new-token", cmd_new_token, "[worker] create a token to paste on another machine")
     sub.add_argument("--name", help="what the token is for, shown by `runthere tokens`")
     sub.add_argument("--ip", help="address the other machine will use (default: detected)")

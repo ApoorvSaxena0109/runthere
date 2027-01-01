@@ -11,6 +11,7 @@ It is used only where it can work, which is on a computer that is itself signed 
 from __future__ import annotations
 
 import ipaddress
+import re
 import socket
 import ssl
 
@@ -39,6 +40,20 @@ def is_tailscale(host: str) -> bool:
         return ipaddress.ip_address(host) in TAILSCALE
     except ValueError:
         return False
+
+
+def invalid_address(host: str) -> bool:
+    """Whether `host` cannot be an IP address or a host name at all (999.1.1.1, spaces)."""
+    if not host or len(host) > 253:
+        return True
+    try:
+        ipaddress.ip_address(host.strip("[]"))
+        return False
+    except ValueError:
+        pass
+    if all(ch.isdigit() or ch in ".:" for ch in host):  # meant as an address, is not one
+        return True
+    return not re.fullmatch(r"[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?", host)
 
 
 def have_tailscale(addresses: list) -> bool:
@@ -114,7 +129,8 @@ def advice(host: str, port: int, tailscale_here: bool, probe=stage) -> str:
         return TAILSCALE_HERE
     state = probe(host, port)
     if state in ("silent", "refused"):
-        return SAYS[state].format(port=port).capitalize() + "."
+        text = SAYS[state].format(port=port).capitalize()
+        return text if text.endswith("?") else text + "."
     if state == "unreachable" and not is_tailscale(host):
         return ("That address looks like it is on another network. If both computers have "
                 "Tailscale, pair with the worker's Tailscale address (100.x.x.x) instead.")
