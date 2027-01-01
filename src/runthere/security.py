@@ -87,6 +87,17 @@ def decode_token(token: str) -> dict:
         raise RunthereError("the token is damaged; copy it again in full", "auth") from exc
 
 
+def _write_private(path: Path, data: bytes) -> None:
+    """Write `data` to a file only its owner can read, all at once."""
+    temporary = path.with_name(path.name + ".part")
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(data)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(temporary, path)
+
+
 def ensure_certificate(directory: Path) -> tuple[Path, Path, str]:
     """Create the worker's self-signed certificate once and return its fingerprint."""
     cert_path = directory / "cert.pem"
@@ -106,17 +117,29 @@ def ensure_certificate(directory: Path) -> tuple[Path, Path, str]:
             .not_valid_after(now + datetime.timedelta(days=3650))
             .sign(key, hashes.SHA256())
         )
-        fd = os.open(key_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(
-                key.private_bytes(
-                    serialization.Encoding.PEM,
-                    serialization.PrivateFormat.PKCS8,
-                    serialization.NoEncryption(),
-                )
-            )
-        cert_path.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+        # Each file is written whole under another name and then moved into place, the
+        # certificate last: a crash leaves no half-written file that stops every later start.
+        _write_private(key_path, key.private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption()))
+        _write_private(cert_path, cert.public_bytes(serialization.Encoding.PEM))
 
-    cert = x509.load_pem_x509_certificate(cert_path.read_bytes())
+    try:
+        cert = x509.load_pem_x509_certificate(cert_path.read_bytes())
+    except ValueError:
+        raise RunthereError(f"{cert_path} is damaged. If you delete it and key.pem, `runthere "
+                            "serve` makes a new identity, and every client must pair again") \
+            from None
+    try:
+        key = serialization.load_pem_private_key(key_path.read_bytes(), password=None)
+    except ValueError:
+        raise RunthereError(f"{key_path} is damaged. If you delete it and cert.pem, `runthere "
+                            "serve` makes a new identity, and every client must pair again") \
+            from None
+    shown = serialization.PublicFormat.SubjectPublicKeyInfo
+    if (cert.public_key().public_bytes(serialization.Encoding.DER, shown)
+            != key.public_key().public_bytes(serialization.Encoding.DER, shown)):
+        raise RunthereError(f"{cert_path} and {key_path} do not belong together. Delete both and "
+                            "`runthere serve` makes a new identity; every client must pair again")
     der = cert.public_bytes(serialization.Encoding.DER)
     return cert_path, key_path, fingerprint_of(der)

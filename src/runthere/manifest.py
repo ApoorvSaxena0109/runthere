@@ -23,7 +23,8 @@ from .store import home, private_dir, user_home, write_json
 SECRETS = (
     ".env", ".env.*", "*.pem", "*.key", "id_rsa*", "id_dsa*", "id_ecdsa*", "id_ed25519*",
     "*.p12", "*.pfx", "*.ppk",
-    ".ssh", ".aws", ".netrc", ".npmrc", ".pypirc", ".runthere",
+    "*.jks", "*.keystore", ".ssh", ".aws", ".netrc", ".npmrc", ".pypirc", ".pgpass",
+    ".git-credentials", ".runthere",
 )
 # Version control, local environments, caches and secrets.
 DEFAULT_IGNORES = (

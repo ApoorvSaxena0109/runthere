@@ -55,11 +55,20 @@ def _keeps(entry: dict, now: float) -> bool:
     return bool(entry.get("client") and ended and now < min(ended) + CACHE_SECONDS)
 
 
+def _ago(seconds: int) -> str:
+    if seconds < 90:
+        return f"{seconds} seconds ago"
+    if seconds < 5400:
+        return f"{round(seconds / 60)} minutes ago"
+    return f"{round(seconds / 3600)} hours ago"
+
+
 class WorkerAuth:
     def __init__(self, directory: Path):
         self.pairing_path = directory / "pairing.json"
         self.tokens_path = directory / "tokens.json"
         self.lock_path = directory / "auth.lock"
+        self.ended_path = directory / "pairing-ended.json"  # why the last code stopped working
 
     def _tokens(self) -> dict:
         """The tokens, or DamagedTokens if the file cannot be read as such."""
@@ -75,6 +84,8 @@ class WorkerAuth:
                     max_days: float = access.DEFAULT_MAX_DAYS, renew: bool = True) -> str:
         code = security.new_code()
         with locked(self.lock_path):
+            with contextlib.suppress(OSError):
+                self.ended_path.unlink()
             write_json(
                 self.pairing_path,
                 {
@@ -99,13 +110,14 @@ class WorkerAuth:
         with locked(self.lock_path):
             pairing = read_json(self.pairing_path, None)
             if not pairing or pairing["expires"] < time.time():
-                raise RunthereError("no active pairing code; run `runthere code` on the worker")
+                raise RunthereError(self._why_no_code(pairing))
 
             expected = security.pairing_proof("client", pairing["code"], fingerprint, nonce)
             if not hmac.compare_digest(expected.encode(), proof.encode()):
                 pairing["attempts_left"] -= 1
                 if pairing["attempts_left"] <= 0:
                     self.pairing_path.unlink()
+                    self._note_end("cancelled")
                     raise RunthereError("too many wrong attempts; the code has been cancelled. "
                                         "Run `runthere code` on the worker")
                 write_json(self.pairing_path, pairing)
@@ -123,6 +135,7 @@ class WorkerAuth:
                 client=security.hash_secret(identity) if identity else None)
             with contextlib.suppress(FileNotFoundError):
                 self.pairing_path.unlink()
+            self._note_end("used")
 
         return {
             "resumed": resumed,
@@ -133,6 +146,28 @@ class WorkerAuth:
             "window": fields["window"],
             "proof": security.pairing_proof("server", pairing["code"], fingerprint, nonce),
         }
+
+    def _note_end(self, how: str) -> None:
+        """Keep why the code stopped, to say so to the next one who tries it."""
+        with contextlib.suppress(OSError):
+            write_json(self.ended_path, {"how": how, "at": time.time()})
+
+    def _why_no_code(self, pairing) -> str:
+        """Said to a client that tried a code that no longer works: the cause and the next step."""
+        nxt = "run `runthere code` on the worker for a new one"
+        if pairing:  # there, but past its time
+            ago = max(0, int(time.time() - pairing["expires"]))
+            return f"that code expired {_ago(ago)}; {nxt}"
+        ended = read_json(self.ended_path, None)
+        if isinstance(ended, dict):
+            when = ended.get("at")
+            ago = _ago(max(0, int(time.time() - when))) if isinstance(when, (int, float)) else ""
+            if ended.get("how") == "used":
+                return f"that code was already used {ago}; {nxt}".replace("  ", " ")
+            if ended.get("how") == "cancelled":
+                return (f"that code was cancelled {ago} after too many wrong tries; {nxt}"
+                        .replace("  ", " "))
+        return f"no active pairing code; {nxt}"
 
     def earlier(self, token_id: str) -> frozenset:
         """The tokens the same computer paired before `token_id`, whose jobs it may

@@ -91,8 +91,9 @@ class NewFieldsTests(unittest.TestCase):
         given = cli.parse(["serve", "--max-days", "90", "--no-renew"])
         self.assertEqual((given.max_days, given.no_renew), (90, True))
         defaults = cli.parse(["code"])
+        # Left unset: `code` fills them from how `serve` was started (see test_small_fixes).
         self.assertEqual((defaults.token_days, defaults.max_days, defaults.no_renew),
-                         (30, 180, False))
+                         (None, None, None))
         for wrong in ("0", "-5", "nan", "inf", "1e9", "x"):
             with self.subTest(max_days=wrong), self.assertRaises(cli.UsageExit), \
                     contextlib.redirect_stderr(io.StringIO()):

@@ -310,7 +310,7 @@ class RunTests(Case):
         lines = [line for line in err.splitlines() if "ignore rules" in line]
         self.assertEqual(lines, ["runthere: not uploaded (ignore rules): .env, node_modules/, "
                                  "src/__pycache__/"])
-        self.assertIn("and 2 more", cli.left_out_text([str(n) for n in range(8)]))
+        self.assertIn("and 2 more", cli.left_out_text([str(n) for n in range(22)]))
 
     def test_negation_like_ignore_rules_warn_once_without_reincluding_files(self):
         self.put(".runthereignore", "!.env\n  !.env.example\n")

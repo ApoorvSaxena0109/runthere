@@ -334,6 +334,20 @@ def lingering() -> bool:
 
 # --- the worker's state -----------------------------------------------------
 
+def _pairing_options(found) -> dict | None:
+    """The pairing options `serve` was started with, each only if it is a sound value."""
+    if not isinstance(found, dict):
+        return None
+    kept = {}
+    for name in ("code_ttl", "token_days", "max_days"):
+        value = _number(found.get(name))
+        if value is not None and value >= 0:
+            kept[name] = value
+    if isinstance(found.get("renew"), bool):
+        kept["renew"] = found["renew"]
+    return kept or None
+
+
 class Control:
     """The owner's flags, the event log and what can be said about the worker."""
 
@@ -495,9 +509,11 @@ class Control:
 
     # Whether a server is running.
 
-    def mark_running(self, bind: str, port: int, limits: str = "") -> None:
+    def mark_running(self, bind: str, port: int, limits: str = "",
+                     pairing: dict | None = None) -> None:
         self._write(self.running_path, {"pid": os.getpid(), "started": time.time(), "bind": bind,
-                                        "port": port, "version": __version__, "limits": limits})
+                                        "port": port, "version": __version__, "limits": limits,
+                                        "pairing": pairing})
 
     def clear_running(self) -> None:
         with contextlib.suppress(OSError):
@@ -512,7 +528,8 @@ class Control:
                 "bind": clean(data.get("bind"), 64),
                 "port": data.get("port") if type(data.get("port")) is int else None,
                 "version": clean(data.get("version"), 32),
-                "limits": clean(data.get("limits"), 300)}
+                "limits": clean(data.get("limits"), 300),
+                "pairing": _pairing_options(data.get("pairing"))}
 
     def is_serving(self) -> bool:
         """Whether `serve` holds its lock. A process number proves nothing.
@@ -568,6 +585,12 @@ class Control:
             if held:
                 with contextlib.suppress(OSError):
                     if os.lstat(self.log_path).st_size + len(line) > LOG_BYTES:
+                        # Three older generations, so that a burst of lines does not push
+                        # the history out at once.
+                        for older in (2, 1):
+                            with contextlib.suppress(FileNotFoundError):
+                                os.replace(self.log_path.with_name(f"events.log.{older}"),
+                                           self.log_path.with_name(f"events.log.{older + 1}"))
                         os.replace(self.log_path, self.log_path.with_name("events.log.1"))
             descriptor = os.open(self.log_path, os.O_RDWR | os.O_APPEND | flags, 0o600)
             try:
@@ -584,7 +607,7 @@ class Control:
     def read_log(self, tail: int) -> tuple[list[dict], int]:
         """The last `tail` events, oldest first, and how many damaged lines were skipped."""
         lines: list = []
-        for path in (self.log_path.with_name("events.log.1"), self.log_path):
+        for path in (*(self.log_path.with_name(f"events.log.{n}") for n in (3, 2, 1)), self.log_path):
             try:
                 descriptor = os.open(path, os.O_RDONLY | NONBLOCK | NOFOLLOW)
             except OSError:
