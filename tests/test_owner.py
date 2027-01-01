@@ -115,7 +115,10 @@ class Live(WorkerCase):
         return job_id
 
     def state(self, job_id: str) -> str:
-        return self.server.jobs.jobs[job_id]["state"]
+        # The end of a job is written to disk just before memory has it, both under the
+        # lock: without it, a job that `cancel` read as cancelled could still be running here.
+        with self.server.jobs.lock:
+            return self.server.jobs.jobs[job_id]["state"]
 
     def until(self, condition):
         deadline = time.monotonic() + 15
