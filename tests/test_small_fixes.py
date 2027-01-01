@@ -276,5 +276,118 @@ class CodeInheritsServe(Home):
                          cli.access.DEFAULT_TOKEN_DAYS)
 
 
+class Progress(unittest.TestCase):
+    """A pipe hears of a long transfer, but a short one stays quiet."""
+
+    def setUp(self):
+        cli.plain_times.clear()
+        self.addCleanup(cli.plain_times.clear)
+        self.err = io.StringIO()  # not a terminal: isatty() is False
+        patch = mock.patch.object(cli.sys, "stderr", self.err)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_a_short_transfer_says_nothing_to_a_pipe(self):
+        for done in (1, 2, 3):
+            cli.meter("uploaded", done << 20, None)
+        self.assertEqual(self.err.getvalue(), "")
+
+    def test_a_long_one_says_so_now_and_then(self):
+        clock = [100.0]
+        with mock.patch.object(cli.time, "monotonic", lambda: clock[0]):
+            cli.meter("uploaded", 1 << 20, None)  # the start
+            for seconds, done in ((5, 2), (11, 3), (12, 4), (20, 5), (27, 6)):
+                clock[0] = 100.0 + seconds
+                cli.meter("uploaded", done << 20, 100 << 20)
+        lines = self.err.getvalue().splitlines()
+        self.assertEqual(lines, ["runthere: uploaded 3.0 MB of 100.0 MB ...",
+                                 "runthere: uploaded 6.0 MB of 100.0 MB ..."])
+
+    def test_a_new_transfer_starts_the_clock_again(self):
+        clock = [0.0]
+        with mock.patch.object(cli.time, "monotonic", lambda: clock[0]):
+            cli.meter("uploaded", 1, None)
+            clock[0] = 50.0
+            cli.meter("uploaded", 2 << 20, None)
+            self.assertEqual(len(self.err.getvalue().splitlines()), 1)
+            cli.plain_times.clear()  # what `transferring` does on entry
+            clock[0] = 51.0
+            cli.meter("downloaded", 1 << 20, None)
+        self.assertEqual(len(self.err.getvalue().splitlines()), 1)
+
+
+class JobsList(Home):
+    def jobs(self, count, running=()):
+        return [{"id": f"{n:012x}", "state": "running" if n in running else "succeeded",
+                 "created": 1000 + n, "command": ["true"], "worker": "w"} for n in range(count)]
+
+    def listed(self, jobs, **options):
+        import argparse
+
+        args = argparse.Namespace(**{"state": None, "here": False, "json": False, "newest": None,
+                                     **options})
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            cli.show_jobs(args, jobs)
+        return out.getvalue().splitlines(), err.getvalue()
+
+    def test_a_long_history_shows_the_newest_twenty_and_says_so(self):
+        table, note = self.listed(self.jobs(45))
+        self.assertEqual(len(table), 1 + 20)
+        self.assertTrue(table[-1].startswith(f"{44:012x}"))
+        self.assertIn("25 older jobs not shown", note)
+        self.assertIn("runthere jobs -n 45", note)
+
+    def test_a_job_that_is_still_running_is_never_dropped(self):
+        table, _ = self.listed(self.jobs(45, running={0}))
+        self.assertTrue(any(line.startswith(f"{0:012x}") for line in table))
+
+    def test_a_short_history_is_whole_and_silent(self):
+        table, note = self.listed(self.jobs(5))
+        self.assertEqual((len(table), note), (6, ""))
+
+    def test_n_still_picks_the_count(self):
+        table, _ = self.listed(self.jobs(45), newest=3)
+        self.assertEqual(len(table), 4)
+
+
+class PairedAgain(Home):
+    def saved(self, secret, token_id, *, address=("127.0.0.1", 7722)):
+        import io as _io
+
+        from runthere import hosts
+
+        token = security.encode_token(address[0], address[1], FINGERPRINT, secret)
+        err = _io.StringIO()
+        with mock.patch.object(hosts, "_say", err.write):
+            hosts.save_host("box", token, replace=True, token_id=token_id)
+        return err.getvalue()
+
+    def test_the_first_pairing_says_nothing(self):
+        self.assertEqual(self.saved("a" * 32, "11111111"), "")
+
+    def test_pairing_the_same_worker_again_names_the_old_token(self):
+        self.saved("a" * 32, "11111111")
+        said = self.saved("b" * 32, "22222222")
+        self.assertIn("22222222", said)
+        self.assertIn("earlier token 11111111 still works", said)
+        self.assertIn("runthere revoke 11111111", said)
+
+    def test_saving_the_same_token_again_is_not_news(self):
+        self.saved("a" * 32, "11111111")
+        self.assertEqual(self.saved("a" * 32, "11111111"), "")
+
+
+class ServiceWaits(unittest.TestCase):
+    def test_a_stop_waits_longer_than_the_unit_allows_a_job_to_end(self):
+        from runthere import service
+
+        for verb in ("stop", "restart", "disable", "bootout"):
+            self.assertGreater(service.wait_for((verb, "x")), service.STOP_SECONDS)
+        for verb in ("is-active", "show-environment", "print", "bootstrap"):
+            self.assertEqual(service.wait_for((verb, "x")), 30)
+        self.assertEqual(service.wait_for(()), 30)
+
+
 if __name__ == "__main__":
     unittest.main()

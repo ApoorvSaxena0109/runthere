@@ -97,7 +97,21 @@ def save_host(name: str, token: str, replace: bool = False, hostname: str | None
         config["default"] = config["default"] or name
     if old:
         say_if_another_machine(name, old, fingerprint)
+        say_if_replaced(name, old, token_id, fingerprint)
     return name
+
+
+def say_if_replaced(name: str, old: dict, token_id: str | None, fingerprint: str) -> None:
+    """Pairing the same worker again saves a new token; the earlier one still works there."""
+    try:
+        same = security.decode_token(old["token"])["fingerprint"] == fingerprint
+    except (RunthereError, KeyError, TypeError):
+        return
+    known = old.get("token_id")
+    if same and known and token_id and known != token_id:
+        _say(f"runthere: '{name}' now holds the new token {token_id}. The earlier token {known} "
+             f"still works until it expires or is revoked there: run `runthere revoke {known}` "
+             "on the worker if you do not need it.")
 
 
 def say_if_another_machine(name: str, old: dict, fingerprint: str) -> None:

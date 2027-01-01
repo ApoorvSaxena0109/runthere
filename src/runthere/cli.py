@@ -93,16 +93,30 @@ mid_line = False  # the last job output written did not end its line
 
 
 meter_width = 0  # of the progress line now on the terminal
+PLAIN_AFTER, PLAIN_EVERY = 10.0, 15.0  # seconds: a pipe hears of a long transfer, not a short one
+plain_times: list = []  # when the transfer began, and when a line was last written to a pipe
 
 
 def meter(verb: str, done: int | None = None, total: int | None = None) -> None:
-    """One line on a terminal, rewritten as files move. Pipes and agents get nothing."""
+    """One line on a terminal, rewritten as files move. A pipe or an agent gets a plain line
+    only once a transfer has gone on for some seconds, and then every few seconds, so that a
+    large upload is not mistaken for a hang."""
     global meter_width, mid_line
-    if not sys.stderr.isatty():
-        return
     text = f"runthere: {verb}"
     if done is not None:
         text += f" {report.size_text(done)}" + (f" of {report.size_text(total)}" if total else "")
+    if not sys.stderr.isatty():
+        now = time.monotonic()
+        if not plain_times:
+            plain_times[:] = [now, None]
+        began, last = plain_times
+        if now - began >= PLAIN_AFTER and (last is None or now - last >= PLAIN_EVERY):
+            plain_times[1] = now
+            if mid_line:
+                print(file=sys.stderr)
+                mid_line = False
+            print(text + " ...", file=sys.stderr, flush=True)
+        return
     if mid_line:
         print(file=sys.stderr)
         mid_line = False
@@ -121,6 +135,7 @@ def clear_meter() -> None:
 def transferring(args, worker):
     """Show progress while the block moves files, unless the reply is to be read as JSON."""
     worker.progress = None if args.json else meter
+    plain_times.clear()
     try:
         yield
     finally:
@@ -2025,7 +2040,13 @@ def show_jobs(args, jobs: list[dict], width: int = 0) -> int:
     if not jobs:
         say("No jobs.")
         return 0
-    print_jobs(jobs[-args.newest:] if args.newest else jobs, width)
+    # As in --json: the newest 20, and every running or queued job, so that a long history
+    # does not push the job a person looks for off the screen.
+    shown = report.visible_jobs(jobs, args.newest)
+    print_jobs(shown, width)
+    if len(shown) < len(jobs):
+        say(f"({len(jobs) - len(shown)} older jobs not shown; "
+            f"`runthere jobs -n {len(jobs)}` lists all)")
     return 0
 
 

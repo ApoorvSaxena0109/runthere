@@ -69,6 +69,16 @@ def run_program(argv: list[str], *, env: dict, timeout: float = 30, cwd: str | N
                   done.stderr.decode(errors="replace"))
 
 
+STOP_SECONDS = 30  # what the unit gives a job to end: TimeoutStopSec
+STOPPING = {"stop", "restart", "disable", "bootout"}
+
+
+def wait_for(args) -> float:
+    """How long to wait for the service manager. A stop may use all of the unit's own grace
+    period, so the wait is longer, or a stop that is still going is reported as failed."""
+    return STOP_SECONDS + 15 if STOPPING & set(args[:1]) else 30
+
+
 def _say(message: str = "") -> None:
     print(message, file=sys.stderr, flush=True)
 
@@ -273,7 +283,7 @@ class Systemd:
         return self.directory / UNITS[name]
 
     def _ctl(self, *args: str) -> Result:
-        return self.host.call("systemctl", "--user", *args)
+        return self.host.call("systemctl", "--user", *args, timeout=wait_for(args))
 
     def _must(self, *args: str) -> None:
         done = self._ctl(*args)
@@ -341,7 +351,7 @@ class Systemd:
         lines += [f"Environment={unit_quote(f'{key}={value}')}" for key, value in env.items()]
         if worker:
             lines += [exec_line(plan.serve_argv()), "Restart=on-failure", "RestartSec=10",
-                      "KillMode=mixed", "TimeoutStopSec=30",
+                      "KillMode=mixed", f"TimeoutStopSec={STOP_SECONDS}",
                       # A job that runs out of memory must not stop the worker.
                       "OOMPolicy=continue"]
         else:
@@ -380,7 +390,7 @@ class Launchd:
         return self.directory / f"{LABELS[name]}.plist"
 
     def _ctl(self, *args: str) -> Result:
-        return self.host.call("launchctl", *args)
+        return self.host.call("launchctl", *args, timeout=wait_for(args))
 
     def _print(self, name: str) -> Result:
         return self._ctl("print", f"{self.domain}/{LABELS[name]}")
