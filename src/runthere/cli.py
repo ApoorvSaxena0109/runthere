@@ -1822,7 +1822,7 @@ def cmd_run(args) -> int:
                 print(job_id)
             say(f"runthere: detached. Follow it with: {again}")
             return 0
-        say("runthere: Ctrl+C cancels the job; if only the connection drops it keeps running. "
+        say("runthere: Ctrl+C cancels the job; if only the connection drops it keeps running; "
             f"pick the job up with: {again}")
 
         if args.json or args.tail is not None:  # nothing is streamed
