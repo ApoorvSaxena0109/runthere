@@ -94,8 +94,6 @@ def _run(work: Path, program: list[str], env: dict, log: Path, timeout: int | No
         except subprocess.TimeoutExpired:
             process.kill()
             return 124
-            process.kill()
-            return 124
     path = work / program  # an absolute one stays as it is
     try:
         if not path.is_file():
