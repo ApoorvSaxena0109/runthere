@@ -400,6 +400,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._submit(token_id)
         if (method, url.path) == ("POST", "/v1/blobs"):
             return self._blobs(token_id)
+        if (method, url.path) == ("GET", "/v1/storage"):
+            return self._storage(token_id)
+        if (method, url.path) == ("DELETE", "/v1/storage/cache"):
+            return self._free_cache(token_id)
 
         match = JOB_ROUTE.match(url.path)
         job = match and jobs.get(match[1], token_id, self.server.auth.earlier(token_id))
@@ -449,6 +453,40 @@ class Handler(BaseHTTPRequestHandler):
             self.server.waiting.pop(self.request.guard, None)
             self.server.live[self.request.guard] = [token_id, None]
         return token_id
+
+    STORAGE_SECONDS = 10.0  # how long the sizes of job folders may take to add up
+
+    def _storage(self, token_id: str) -> None:
+        """What the worker keeps for this token: the files it uploaded, and its jobs' folders."""
+        jobs, auth = self.server.jobs, self.server.auth
+        store = auth.store_of(token_id)
+        files, held = self.server.blobs.holdings(store)
+        deadline = time.monotonic() + self.STORAGE_SECONDS
+        rows = []
+        for job in reversed(jobs.list(token_id, auth.earlier(token_id))):
+            size = None
+            if time.monotonic() < deadline:  # a long list is cut, not waited for
+                size = bounds.folder_bytes(jobs.directory(job["id"]), 1_000_000,
+                                           lambda: time.monotonic() > deadline)
+                size = size if time.monotonic() < deadline else None
+            rows.append({"id": job["id"], "state": job["state"], "created": job["created"],
+                         "bytes": size, "workspace": bool(jobs.keeps_workspace(job))})
+        self._json({"cache": {"files": files, "bytes": held}, "jobs": rows,
+                    "disk_free": shutil.disk_usage(jobs.root).free})
+
+    def _free_cache(self, token_id: str) -> None:
+        """Delete this token's uploaded files, unless a job of it has yet to use them."""
+        jobs, auth = self.server.jobs, self.server.auth
+        store = auth.store_of(token_id)
+        waiting = [job["id"] for job in jobs.list(token_id, auth.earlier(token_id))
+                   if job["state"] not in FINISHED]
+        if waiting:
+            raise ApiError(409, f"{len(waiting)} of your jobs are not finished; they may still "
+                                "need the uploaded files. Wait for them or cancel them first")
+        with self.server.blobs.lock(store):
+            files, freed = self.server.blobs.clear(store)
+        self.server.control.log("cache-cleared", token=token_id, by="client")
+        self._json({"files": files, "bytes": freed})
 
     def _refuse_if_paused(self, token_id: str) -> None:
         if self.server.control.paused() is not None:

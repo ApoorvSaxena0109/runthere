@@ -172,6 +172,23 @@ class BlobStore:
     def path(self, token_id: str, digest: str) -> Path:
         return self.root / token_id / digest[:2] / digest
 
+    def holdings(self, token_id: str) -> tuple[int, int]:
+        """How many files a store holds, and how many bytes they really take."""
+        with self.lock(token_id):
+            found = [info.st_size for _, info in self._files(token_id)]
+        return len(found), sum(found)
+
+    def clear(self, token_id: str) -> tuple[int, int]:
+        """Delete every uploaded file of a store: (files, bytes). The next run sends them
+        again. The caller sees to it that no unfinished job still needs them."""
+        files = freed = 0
+        with self.lock(token_id):
+            for path, info in list(self._files(token_id)):
+                self._delete(token_id, path)
+                files += 1
+                freed += info.st_size
+        return files, freed
+
     def lock(self, token_id: str):
         with self._guard:
             return self._locks.setdefault(token_id, threading.RLock())

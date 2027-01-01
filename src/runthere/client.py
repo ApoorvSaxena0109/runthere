@@ -429,6 +429,13 @@ class Worker:
     def cancel(self, job_id: str) -> dict:
         return _plain_job(self._reply("POST", f"/v1/jobs/{quote(job_id, safe='')}/cancel"))
 
+    def storage(self) -> dict:
+        """What the worker keeps for this token: uploaded files and job folders, with sizes."""
+        return self._reply("GET", "/v1/storage", timeout=30)
+
+    def free_cache(self) -> dict:
+        return self._reply("DELETE", "/v1/storage/cache")
+
     def remove(self, job_id: str) -> dict:
         return self._reply("DELETE", f"/v1/jobs/{quote(job_id, safe='')}")
 

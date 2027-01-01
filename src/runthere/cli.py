@@ -2269,6 +2269,50 @@ def remove_job(args, job_id: str) -> None:
     say(f"Removed {job_id} from the worker.")
 
 
+def cmd_files(args) -> int:
+    """What the worker keeps for you, and (with `free`) deleting it."""
+    worker = connect(args)
+    if args.action == "free":
+        return free_files(args, worker)
+    found = worker.storage()
+    cache, rows = found.get("cache") or {}, found.get("jobs") or []
+    args.out.data.update(cache=cache, jobs=rows, disk_free=found.get("disk_free"))
+    if args.json:
+        return 0
+    measured = [row for row in rows if row.get("bytes") is not None]
+    total = sum(row["bytes"] for row in measured)
+    say(f"Uploaded files kept for reuse: {cache.get('files', 0)} files, "
+        f"{report.size_text(cache.get('bytes', 0))}.  Free them with: runthere files free --cache")
+    unfinished = sum(1 for row in rows if row["state"] not in FINISHED)
+    say(f"Your jobs: {len(rows)} ({unfinished} not finished), {report.size_text(total)} in their "
+        "folders" + (f"; {len(rows) - len(measured)} too slow to measure" if len(measured) < len(rows)
+                     else "") + ".")
+    if measured:
+        print(f"{'ID':<14}{'STATE':<11}{'CREATED':<18}{'SIZE':<11}NOTE")
+        for row in sorted(measured, key=lambda row: -row["bytes"])[:10]:
+            note = "holds a workspace" if row.get("workspace") else ""
+            print(f"{row['id']:<14}{row['state']:<11}{when(row['created']):<18}"
+                  f"{report.size_text(row['bytes']):<11}{note}")
+        if len(measured) > 10:
+            say(f"(the 10 largest of {len(measured)}; `runthere jobs` lists them all)")
+    if found.get("disk_free") is not None:
+        say(f"Free disk on the worker: {report.size_text(found['disk_free'])}.")
+    say("To delete finished jobs and what they hold: runthere files free --jobs")
+    return 0
+
+
+def free_files(args, worker: Worker) -> int:
+    if args.cache:
+        freed = worker.free_cache()
+        args.out.data["cache_freed"] = freed
+        say(f"Deleted {freed.get('files', 0)} uploaded files ({report.size_text(freed.get('bytes', 0))}) "
+            "from the worker. The next run sends what it needs again.")
+    if args.jobs:
+        args.finished, args.job_ids = True, []
+        return cmd_rm(args)
+    return 0
+
+
 def cmd_rm(args) -> int:
     if args.finished:
         worker = connect(args)
@@ -2661,6 +2705,18 @@ def build_parser() -> Parser:
     sub.add_argument("--max-wait", type=seconds, metavar="SECONDS",
                      help="return after this long in all with exit 75; pull again for the rest")
     json_option(sub)
+    sub = remote("files", cmd_files, "see what the worker keeps for you, and free it", examples=(
+        "runthere files",
+        "runthere files free --cache",
+        "runthere files free --jobs",
+    ))
+    sub.add_argument("action", nargs="?", choices=("free",),
+                     help="free: delete what the options below name")
+    sub.add_argument("--cache", action="store_true",
+                     help="with free: delete the uploaded files the worker keeps for reuse")
+    sub.add_argument("--jobs", action="store_true",
+                     help="with free: delete your finished jobs and their folders")
+    json_option(sub)
     for name, handler, help_text in (("cancel", cmd_cancel, "stop jobs"),
                                      ("rm", cmd_rm, "delete finished jobs from the worker")):
         sub = remote(name, handler, help_text)
@@ -2717,6 +2773,11 @@ def parse(argv: list[str]) -> argparse.Namespace:
         parser.error("--json prints one object at the end; leave out --follow")
     if args.command_name == "jobs" and args.job_id and (args.state or args.newest or args.here):
         parser.error("--state, -n and --here filter a list; leave out the job ID")
+    if args.command_name == "files":
+        if args.action == "free" and not (args.cache or args.jobs):
+            parser.error("free needs --cache, --jobs or both")
+        if args.action != "free" and (args.cache or args.jobs):
+            parser.error("--cache and --jobs go with `free`: runthere files free --cache")
     if args.command_name == "rm":
         if args.finished and args.job_ids:
             parser.error("name job IDs or use --finished, not both")

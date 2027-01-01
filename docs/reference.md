@@ -385,6 +385,12 @@ Give `rm` several IDs to remove multiple finished jobs. For example, `runthere r
 
 Use `runthere rm --finished` to remove every finished job on the chosen worker. Queued and running jobs are left alone. It reports the number removed; with `--json`, `data.removed` is the list of removed IDs and `data.failed` lists any failures. Without `--host`, `RUNTHERE_HOST` or `RUNTHERE_TOKEN`, only the default worker is cleaned, although `runthere jobs` lists all saved workers. Results you have not downloaded are lost, and removing the latest job of a retained workspace deletes the workspace.
 
+### `runthere files`, `runthere files free`
+
+`runthere files` shows what the worker keeps for your token: the uploaded files it holds for reuse (their count and size), your jobs with the size of each folder (the ten largest are listed, and a job that holds a [workspace](#keeping-a-workspace) is marked), and the free disk on the worker. With `--json`, `data.cache`, `data.jobs` (newest first, `bytes` is null for a folder too slow to measure) and `data.disk_free` hold the same.
+
+`runthere files free --cache` deletes the uploaded files. The next run sends again what it needs, so it costs time and nothing else. It is refused while one of your jobs is not finished, because a queued job may still need them. `runthere files free --jobs` removes your finished jobs and their folders, as `runthere rm --finished` does, and a retained workspace goes with the job that holds it. Running and queued jobs are left alone. Give both options to do both. Only your own token's files are ever listed or deleted; the owner frees a whole worker with `runthere worker clean`.
+
 ### `runthere agent install`, `runthere agent show`
 
 `show` prints the instructions for coding agents, a skill file. `show --short` prints a few lines for an instruction file, without the YAML front matter. `install` puts it where agents look for skills:
