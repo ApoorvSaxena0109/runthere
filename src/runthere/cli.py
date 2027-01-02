@@ -875,6 +875,23 @@ def cmd_use(args) -> int:
     return 0
 
 
+def cmd_rename(args) -> int:
+    with changing_hosts() as config:
+        require_host(config, args.old)
+        check_host_name(args.new)
+        if args.new in config["hosts"] or args.new in config["damaged"]:
+            raise RunthereError(f"a worker called {args.new!r} is already saved "
+                                "(see `runthere hosts`)", "usage")
+        records.rename(args.old, args.new)  # first: after an error the command can be run again
+        config["hosts"] = {args.new if name == args.old else name: entry
+                           for name, entry in config["hosts"].items()}
+        if config["default"] == args.old:
+            config["default"] = args.new
+    say(f"'{args.old}' is now called '{args.new}'.")
+    warn_worker_override()
+    return 0
+
+
 def cmd_forget(args) -> int:
     with changing_hosts() as config:
         if (config["hosts"].pop(args.name, None) is None
@@ -2608,6 +2625,9 @@ def build_parser() -> Parser:
     json_option(command("hosts", cmd_hosts, "list saved workers"))
     command("use", cmd_use, "choose the default worker").add_argument(
         "name", help="saved worker (see `runthere hosts`)")
+    sub = command("rename", cmd_rename, "give a saved worker another name")
+    sub.add_argument("old", type=nonempty, help="saved worker (see `runthere hosts`)")
+    sub.add_argument("new", type=nonempty, help="what to call it from now on")
     command("forget", cmd_forget, "delete a saved worker").add_argument(
         "name", help="saved worker (see `runthere hosts`)")
     sub = command("address", cmd_address, "show or set where a saved worker is")

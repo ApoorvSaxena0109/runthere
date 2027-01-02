@@ -49,6 +49,18 @@ class RecordExpiryTests(unittest.TestCase):
         self.assertFalse(old.exists())
         self.assertFalse(old_sent.exists())
 
+    def test_rename_moves_the_records_of_one_worker(self):
+        for host, job in (("box", "one"), ("boxer", "two"), ("gpu", "three")):
+            records.save(host, job, Path("/project"), 5.0, {"host": "box"})
+        (self.jobs / "box-broken.json").write_text("{")
+        records.rename("box", "my lab")
+        self.assertEqual({job: records.find(job)["host"] for job in ("one", "two", "three")},
+                         {"one": "my lab", "two": "boxer", "three": "gpu"})
+        self.assertEqual(records.find("one"), {"host": "my lab", "root": str(Path("/project")),
+                                               "submitted": 5.0})
+        self.assertEqual(records.uploaded("one"), {"host": "box"})
+        self.assertEqual((self.jobs / "box-broken.json").read_text(), "{")
+
 
 if __name__ == "__main__":
     unittest.main()

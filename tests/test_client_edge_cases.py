@@ -103,6 +103,27 @@ class DamagedEntryTests(Command):
         self.assertEqual(list(self.saved()["hosts"]), ["good"])
         self.assertEqual(self.saved()["hosts"]["good"], entry())
 
+    def test_rename_keeps_everything_but_the_name(self):
+        good = entry(addresses=[["10.0.0.7", 9]], hostname="h")
+        path = self.write(good=good, other=entry(), bad=entry(token=None))
+        for old, new, default in (("good", "best", "best"), ("other", "spare", "best")):
+            code, out, err = self.run_command("rename", old, new)
+            self.assertEqual((code, out), (0, ""), err)
+            self.assertIn(f"'{new}'", err)
+            self.assertEqual(self.saved()["default"], default)
+        self.assertEqual(list(self.saved()["hosts"].items()),
+                         [("best", good), ("spare", entry()), ("bad", entry(token=None))])
+        before = path.read_bytes()
+        for old, new, said in (("best", "spare", "already saved"), ("best", "best", "already saved"),
+                               ("best", "bad", "already saved"), ("best", "-x", "not a usable name"),
+                               ("good", "new", "no saved worker"), ("", "new", "non-empty"),
+                               ("bad", "new", "runthere forget bad")):
+            with self.subTest(old=old, new=new):
+                code, _, err = self.run_command("rename", "--", old, new)
+                self.assertNotEqual(code, 0)
+                self.assertIn(said, err)
+                self.assertEqual(path.read_bytes(), before)
+
     def test_use_and_hosts_work_and_the_entry_is_kept(self):
         self.write(good=entry(), other=entry(), bad=entry(addresses=[["h", "x"]]))
         code, out, err = self.run_command("hosts")

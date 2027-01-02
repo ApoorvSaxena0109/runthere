@@ -5,7 +5,7 @@ description: Run heavy commands (builds, test suites, training, data processing,
 
 # Running work on another machine
 
-`runthere` sends the current project folder to another machine, runs a command there and brings results back. The user may have connected one or several other machines. Pairing and tokens are theirs: never run `pair`, `login`, `token`, `new-token`, `code`, `revoke` or `forget`, and never `use`, which changes the default for every session.
+`runthere` sends the current project folder to another machine, runs a command there and brings results back. The user may have connected one or several other machines. Pairing and tokens are theirs: never run `pair`, `login`, `token`, `new-token`, `code`, `revoke` or `forget`, and never `use` or `rename`, which change the default or a name for every session.
 
 ## 1. See what there is
 

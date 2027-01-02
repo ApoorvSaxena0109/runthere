@@ -408,6 +408,7 @@ runthere pair --ip 192.168.1.50 --name desktop
 | Compare one in detail, with link speed and upload size | `runthere check --host desktop` |
 | Run on one | `runthere run --host desktop -- make` |
 | Change the default | `runthere use desktop` |
+| Give one another name | `runthere rename desktop workshop` |
 | List what is saved | `runthere hosts` |
 
 If a worker sleeps, `runthere wake NAME --wait 60` can wake it from a computer on its network, and `run --wake` does it first; see [The worker is asleep](troubleshooting.md#the-worker-is-asleep).
