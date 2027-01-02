@@ -234,6 +234,16 @@ def _plain_job(job):
     return plain
 
 
+def _count(value) -> int | None:
+    return value if type(value) is int and value >= 0 else None
+
+
+def _held(said) -> dict:
+    """How many uploaded files the worker holds (or deleted), and their size."""
+    said = said if isinstance(said, dict) else {}
+    return {key: _count(said.get(key)) or 0 for key in ("files", "bytes")}
+
+
 def split_address(text: str, port: int | None = None) -> tuple[str, int]:
     """Read a worker address, requiring an explicit port for RUNTHERE_ADDRESS."""
     given, text = text, re.sub(r"^https?://", "", text.strip(), flags=re.I).rstrip("/")
@@ -431,10 +441,21 @@ class Worker:
 
     def storage(self) -> dict:
         """What the worker keeps for this token: uploaded files and job folders, with sizes."""
-        return self._reply("GET", "/v1/storage", timeout=30)
+        said = self._reply("GET", "/v1/storage", timeout=30)
+        said = said if isinstance(said, dict) else {}
+        rows = said.get("jobs")
+        jobs = []
+        for row in rows if isinstance(rows, list) else []:
+            if isinstance(row, dict):
+                job = _plain_job(row)
+                jobs.append({**{key: job[key] for key in ("id", "state", "created")},
+                             "bytes": _count(row.get("bytes")),
+                             "workspace": row.get("workspace") is True})
+        return {"cache": _held(said.get("cache")), "jobs": jobs,
+                "disk_free": _count(said.get("disk_free"))}
 
     def free_cache(self) -> dict:
-        return self._reply("DELETE", "/v1/storage/cache")
+        return _held(self._reply("DELETE", "/v1/storage/cache"))
 
     def remove(self, job_id: str) -> dict:
         return self._reply("DELETE", f"/v1/jobs/{quote(job_id, safe='')}")

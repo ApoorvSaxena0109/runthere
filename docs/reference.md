@@ -379,7 +379,7 @@ The client remembers, for each job, the saved worker and the project folder it c
 
 Stop a job; delete a finished job and its files from the worker. `cancel` waits up to 10 seconds to see the job stop. If some files cannot be deleted, `rm` says so and keeps the job.
 
-Give `cancel` several IDs to stop several jobs, or use `runthere cancel --all` to stop all your queued and running jobs on the chosen worker. Without `--host`, `RUNTHERE_HOST` or `RUNTHERE_TOKEN`, that is only the default worker, although `runthere jobs` lists all saved workers. Jobs of other people who use that worker are left alone. All jobs are asked to stop before the wait of up to 10 seconds begins, and if one request fails the others are still made and the command exits with 125. With several IDs or `--all`, `--json` reports four lists in `data`: `cancelled`, `finished` (IDs of jobs that had already finished), `stopping` (IDs of jobs that were asked to stop but had not yet) and `failed` (with `id` and `message`). With one ID, `job` and `state` describe that job instead.
+Give `cancel` several IDs to stop several jobs, or use `runthere cancel --all` to stop all your queued and running jobs on the chosen worker. Without `--host`, `RUNTHERE_HOST` or `RUNTHERE_TOKEN`, that is only the default worker, although `runthere jobs` lists all saved workers. Jobs of other people who use that worker are left alone. All jobs are asked to stop before the wait of up to 10 seconds begins, and if one request fails the others are still made and the command exits with 125. With several IDs or `--all`, `--json` reports four lists in `data`: `cancelled`, `finished` (IDs of jobs that had already finished, or did before the request reached them), `stopping` (IDs of jobs that were asked to stop but had not yet) and `failed` (with `id` and `message`). With one ID, `job` and `state` describe that job instead.
 
 Give `rm` several IDs to remove multiple finished jobs. For example, `runthere rm ID1 ID2 ID3` tries all three and exits with an error if any removal fails. With multiple IDs, `--json` reports a list of removed IDs in `data.removed` and a list of failures with `id` and `message` in `data.failed`. With one ID, `data.removed` stays a string.
 
@@ -450,7 +450,7 @@ It can be exceeded by a few seconds: a request already under way gets at least 3
 
 In `run --json`, `data.project.left_out` lists paths excluded by ignore rules and `data.project.skipped` lists links and special files omitted from the upload. Each list shows at most 50 entries. Read `data.project.left_out_total` and `data.project.skipped_total` for the full counts.
 
-`check`, `run`, `wait`, `jobs`, `logs`, `pull`, `cancel`, `rm`, `hosts`, `agent install`, `agent show`, `tokens`, `worker status` and `service status` accept `--json`. stdout then carries exactly one JSON object, also when the command line is wrong; messages for people stay on stderr. `run --json` does not stream the job's output.
+`check`, `run`, `wait`, `jobs`, `logs`, `pull`, `cancel`, `rm`, `files`, `hosts`, `agent install`, `agent show`, `tokens`, `worker status` and `service status` accept `--json`. stdout then carries exactly one JSON object, also when the command line is wrong; messages for people stay on stderr. `run --json` does not stream the job's output.
 
 | Field | Meaning |
 |---|---|

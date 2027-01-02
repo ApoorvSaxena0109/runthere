@@ -2209,7 +2209,10 @@ def see_cancelled(worker: Worker, job_id: str, job: dict, deadline: float) -> tu
         worker.deadline = deadline
         with contextlib.suppress(RunthereError):  # the request itself got through
             job = await_job(worker, job_id, job)
-    if job["state"] in FINISHED:
+        if job["state"] in FINISHED - {"cancelled"}:
+            say(f"Job {job_id} finished ({job['state']}) before it could be cancelled.")
+            return job, "finished"
+    if job["state"] == "cancelled":
         say(f"Cancelled {job_id}.")
         return job, "cancelled"
     say(f"Cancel requested for {job_id}; it is still stopping.")
@@ -2269,20 +2272,35 @@ def remove_job(args, job_id: str) -> None:
     say(f"Removed {job_id} from the worker.")
 
 
+@contextlib.contextmanager
+def needs_newer(worker: Worker, command: str, version: str):
+    """Say which worker is too old for `command`: it answers only "not found"."""
+    try:
+        yield
+    except RunthereError as exc:
+        if getattr(exc, "status", None) != 404:
+            raise
+        theirs = str(worker.status().get("version") or "an older version")
+        raise RunthereError(f"{worker.host} runs runthere {theirs}; `runthere {command}` needs "
+                            f"{version} or newer there. "
+                            f"{check.version_advice(__version__, theirs)}", exc.kind) from exc
+
+
 def cmd_files(args) -> int:
     """What the worker keeps for you, and (with `free`) deleting it."""
     worker = connect(args)
     if args.action == "free":
         return free_files(args, worker)
-    found = worker.storage()
-    cache, rows = found.get("cache") or {}, found.get("jobs") or []
-    args.out.data.update(cache=cache, jobs=rows, disk_free=found.get("disk_free"))
+    with needs_newer(worker, "files", "0.1.6"):
+        found = worker.storage()
+    cache, rows = found["cache"], found["jobs"]
+    args.out.data.update(found)
     if args.json:
         return 0
-    measured = [row for row in rows if row.get("bytes") is not None]
+    measured = [row for row in rows if row["bytes"] is not None]
     total = sum(row["bytes"] for row in measured)
-    say(f"Uploaded files kept for reuse: {cache.get('files', 0)} files, "
-        f"{report.size_text(cache.get('bytes', 0))}.  Free them with: runthere files free --cache")
+    say(f"Uploaded files kept for reuse: {cache['files']} files, "
+        f"{report.size_text(cache['bytes'])}.  Free them with: runthere files free --cache")
     unfinished = sum(1 for row in rows if row["state"] not in FINISHED)
     say(f"Your jobs: {len(rows)} ({unfinished} not finished), {report.size_text(total)} in their "
         "folders" + (f"; {len(rows) - len(measured)} too slow to measure" if len(measured) < len(rows)
@@ -2290,12 +2308,12 @@ def cmd_files(args) -> int:
     if measured:
         print(f"{'ID':<14}{'STATE':<11}{'CREATED':<18}{'SIZE':<11}NOTE")
         for row in sorted(measured, key=lambda row: -row["bytes"])[:10]:
-            note = "holds a workspace" if row.get("workspace") else ""
+            note = "holds a workspace" if row["workspace"] else ""
             print(f"{row['id']:<14}{row['state']:<11}{when(row['created']):<18}"
                   f"{report.size_text(row['bytes']):<11}{note}")
         if len(measured) > 10:
             say(f"(the 10 largest of {len(measured)}; `runthere jobs` lists them all)")
-    if found.get("disk_free") is not None:
+    if found["disk_free"] is not None:
         say(f"Free disk on the worker: {report.size_text(found['disk_free'])}.")
     say("To delete finished jobs and what they hold: runthere files free --jobs")
     return 0
@@ -2303,9 +2321,10 @@ def cmd_files(args) -> int:
 
 def free_files(args, worker: Worker) -> int:
     if args.cache:
-        freed = worker.free_cache()
+        with needs_newer(worker, "files", "0.1.6"):
+            freed = worker.free_cache()
         args.out.data["cache_freed"] = freed
-        say(f"Deleted {freed.get('files', 0)} uploaded files ({report.size_text(freed.get('bytes', 0))}) "
+        say(f"Deleted {freed['files']} uploaded files ({report.size_text(freed['bytes'])}) "
             "from the worker. The next run sends what it needs again.")
     if args.jobs:
         args.finished, args.job_ids = True, []
