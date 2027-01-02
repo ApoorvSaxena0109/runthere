@@ -1,4 +1,4 @@
-<!-- i18n-source: README.md sha256:c117e712273d1b28 -->
+<!-- i18n-source: README.md sha256:8e08b77f63b6def6 -->
 <!-- i18n-languages:start -->
 [English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-TW.md) · [简体中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-CN.md) · [日本語](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ja.md) · [Español](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.es.md) · 한국어 · [Português (Brasil)](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.pt-BR.md)
 <!-- i18n-languages:end -->
@@ -48,7 +48,7 @@ runthere run -o model/ -- python3 train.py
 
 **왜 `ssh`와 `rsync`가 아닌가요?** 그 경우에는 제외 목록을 작성하고, 연결이 끊겨도 작업을 계속 실행하고, 무엇을 다시 복사해 올지 판단하는 일을 여러분이나 에이전트가 해야 합니다. `runthere run`은 흔한 비밀 파일을 기본적으로 제외하고, 작업을 대기열에 넣고, 연결이 없어도 계속 실행하며, 그동안 여러분이 편집한 파일을 덮어쓰지 않습니다. 워커에는 SSH 서버가 필요 없습니다.
 
-> **상태:** 버전 0.1.6입니다. 명령어는 앞으로 바뀔 수 있습니다. Linux와 macOS에서 실행되며, Windows 클라이언트를 지원합니다.
+> **상태:** 버전 0.1.7입니다. 명령어는 앞으로 바뀔 수 있습니다. Linux와 macOS에서 실행되며, Windows 클라이언트를 지원합니다.
 
 컴퓨터가 한 대뿐인가요? 그 컴퓨터에서 1분이면 시험해 볼 수 있습니다. [빠른 시작](#빠른-시작)을 참고하세요.
 
@@ -108,17 +108,17 @@ runthere serve
 주소와 일회용 페어링 코드가 출력됩니다.
 
 ```text
-runthere 0.1.6 is sharing this machine (laptop)
+runthere 0.1.7 is sharing this machine (laptop)
   address      192.168.1.42   port 7722
   isolation    none: jobs run as you
-  fingerprint  0e0f51542e74c985...
+  fingerprint  730787a2cd06ad87...
   sleep        not held now; held while jobs run on mains power (sleep and idle)
   limits       output 100 MB a job, nice 10, jobs stop under 1024 MB of free disk, no new jobs on battery
 
-    Pairing code:  DTWJ-KXTH
+    Pairing code:  634P-P8HT
 
     Works once, for 10 minutes. Get another with `runthere code`.
-    Whoever pairs with it gets access that ends after 30 days without use, at the latest 2027-06-22 08:02.
+    Whoever pairs with it gets access that ends after 30 days without use, at the latest 2027-07-01 13:33.
 
   On the other machine (install runthere there first):  runthere pair --ip 192.168.1.42
   If it cannot connect at all, allow TCP port 7722 through this machine's firewall.
@@ -193,11 +193,11 @@ runthere pair --ip 192.168.1.50 --name desktop
 이제 `runthere check`를 실행하면 컴퓨터마다 한 줄씩 표시되어 고를 수 있습니다. (이 예시는 테스트 컴퓨터 한 대의 워커 두 개로 기록해 수치가 같습니다.)
 
 ```text
-* laptop   free (0 running, 0 queued)    Linux x86_64  4 CPUs, load 1.81  memory 15.1 GB free of 15.7 GB  GPU none detected  runthere 0.1.6
+* laptop   free (0 running, 0 queued)    Linux x86_64  4 CPUs, load 0.1  memory 15.2 GB free of 15.7 GB  GPU none detected  runthere 0.1.7
     Finished jobs can be removed after 7 days.
-  desktop  free (0 running, 0 queued)    Linux x86_64  4 CPUs, load 1.81  memory 15.1 GB free of 15.7 GB  GPU none detected  runthere 0.1.6
+  desktop  free (0 running, 0 queued)    Linux x86_64  4 CPUs, load 0.1  memory 15.2 GB free of 15.7 GB  GPU none detected  runthere 0.1.7
     Finished jobs can be removed after 7 days.
-  here                                   Linux x86_64  4 CPUs, load 1.81  memory 15.1 GB free of 15.7 GB  GPU none detected  runthere 0.1.6
+  here                                   Linux x86_64  4 CPUs, load 0.1  memory 15.2 GB free of 15.7 GB  GPU none detected  runthere 0.1.7
 For the link speed, tools and upload size of one: runthere check --host NAME
 ```
 

@@ -45,7 +45,7 @@ It checks what the other computer has, sends the project, waits for the job and 
 
 **Why not `ssh` and `rsync`?** With them, you or your agent write the exclude list, keep the job alive if the connection drops and work out what to copy back. `runthere run` leaves out common secret files by default, queues the job and keeps it running without the connection, and does not overwrite files you edited meanwhile. The worker needs no SSH server.
 
-> **Status:** version 0.1.6; commands may still change. Runs on Linux and macOS, with a Windows client.
+> **Status:** version 0.1.7; commands may still change. Runs on Linux and macOS, with a Windows client.
 
 Only one computer? You can try it on itself in a minute: see the [quick start](#quick-start).
 
@@ -105,17 +105,17 @@ runthere serve
 It prints its address and a one-time pairing code:
 
 ```text
-runthere 0.1.6 is sharing this machine (laptop)
+runthere 0.1.7 is sharing this machine (laptop)
   address      192.168.1.42   port 7722
   isolation    none: jobs run as you
-  fingerprint  0e0f51542e74c985...
+  fingerprint  730787a2cd06ad87...
   sleep        not held now; held while jobs run on mains power (sleep and idle)
   limits       output 100 MB a job, nice 10, jobs stop under 1024 MB of free disk, no new jobs on battery
 
-    Pairing code:  DTWJ-KXTH
+    Pairing code:  634P-P8HT
 
     Works once, for 10 minutes. Get another with `runthere code`.
-    Whoever pairs with it gets access that ends after 30 days without use, at the latest 2027-06-22 08:02.
+    Whoever pairs with it gets access that ends after 30 days without use, at the latest 2027-07-01 13:33.
 
   On the other machine (install runthere there first):  runthere pair --ip 192.168.1.42
   If it cannot connect at all, allow TCP port 7722 through this machine's firewall.
@@ -190,11 +190,11 @@ Pairings are saved per computer, so each computer that sends work, such as each 
 `runthere check` now shows one line for each, so you can pick. (This example comes from two workers on one test computer, so the figures match.)
 
 ```text
-* laptop   free (0 running, 0 queued)    Linux x86_64  4 CPUs, load 1.81  memory 15.1 GB free of 15.7 GB  GPU none detected  runthere 0.1.6
+* laptop   free (0 running, 0 queued)    Linux x86_64  4 CPUs, load 0.1  memory 15.2 GB free of 15.7 GB  GPU none detected  runthere 0.1.7
     Finished jobs can be removed after 7 days.
-  desktop  free (0 running, 0 queued)    Linux x86_64  4 CPUs, load 1.81  memory 15.1 GB free of 15.7 GB  GPU none detected  runthere 0.1.6
+  desktop  free (0 running, 0 queued)    Linux x86_64  4 CPUs, load 0.1  memory 15.2 GB free of 15.7 GB  GPU none detected  runthere 0.1.7
     Finished jobs can be removed after 7 days.
-  here                                   Linux x86_64  4 CPUs, load 1.81  memory 15.1 GB free of 15.7 GB  GPU none detected  runthere 0.1.6
+  here                                   Linux x86_64  4 CPUs, load 0.1  memory 15.2 GB free of 15.7 GB  GPU none detected  runthere 0.1.7
 For the link speed, tools and upload size of one: runthere check --host NAME
 ```
 

@@ -151,3 +151,34 @@ jobs:
         with:
           name: dist
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  # Lists `runthere mcp` in the MCP Registry, which checks that the README on PyPI names it.
+  mcp-registry:
+    name: MCP Registry
+    needs: pypi
+    if: ${{ !contains(github.ref_name, 'rc') && !contains(github.ref_name, 'dev') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # the registry signs in the repository's owner; there is no stored token
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Get the registry's publisher
+        env:
+          URL: https://github.com/modelcontextprotocol/registry/releases/download/v1.8.70/mcp-publisher_linux_amd64.tar.gz
+          SHA256: bfdebe5c6667cf365dfc55c43c7d477f98788476a9a1075f3df3dd9e0c231a80
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/publisher.tar.gz" "$URL"
+          echo "$SHA256  $RUNNER_TEMP/publisher.tar.gz" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/publisher.tar.gz" -C "$RUNNER_TEMP" mcp-publisher
+      - name: Publish server.json
+        run: |
+          "$RUNNER_TEMP/mcp-publisher" login github-oidc
+          for pause in 30 60 120 0; do  # PyPI can take a moment to show the new version
+            "$RUNNER_TEMP/mcp-publisher" publish && exit 0
+            sleep "$pause"
+          done
+          exit 1

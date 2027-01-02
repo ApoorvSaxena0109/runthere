@@ -1,4 +1,4 @@
-<!-- i18n-source: README.md sha256:c117e712273d1b28 -->
+<!-- i18n-source: README.md sha256:8e08b77f63b6def6 -->
 <!-- i18n-languages:start -->
 [English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-TW.md) · 简体中文 · [日本語](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ja.md) · [Español](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.es.md) · [한국어](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ko.md) · [Português (Brasil)](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.pt-BR.md)
 <!-- i18n-languages:end -->
@@ -48,7 +48,7 @@ runthere run -o model/ -- python3 train.py
 
 **为什么不直接用 `ssh` 和 `rsync`**？用它们的话，排除列表要由你或你的智能体来写，连接断开时要设法让任务继续运行，还要自己判断该把哪些文件复制回来。`runthere run` 默认不发送常见的机密文件，会让任务排队，没有连接时也让它继续运行，而且不会覆盖你在此期间编辑过的文件。工作机不需要 SSH 服务器。
 
-> **状态**：版本 0.1.6，命令仍可能变化。支持在 Linux 和 macOS 上运行，并提供 Windows 客户端。
+> **状态**：版本 0.1.7，命令仍可能变化。支持在 Linux 和 macOS 上运行，并提供 Windows 客户端。
 
 只有一台电脑？花一分钟就能在同一台电脑上试用：参见[快速开始](#快速开始)。
 
@@ -108,17 +108,17 @@ runthere serve
 它会打印出自己的地址和一个一次性配对码：
 
 ```text
-runthere 0.1.6 is sharing this machine (laptop)
+runthere 0.1.7 is sharing this machine (laptop)
   address      192.168.1.42   port 7722
   isolation    none: jobs run as you
-  fingerprint  0e0f51542e74c985...
+  fingerprint  730787a2cd06ad87...
   sleep        not held now; held while jobs run on mains power (sleep and idle)
   limits       output 100 MB a job, nice 10, jobs stop under 1024 MB of free disk, no new jobs on battery
 
-    Pairing code:  DTWJ-KXTH
+    Pairing code:  634P-P8HT
 
     Works once, for 10 minutes. Get another with `runthere code`.
-    Whoever pairs with it gets access that ends after 30 days without use, at the latest 2027-06-22 08:02.
+    Whoever pairs with it gets access that ends after 30 days without use, at the latest 2027-07-01 13:33.
 
   On the other machine (install runthere there first):  runthere pair --ip 192.168.1.42
   If it cannot connect at all, allow TCP port 7722 through this machine's firewall.
@@ -193,11 +193,11 @@ runthere pair --ip 192.168.1.50 --name desktop
 现在 `runthere check` 会为每台机器显示一行，方便你挑选。（此示例来自同一台测试电脑上的两个工作机，所以数字相同。）
 
 ```text
-* laptop   free (0 running, 0 queued)    Linux x86_64  4 CPUs, load 1.81  memory 15.1 GB free of 15.7 GB  GPU none detected  runthere 0.1.6
+* laptop   free (0 running, 0 queued)    Linux x86_64  4 CPUs, load 0.1  memory 15.2 GB free of 15.7 GB  GPU none detected  runthere 0.1.7
     Finished jobs can be removed after 7 days.
-  desktop  free (0 running, 0 queued)    Linux x86_64  4 CPUs, load 1.81  memory 15.1 GB free of 15.7 GB  GPU none detected  runthere 0.1.6
+  desktop  free (0 running, 0 queued)    Linux x86_64  4 CPUs, load 0.1  memory 15.2 GB free of 15.7 GB  GPU none detected  runthere 0.1.7
     Finished jobs can be removed after 7 days.
-  here                                   Linux x86_64  4 CPUs, load 1.81  memory 15.1 GB free of 15.7 GB  GPU none detected  runthere 0.1.6
+  here                                   Linux x86_64  4 CPUs, load 0.1  memory 15.2 GB free of 15.7 GB  GPU none detected  runthere 0.1.7
 For the link speed, tools and upload size of one: runthere check --host NAME
 ```
 

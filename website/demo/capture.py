@@ -142,11 +142,13 @@ def capture(packages):
     run("mount", "-t", "tmpfs", "tmpfs", str(BASE))
     run("mount", "-t", "tmpfs", "tmpfs", "/run")  # hides the sockets of local services
     run("ip", "link", "set", "lo", "up")
-    run("ip", "link", "add", "demo0", "type", "dummy")
-    run("ip", "addr", "add", DESKTOP + "/24", "dev", "demo0")
-    run("ip", "addr", "add", HOMELAB + "/24", "dev", "demo0")
-    run("ip", "link", "set", "demo0", "up")
-    run("ip", "route", "add", "default", "via", "192.168.1.1")
+    device = "demo0"
+    if subprocess.run(["ip", "link", "add", device, "type", "dummy"]).returncode:
+        device = "lo"  # some kernels, such as those of cloud containers, have no dummy device
+    run("ip", "addr", "add", DESKTOP + "/24", "dev", device)
+    run("ip", "addr", "add", HOMELAB + "/24", "dev", device)
+    run("ip", "link", "set", device, "up")
+    run("ip", "route", "add", "default", "via", "192.168.1.1", "dev", device)
     run("hostname", "laptop")
 
     (BASE / "bin").mkdir()
