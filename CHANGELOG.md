@@ -4,6 +4,10 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Security
+
+- `runthere mcp` no longer runs Python files of the project on your own computer. Its tools start in the project folder, and a file there with the name of a Python module, such as `secrets.py` or `json.py`, was loaded in place of that module. An agent working in a folder you do not trust could be made to run its code this way, also with `--read-only`. `python -m runthere` is protected in the same way. The `runthere` command itself was not affected.
+
 ### Fixed
 
 - When a request fails inside the worker, the client says so. Before, the worker dropped the connection, and the client advised to check the firewall and the network. A damaged `pairing.json` counts as having no open code.

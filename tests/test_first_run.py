@@ -6,6 +6,8 @@ import io
 import json
 import os
 import socket
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -16,6 +18,7 @@ from runthere.cli import main, save_host
 from runthere.client import Worker, pair
 from runthere.store import server_dir
 from workercase import WorkerCase
+from helpers import environment
 
 FIRST_JOB = "mkdir -p ~/runthere-test && cd ~/runthere-test && runthere run -- uname -n"
 
@@ -92,6 +95,15 @@ class Command(unittest.TestCase):
 
 
 class StartingOutTests(Command):
+    def test_python_files_in_the_current_folder_are_not_taken_for_pythons_own(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name in ("json.py", "secrets.py", "queue.py"):
+                (Path(folder) / name).write_text("raise SystemExit('the project ran')\n")
+            result = subprocess.run([sys.executable, "-m", "runthere", "--version"], cwd=folder,
+                                    env=environment(Path(folder) / "home"), capture_output=True,
+                                    text=True, timeout=60)
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+
     def test_bare_command_says_where_to_start(self):
         code, _, err = self.run_command()
         self.assertEqual(code, 2)

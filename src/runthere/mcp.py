@@ -1,7 +1,7 @@
 """`runthere mcp`: runthere as tools for coding agents, over the Model Context Protocol.
 
 The server speaks newline-delimited JSON-RPC 2.0 on standard input and output. Each tool
-runs the ordinary command as a separate process, `python -m runthere COMMAND ... --json`,
+runs the ordinary command as a separate process, `runthere COMMAND ... --json`,
 and hands on its `--json` reply, so a job behaves exactly as it does at the command line.
 Standard output carries protocol messages only; everything else goes to standard error.
 
@@ -31,6 +31,9 @@ LONGEST_WAIT = 3600
 MARGIN = 30  # seconds the command gets beyond --max-wait before it is stopped
 QUICK = 60  # seconds for commands that only ask the worker something
 LAST_CALLS = 10  # seconds that running calls get to end once the client has gone
+# `python -m runthere`, except that Python would look for modules in the current folder first.
+# That is the project here, and its `json.py` or `secrets.py` must not run on this computer.
+START = "import sys; sys.path[:] = [p for p in sys.path if p]; from runthere.cli import main; sys.exit(main())"
 OUTPUT_CAP = 64 << 10  # bytes of text in one reply
 STDERR_CAP = 2 << 10
 DEFAULT_TAIL = 100
@@ -538,7 +541,7 @@ def run_command(tool: Tool, arguments: dict, settings: Settings, argv: list,
     if settings.worker:
         environ.pop("RUNTHERE_HOST", None)
     try:
-        with call.start([settings.python, "-m", "runthere", *argv], cwd=folder, env=environ,
+        with call.start([settings.python, "-c", START, *argv], cwd=folder, env=environ,
                         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                         stderr=subprocess.PIPE) as process:
             try:
