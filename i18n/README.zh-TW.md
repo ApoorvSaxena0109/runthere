@@ -147,7 +147,7 @@ cat result.txt
 | 比較這台機器和工作端 | `runthere check` |
 | 查看你的工作 | `runthere jobs` |
 
-- **會傳送什麼**：目前的資料夾；第一次之後只傳有變動的部分。`.git`、`.hg`、`.svn`、`node_modules`、虛擬環境（包括含有 `pyvenv.cfg` 或 `conda-meta/` 目錄的資料夾）、快取、`.ssh`、`.aws`，以及名為 `.env`、`.env.*`、`*.pem`、`*.key`、`id_rsa*`、`id_dsa*`、`id_ecdsa*`、`id_ed25519*`、`*.p12`、`*.pfx`、`*.ppk`、`.netrc`、`.npmrc` 或 `.pypirc` 的檔案都不會傳送。其他機密或金鑰檔案會照常上傳，除非列在 `.runthereignore` 檔案裡。
+- **會傳送什麼**：目前的資料夾；第一次之後只傳有變動的部分。`.git`、`.hg`、`.svn`、`node_modules`、虛擬環境（包括含有 `pyvenv.cfg` 或 `conda-meta/` 目錄的資料夾）、快取，以及通常含有機密資訊的檔案（`.env`、`*.pem`、`*.key`、SSH 金鑰，以及雲端服務、套件庫和資料庫的登入憑證）都不會傳送，請見[完整清單](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#what-is-sent-to-the-worker)。其他機密或金鑰檔案會照常上傳，除非列在 `.runthereignore` 檔案裡；如果檔名看起來像機密，傳送前會先發出警告。`runthere run --dry-run` 會顯示將要傳送的內容。
 - **會拿回什麼**：只有你要求的東西。如果某個檔案在這段期間被你自己改過，它不會被覆蓋。
 - **軟體**：工作使用工作端上已安裝的軟體。請在執行 `runthere serve` *之前*啟用虛擬環境，或[使用 Docker](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#run-jobs-in-docker)。
 - **Ctrl+C** 會取消工作，若連不上工作端而無法取消，也會告訴你；連線中斷則不會取消工作。

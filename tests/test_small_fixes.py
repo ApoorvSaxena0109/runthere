@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from runthere import RunthereError, cli, limits, manifest, owner, route, security
+from runthere import RunthereError, cli, download, limits, manifest, owner, route, security
 from runthere.auth import WorkerAuth
 
 FINGERPRINT = "ab" * 32
@@ -170,6 +170,43 @@ class SecretNames(unittest.TestCase):
         for name in (".git-credentials", ".pgpass", "release.jks", "app.keystore"):
             self.assertTrue(manifest._left_out(name, list(manifest.DEFAULT_IGNORES)), name)
 
+    def left_out(self, path: str) -> bool:
+        """Whether a scan that meets the path's folders first would leave it out."""
+        parts = path.split("/")
+        return any(manifest._left_out("/".join(parts[:end]), list(manifest.DEFAULT_IGNORES))
+                   for end in range(1, len(parts) + 1))
+
+    def test_the_logins_that_tools_keep_are_left_out_wherever_they_are(self):
+        for name in (".envrc", "_netrc", ".vault-token", ".terraformrc", ".s3cfg", ".boto",
+                     ".my.cnf", ".htpasswd", ".databrickscfg", ".dockercfg", "kubeconfig",
+                     "passwords.kdbx", "AuthKey_ABC123.p8", ".kube/config", ".docker/config.json",
+                     ".config/gcloud/application_default_credentials.json",
+                     ".cargo/credentials", ".cargo/credentials.toml", ".gem/credentials",
+                     ".gnupg/private-keys-v1.d/x", ".terraform.d/credentials.tfrc.json"):
+            for path in (name, f"deploy/home/{name}"):
+                self.assertTrue(self.left_out(path), path)
+
+    def test_what_a_project_keeps_beside_them_is_still_sent(self):
+        for path in (".cargo/config.toml", ".docker/Dockerfile", ".kube/deployment.yaml",
+                     ".config/nextest.toml", "config", "config.json", "docker/config.json",
+                     "src/kubeconfig.go", "credentials/README.md", "main.tf"):
+            self.assertFalse(self.left_out(path), path)
+
+    def test_folders_that_tools_rebuild_are_left_out(self):
+        for path in (".tox/py312/bin/python", ".nox/tests", ".gradle/8.5", ".terraform/providers",
+                     "notebooks/.ipynb_checkpoints/a.ipynb", ".direnv/python", ".jj/repo"):
+            self.assertTrue(self.left_out(path), path)
+
+    def test_keys_are_not_brought_back_unless_named_either(self):
+        for path in ("release.jks", "a/app.keystore", "x.kdbx", "AuthKey_A.p8", "_netrc", "kubeconfig"):
+            self.assertTrue(download._protected(path.split("/")), path)
+
+    def test_the_guide_lists_every_name(self):
+        guide = (Path(__file__).resolve().parents[1] / "docs" / "getting-started.md").read_text("utf-8")
+        listed = guide.split("Never sent:")[1].split("Add your own patterns")[0]
+        for pattern in manifest.DEFAULT_IGNORES:
+            self.assertIn(f"`{pattern[3:] if pattern.startswith('**/') else pattern}`", listed)
+
     def test_a_mac_leaves_them_out_whatever_the_case(self):
         with mock.patch.object(manifest.sys, "platform", "darwin"):
             for name in (".ENV", "SERVER.PEM", "ID_RSA", ".SSH", ".Aws", "Release.JKS"):
@@ -181,9 +218,10 @@ class SecretNames(unittest.TestCase):
 
     def test_names_that_look_secret_but_are_sent_are_listed(self):
         found = cli.secret_looking(["a.py", "sub/api_key.txt", "credentials.json",
-                                    "config/secrets.json", "Password.txt", "tokenizer.py"])
-        self.assertEqual(found, ["Password.txt", "credentials.json", "config/secrets.json",
-                                 "sub/api_key.txt"])
+                                    "config/secrets.json", "Password.txt", "tokenizer.py", "prod.env",
+                                    "env.py"])
+        self.assertEqual(found, ["Password.txt", "credentials.json", "prod.env",
+                                 "config/secrets.json", "sub/api_key.txt"])
 
     def test_the_skipped_list_is_never_cut_short_when_it_fits(self):
         names = [f"f{n}" for n in range(20)]

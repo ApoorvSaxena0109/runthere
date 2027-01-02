@@ -147,7 +147,7 @@ cat result.txt
 | 比较本机与工作机 | `runthere check` |
 | 查看你的任务 | `runthere jobs` |
 
-- **发送什么**：当前文件夹；第一次之后只发送有变化的部分。`.git`、`.hg`、`.svn`、`node_modules`、虚拟环境（包括含有 `pyvenv.cfg` 或 `conda-meta/` 目录的文件夹）、缓存、`.ssh`、`.aws`，以及名为 `.env`、`.env.*`、`*.pem`、`*.key`、`id_rsa*`、`id_dsa*`、`id_ecdsa*`、`id_ed25519*`、`*.p12`、`*.pfx`、`*.ppk`、`.netrc`、`.npmrc` 或 `.pypirc` 的文件不会发送。其他机密文件或密钥文件会照常上传，除非列在 `.runthereignore` 文件中。
+- **发送什么**：当前文件夹；第一次之后只发送有变化的部分。`.git`、`.hg`、`.svn`、`node_modules`、虚拟环境（包括含有 `pyvenv.cfg` 或 `conda-meta/` 目录的文件夹）、缓存，以及通常含有机密信息的文件（`.env`、`*.pem`、`*.key`、SSH 密钥，以及云服务、软件包仓库和数据库的登录凭据）不会发送，参见[完整列表](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#what-is-sent-to-the-worker)。其他机密文件或密钥文件会照常上传，除非列在 `.runthereignore` 文件中；如果文件名看起来像机密，发送前会先发出警告。`runthere run --dry-run` 会显示将要发送的内容。
 - **取回什么**：只取回你要求的内容。如果某个文件在此期间被你自己修改过，它不会被覆盖。
 - **软件环境**：任务使用工作机上已安装的软件。请在运行 `runthere serve` *之前*激活虚拟环境，或者[使用 Docker](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#run-jobs-in-docker)。
 - **Ctrl+C** 会取消任务，如果连不上工作机而无法取消，也会告诉你。连接中断则不会取消任务。

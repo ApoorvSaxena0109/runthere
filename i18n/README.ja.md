@@ -147,7 +147,7 @@ Windows PowerShell やコマンド プロンプトでは、このうちいくつ
 | このマシンとワーカーを比較する | `runthere check` |
 | 自分のジョブを一覧する | `runthere jobs` |
 
-- **送られるもの:** 現在のフォルダーです。2 回目以降は変更された分だけが送られます。`.git`、`.hg`、`.svn`、`node_modules`、仮想環境（`pyvenv.cfg` または `conda-meta/` ディレクトリを含むフォルダーも対象）、キャッシュ、`.ssh`、`.aws`、および `.env`、`.env.*`、`*.pem`、`*.key`、`id_rsa*`、`id_dsa*`、`id_ecdsa*`、`id_ed25519*`、`*.p12`、`*.pfx`、`*.ppk`、`.netrc`、`.npmrc`、`.pypirc` という名前のファイルは除外されます。そのほかの秘密情報や鍵のファイルは、`.runthereignore` ファイルに書かない限りアップロードされます。
+- **送られるもの:** 現在のフォルダーです。2 回目以降は変更された分だけが送られます。`.git`、`.hg`、`.svn`、`node_modules`、仮想環境（`pyvenv.cfg` または `conda-meta/` ディレクトリを含むフォルダーも対象）、キャッシュ、および秘密情報を含むことが多いファイル（`.env`、`*.pem`、`*.key`、SSH 鍵、クラウド・パッケージレジストリ・データベースの認証情報）は除外されます。[全リスト](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#what-is-sent-to-the-worker)を参照してください。そのほかの秘密情報や鍵のファイルは、`.runthereignore` ファイルに書かない限りアップロードされます。名前が秘密情報らしい場合は、送る前に警告が出ます。`runthere run --dry-run` で、送られる内容を確認できます。
 - **戻ってくるもの:** 指定したものだけです。その間に自分で変更したファイルは上書きされません。
 - **ソフトウェア:** ジョブはワーカーにインストールされているものを使います。仮想環境は `runthere serve` の*前に*有効化してください。または [Docker を使う](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#run-jobs-in-docker)こともできます。
 - **Ctrl+C** はジョブをキャンセルします。ワーカーに接続できずキャンセルできない場合は、そのことを知らせます。接続が切れてもジョブはキャンセルされません。
