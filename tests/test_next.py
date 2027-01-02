@@ -90,7 +90,10 @@ class NextTests(JsonCase):
         self.assertIn("--max-wait 1 --tail 0", again.stderr)
 
     def test_a_pull_of_an_unfinished_job_is_sent_to_wait(self):
-        running = self.detached("sleep 4; mkdir -p out; echo done > out/a")
+        # Keep the job alive through the pull checks below. Under the full
+        # coverage-instrumented CI matrix, four seconds can expire before the
+        # final assertion and make a completed pull unexpectedly have no `next`.
+        running = self.detached("sleep 15; mkdir -p out; echo done > out/a")
         queued = self.detached("echo two > two")
         into = self.root / "into"
         into.mkdir()
@@ -103,9 +106,9 @@ class NextTests(JsonCase):
                 self.assertEqual(shlex.split(reply["next"]), [
                     "runthere", "wait", job, "--json", "--host", "box", "--max-wait", "90",
                     "-o", "two", "--changed", "--into", str(into)])
-        limited = self.json("pull", running, "out", "--json", "--max-wait", "30")
+        limited = self.json("pull", running, "out", "--json", "--max-wait", "3")
         self.assertEqual(shlex.split(limited["next"]), [
-            "runthere", "wait", running, "--json", "--max-wait", "30", "-o", "out",
+            "runthere", "wait", running, "--json", "--max-wait", "3", "-o", "out",
             "--into", str(self.project)])
         last = self.follow(limited)[-1]
         self.assertEqual((last["exit_code"], last["downloaded"]), (0, ["out/a"]))

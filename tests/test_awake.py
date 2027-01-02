@@ -300,7 +300,7 @@ class LinuxKeeperTests(KeeperCase):
                          "lock held (sleep and idle) while on mains power")
         (self.root / "refuse").write_text("sleep:idle")
         self.assertIn("(idle only) while on mains power; a suspend from the desktop",
-                      real(True).startup_line())
+                      real(True).startup_line(wait=10))
         self.mains = False
         self.assertEqual(real(True).startup_line(), "lock not held: on battery")
 
