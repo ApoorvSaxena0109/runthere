@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import contextlib
+import itertools
 import json
 import os
 import stat
+import sys
 import tempfile
 import threading
 from pathlib import Path
@@ -35,6 +37,7 @@ def home() -> Path:
 
 
 FLUSH_AT_ONCE = 16  # flushes that wait together share the disk's work
+FLUSH_SINGLY = 1000  # files and folders; for more, their filesystem is flushed
 
 
 def tree(top: Path, since_ns: int = 0):
@@ -55,13 +58,29 @@ def flush(paths, give_up=lambda: False) -> None:
     must be too: after a power cut an uploaded file that was left empty would pass for one
     the job changed, and be downloaded over the client's own. Only these: `os.sync` waits
     for all that any program has written, also to drives that runthere does not use.
+    Many of them take long one by one, so then the filesystem that holds the first one
+    is flushed as a whole, where the system can do that; the rest must be on it too.
     Returns early, with the rest left to the system, once `give_up()` is true."""
     todo, lock = iter(paths), threading.Lock()
+    first: list = []
+    done: list = []
+
+    def at_once() -> None:  # in a thread: listing them can hang, or fail, as well
+        first.extend(itertools.islice(todo, FLUSH_SINGLY + 1))
+        if len(first) > FLUSH_SINGLY:
+            done.append(_flush_filesystem(first[0]))
+
+    whole = threading.Thread(target=at_once, daemon=True)
+    whole.start()
+    _wait([whole], give_up)
+    if done == [True]:
+        return
+    rest = itertools.chain(first, todo)
 
     def work() -> None:
         while not give_up():
             with lock:
-                path = next(todo, None)
+                path = next(rest, None)
             if path is None:
                 return
             with contextlib.suppress(OSError):
@@ -75,9 +94,30 @@ def flush(paths, give_up=lambda: False) -> None:
     threads = [threading.Thread(target=work, daemon=True) for _ in range(FLUSH_AT_ONCE)]
     for thread in threads:
         thread.start()
+    _wait(threads, give_up)
+
+
+def _wait(threads, give_up) -> None:
     for thread in threads:  # daemons: a disk that hangs does not hold the process
         while thread.is_alive() and not give_up():
             thread.join(0.1)
+
+
+def _flush_filesystem(path) -> bool:
+    """Put all that was written to the filesystem of `path` on the disk; False if that
+    failed or cannot be done here."""
+    if not sys.platform.startswith("linux"):
+        return False
+    try:
+        import ctypes  # not every Python has it
+
+        opened = os.open(path, os.O_RDONLY)
+        try:
+            return ctypes.CDLL(None).syncfs(opened) == 0
+        finally:
+            os.close(opened)
+    except (ImportError, OSError, AttributeError):  # a C library without syncfs
+        return False
 
 
 def private_dir(path: Path) -> Path:

@@ -4,6 +4,10 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Changed
+
+- A job that wrote many files is marked finished or cancelled much sooner on a Linux worker: its files are put on the disk with one flush of their filesystem instead of one for each file ([#16](https://github.com/ApoorvSaxena0109/runthere/issues/16)).
+
 ## [0.1.7] - 2027-01-02
 
 ### Added
