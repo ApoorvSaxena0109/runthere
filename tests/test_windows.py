@@ -461,12 +461,10 @@ class ProjectFileTests(unittest.TestCase):
         with os.fdopen(fd, "rb") as handle:
             self.assertEqual(handle.read(), data)
 
-    def test_keys_are_left_out_whatever_their_case_on_windows(self):
+    def test_keys_are_left_out_whatever_their_case(self):
         for name in (".ENV", "Server.PEM", "kept.txt"):
             (self.project / name).write_text("x")
-        expected = ["kept.txt"] if ON_WINDOWS else [".ENV", "Server.PEM", "kept.txt"]
-        if sys.platform != "darwin":
-            self.assertEqual(sorted(self.listed()), expected)
+        self.assertEqual(sorted(self.listed()), ["kept.txt"])
 
     def test_a_rewrite_that_keeps_size_and_time_is_noticed(self):
         path = self.project / "data"

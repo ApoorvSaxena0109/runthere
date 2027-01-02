@@ -4,9 +4,23 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Security
+
+- `runthere mcp` no longer runs Python files of the project on your own computer. Its tools start in the project folder, and a file there with the name of a Python module, such as `secrets.py` or `json.py`, was loaded in place of that module. An agent working in a folder you do not trust could be made to run its code this way, also with `--read-only`. `python -m runthere` is protected in the same way. The `runthere` command itself was not affected.
+- More files that usually hold secrets stay on your computer: `.envrc`, `.gnupg`, `*.p8`, `*.kdbx`, `_netrc`, `.htpasswd`, `.my.cnf`, `.vault-token`, `.terraformrc`, `.terraform.d`, `.s3cfg`, `.boto`, `.databrickscfg`, `.dockercfg`, `kubeconfig`, and the logins in `.kube`, `.docker`, `.config/gcloud`, `.cargo` and `.gem`. All built-in secret names are now left out in any capitals on Linux too, as on macOS and Windows. If a job needs one of these files, pass what it needs with `--env` or `--env-file`.
+- The warning about names that look like a secret comes before the files are sent, and in `--dry-run`. It also covers names such as `prod.env`.
+- With `--docker`, a job may have at most 10000 processes and threads at once, so that one that starts them without end cannot bring the whole worker down. `serve --max-processes N` changes the number, and `0` turns the limit off.
+
+### Changed
+
+- `.jj`, `.tox`, `.nox`, `.ipynb_checkpoints`, `.direnv`, `.gradle` and `.terraform` are not uploaded.
+- When a project is over the worker's limit, and after an upload of 100 MB or more, `run` names the files and folders that take the most room.
+- Key files such as `*.jks`, `*.keystore` and `*.p8` that a job makes are downloaded only when asked for by name, like `*.pem` and `*.p12`.
+
 ### Fixed
 
 - When a request fails inside the worker, the client says so. Before, the worker dropped the connection, and the client advised to check the firewall and the network. A damaged `pairing.json` counts as having no open code.
+- `-o .env`, when a job makes a file of that name, no longer replaces your own `.env`, which was never uploaded. The same holds for every file that is kept home because it usually holds secrets: yours stays, and it is reported as a conflict. When `-o` replaces another file that the ignore rules had kept home, such as an older `dist/app`, runthere now says so ([#34](https://github.com/ApoorvSaxena0109/runthere/issues/34)).
 - `runthere mcp` answers while a tool call is waiting for a job. Before, pings and other calls got no answer until the call ended, so a client could take the server for dead, and the agent could not read or cancel the job it was waiting for. A call that the client takes back now ends, its job keeps running, and the server no longer outlives its client by up to an hour.
 - `runthere files` prints what the worker tells it as plain text of the expected kind, as the other commands do. A worker could send control characters to the client's terminal, and an odd reply ended in a traceback. Against a worker older than 0.1.6 it says which version runs there and how to upgrade it, instead of "not found".
 - `runthere cancel` no longer says "Cancelled" about a job that succeeded, failed or ran out of time just before the request reached it. It says how the job ended, and with several jobs `--json` lists it under `finished`.

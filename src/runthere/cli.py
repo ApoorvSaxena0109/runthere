@@ -54,6 +54,7 @@ TAIL = 40  # lines of output `wait` shows
 SEEN_BYTES = 64  # of followed output, compared after a lost connection
 TAIL_REACH = 4 << 20  # the most output that --tail reads back to make up its lines
 DOWNLOAD_SECONDS = 5  # the least time given to downloading, however late the job ended
+LARGE_UPLOAD = 100 << 20  # bytes sent for which `run` says what was large
 CANCEL_SECONDS = 10  # how long `cancel` waits to see the job stop
 STATUS_SECONDS = 5  # the most spent asking why a job is queued
 HELD_SECONDS = 30  # between asking again, while nothing holds it
@@ -446,6 +447,8 @@ def cmd_serve(args) -> int:
     problem = limits.cannot_enforce(bounded, args.docker, job_environment())
     if problem:  # never run jobs as if a limit held when it does not
         raise RunthereError(problem)
+    if args.docker:
+        bounded = limits.for_docker(bounded, find_docker())
 
     keeper = None if args.no_keep_awake else Keeper(args.stay_awake)
     try:
@@ -1393,7 +1396,7 @@ def note(out: report.Outcome, found: download.Report | None) -> None:
                    for path, why in [*found.skipped, *found.refused]]
     out.unchanged = found.unchanged
     out.data["into"] = str(found.into)
-    for key in ("deleted", "recased", "listed", "unmatched", "unreadable", "links", "no_files"):
+    for key in ("replaced", "deleted", "recased", "listed", "unmatched", "unreadable", "links", "no_files"):
         if getattr(found, key):
             out.data[key] = getattr(found, key)
 
@@ -1436,6 +1439,8 @@ def tell(report_: download.Report, job_id: str, host: str | None, outputs: list[
     """What was downloaded, and what was not and why."""
     if report_.written:
         say(f"runthere: downloaded {len(report_.written)} file(s) into {report_.into}")
+    if report_.replaced:
+        say_list("replaced files that were here and not uploaded:", report_.replaced)
     if report_.no_files:
         say_list("no files to download in:", report_.no_files)
     if report_.unchanged:
@@ -1653,7 +1658,8 @@ def left_out_text(paths: list, most: int = 20) -> str:
                     if len(paths) > most else "")
 
 
-SECRET_WORDS = re.compile(r"secret|credential|passw(or)?d|(?<![a-z])tokens?(?![a-z])|api[-_.]?key|private[-_.]?key",
+SECRET_WORDS = re.compile(r"secret|credential|passw(or)?d|(?<![a-z])tokens?(?![a-z])|api[-_.]?key|private[-_.]?key"
+                          r"|\.env$",
                           re.IGNORECASE)
 
 
@@ -1662,6 +1668,13 @@ def secret_looking(paths) -> list:
     the usual key and environment files, not every name a person may give one."""
     found = [path for path in paths if SECRET_WORDS.search(path.rsplit("/", 1)[-1])]
     return sorted(found, key=lambda path: (path.count("/"), path))
+
+
+def warn_of_secrets(project: upload.Project) -> None:
+    found = secret_looking(project.files)
+    if found:
+        say(f"runthere: warning: the name looks like a secret: {left_out_text(found, 5)}. To keep "
+            f"such a file off the worker, add its name to {manifest.IGNORE_FILE}.")
 
 
 def cancel_interrupted(args, worker: Worker, job_id: str) -> None:
@@ -1737,7 +1750,8 @@ def preview_upload(args) -> int:
             print(f"\nnot uploaded ({heading}):")
             for name in sorted(names):
                 print(f"  {download.printable(name)}")
-    sys.stdout.flush()  # the list comes before the line below in a combined log
+    sys.stdout.flush()  # the list comes before the lines below in a combined log
+    warn_of_secrets(project)
     say("runthere: dry run: nothing was sent and no job was made")
     return 0
 
@@ -1774,7 +1788,7 @@ def cmd_run(args) -> int:
             if worker.progress:
                 meter("reading the project")
             sent = worker.submit(directory, command, env, args.timeout, args.no_queue, args.new,
-                                 args.workspace)
+                                 args.workspace, warn_of_secrets)
     except (RunthereError, KeyboardInterrupt) as exc:
         if getattr(exc, "unanswered", False):
             out.state = None  # not "not_submitted": the job may exist
@@ -1809,11 +1823,9 @@ def cmd_run(args) -> int:
                 f"{left_out_text(sent.skipped, 5)}")
         if sent.left_out:
             say(f"runthere: not uploaded (ignore rules): {left_out_text(sent.left_out)}")
-        looks_secret = secret_looking(sent.manifest)
-        if looks_secret:
-            say(f"runthere: warning: sent, but the name looks like a secret: "
-                f"{left_out_text(looks_secret, 5)}. To keep such a file off the worker, add its "
-                f"name to {manifest.IGNORE_FILE} and run again.")
+        if sent.sent_bytes >= LARGE_UPLOAD:
+            say(f"runthere: the largest in this project: {upload.sizes_text(sent.largest)}. Leave "
+                f"out what the job does not need with a {manifest.IGNORE_FILE} file.")
         if args.workspace and not job.get("workspace"):
             say("runthere: this worker cannot keep a workspace; the job runs in a fresh folder")
         if sent.existing:

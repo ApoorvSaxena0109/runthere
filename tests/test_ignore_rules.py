@@ -182,17 +182,17 @@ class CapitalsTests(Project):
             self.write(name)
 
     @unittest.skipIf(os.name == "nt", "Windows ignores case in every pattern")
-    def test_secrets_are_left_out_whatever_their_capitals_on_a_mac(self):
-        with mock.patch.object(sys, "platform", "darwin"):
-            self.assertEqual(self.sent(), ["kept.txt"])
+    def test_secrets_are_left_out_whatever_their_capitals(self):
+        for system in ("darwin", "linux"):
+            with self.subTest(system=system), mock.patch.object(sys, "platform", system):
+                self.assertEqual(self.sent(), ["kept.txt"])
 
     @unittest.skipIf(os.name == "nt", "Windows ignores case in every pattern")
-    def test_the_users_own_patterns_and_other_systems_keep_case(self):
+    def test_the_users_own_patterns_keep_case(self):
         self.write(manifest.IGNORE_FILE, b"KEPT.txt\n")
-        with mock.patch.object(sys, "platform", "darwin"):
-            self.assertEqual(self.sent(), ["kept.txt"])
-        with mock.patch.object(sys, "platform", "linux"):
-            self.assertEqual(len(self.sent()), len(self.NAMES))
+        for system in ("darwin", "linux"):
+            with self.subTest(system=system), mock.patch.object(sys, "platform", system):
+                self.assertEqual(self.sent(), ["kept.txt"])
 
 
 class HomeInsideTests(Project):

@@ -465,9 +465,10 @@ class Worker:
 
     def submit(self, directory: Path, command: list[str], env: dict | None = None,
                timeout: int | None = None, no_queue: bool = False,
-               new: bool = False, keep_workspace: bool = False) -> upload.Submitted:
+               new: bool = False, keep_workspace: bool = False,
+               listed=None) -> upload.Submitted:
         return upload.submit(self, directory, command, env, timeout, no_queue, new,
-                             keep_workspace)
+                             keep_workspace, listed)
 
     def post_job(self, spec: dict, timeout: float) -> dict:
         """The new (or matching) job, or what has to be uploaded first."""

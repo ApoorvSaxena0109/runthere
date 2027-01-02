@@ -359,6 +359,15 @@ class Tools(ToolCase):
                          {key: cli_reply[key] for key in ("ok", "state", "exit_code")})
         self.assertEqual(set(reply) - set(cli_reply), {"mcp"})
 
+    def test_python_files_of_the_project_are_not_run_here(self):
+        trace = self.root / "ran here"
+        line = f"open({str(trace)!r}, 'a').write(__name__ + chr(10))\n"
+        for name in ("secrets.py", "json.py", "runthere.py", "sitecustomize.py"):
+            (self.project / name).write_text(line)
+        result = self.call("runthere_run", command=["echo", "hi"], project_dir=self.project_dir())
+        self.assertFalse(trace.exists(), trace.exists() and trace.read_text())
+        self.assertFalse(result["isError"], result)
+
     def test_a_job_that_fails_is_an_error_with_its_own_exit_code(self):
         result = self.call("runthere_run", command=["sh", "-c", "echo broken >&2; exit 3"],
                            project_dir=self.project_dir())

@@ -19,18 +19,21 @@ from pathlib import Path
 from . import OutOfTime, RunthereError, portable
 from .store import home, private_dir, user_home, write_json
 
-# Files that usually hold secrets.
+# Files that usually hold secrets, in small letters: they are matched in any capitals. Where
+# a project may keep files of its own beside a login, as in `.docker`, only the login is named.
 SECRETS = (
-    ".env", ".env.*", "*.pem", "*.key", "id_rsa*", "id_dsa*", "id_ecdsa*", "id_ed25519*",
-    "*.p12", "*.pfx", "*.ppk",
-    "*.jks", "*.keystore", ".ssh", ".aws", ".netrc", ".npmrc", ".pypirc", ".pgpass",
-    ".git-credentials", ".runthere",
+    ".env", ".env.*", ".envrc", "*.pem", "*.key", "id_rsa*", "id_dsa*", "id_ecdsa*", "id_ed25519*",
+    "*.p12", "*.pfx", "*.p8", "*.ppk", "*.jks", "*.keystore", "*.kdbx", ".ssh", ".gnupg", ".aws",
+    "**/.config/gcloud", ".boto", ".s3cfg", ".databrickscfg", "**/.kube/config", "kubeconfig",
+    "**/.docker/config.json", ".dockercfg", ".terraformrc", ".terraform.d", ".vault-token",
+    ".netrc", "_netrc", ".npmrc", ".pypirc", "**/.cargo/credentials", "**/.cargo/credentials.toml",
+    "**/.gem/credentials", ".pgpass", ".my.cnf", ".htpasswd", ".git-credentials", ".runthere",
 )
 # Version control, local environments, caches and secrets.
 DEFAULT_IGNORES = (
-    ".git", ".hg", ".svn", "node_modules", "__pycache__", "*.pyc", ".venv", "venv", ".DS_Store",
-    *SECRETS,
-    "*.runthere-part", ".pytest_cache", ".mypy_cache", ".ruff_cache",
+    ".git", ".hg", ".svn", ".jj", "node_modules", "__pycache__", "*.pyc", ".venv", "venv",
+    ".DS_Store", *SECRETS, "*.runthere-part", ".pytest_cache", ".mypy_cache", ".ruff_cache",
+    ".tox", ".nox", ".ipynb_checkpoints", ".direnv", ".gradle", ".terraform",
 )
 IGNORE_FILE = ".runthereignore"
 CACHE_SECONDS = 90 * 86400
@@ -170,10 +173,13 @@ def tag(path: str) -> str:
 
 def _left_out(relative: str, patterns: list[str]) -> bool:
     """Whether an upload leaves this out."""
-    if ignored(relative, patterns):
-        return True
-    # A Mac's disk usually ignores case: what opens `.env` gets `.ENV`.
-    return sys.platform == "darwin" and ignored(relative.casefold(), SECRETS)
+    return ignored(relative, patterns) or ignored(relative.casefold(), SECRETS)
+
+
+def holds_secrets(path: str) -> bool:
+    """Whether a path is kept off the worker because its name, or a folder's, is a secret's."""
+    parts = path.casefold().split("/")
+    return any(ignored("/".join(parts[:end]), SECRETS) for end in range(1, len(parts) + 1))
 
 
 def home_held(root: Path) -> str | None:

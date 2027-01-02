@@ -214,14 +214,20 @@ The token contains the worker's address. `new-token` uses the address of the wor
 
 Never sent:
 
-- `.git`, `.hg`, `.svn`, `.DS_Store`, `node_modules`, `.venv`, `venv`
+- `.git`, `.hg`, `.svn`, `.jj`, `.DS_Store`, `node_modules`, `.venv`, `venv`
 - Any subfolder containing a `pyvenv.cfg` file or a `conda-meta/` directory, whatever the environment is called
-- caches: `__pycache__`, `*.pyc`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`
-- files that usually hold secrets: `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`, `*.p12`, `*.pfx`, `*.ppk`, `.ssh`, `.aws`, `.netrc`, `.npmrc`, `.pypirc`
-- runthere's own `.runthere` folder and partial downloads
+- caches: `__pycache__`, `*.pyc`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `.tox`, `.nox`, `.ipynb_checkpoints`, `.direnv`, `.gradle`, `.terraform`
+- files that usually hold secrets, in any capitals:
+  - settings with secrets: `.env`, `.env.*`, `.envrc`, `.htpasswd`
+  - keys and key stores: `*.pem`, `*.key`, `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`, `*.p12`, `*.pfx`, `*.p8`, `*.ppk`, `*.jks`, `*.keystore`, `*.kdbx`, `.ssh`, `.gnupg`
+  - cloud logins: `.aws`, `.config/gcloud`, `.boto`, `.s3cfg`, `.databrickscfg`, `.kube/config`, `kubeconfig`, `.docker/config.json`, `.dockercfg`, `.terraformrc`, `.terraform.d`, `.vault-token`
+  - package, database and other logins: `.netrc`, `_netrc`, `.npmrc`, `.pypirc`, `.cargo/credentials`, `.cargo/credentials.toml`, `.gem/credentials`, `.pgpass`, `.my.cnf`, `.git-credentials`
+- runthere's own `.runthere` folder and partial downloads (`*.runthere-part`)
 - symbolic links and special files
 
-Add your own patterns, one per line, to a file called `.runthereignore`, for example `data/` or `*.mp4`. A line that ends in `/` leaves out folders only. The built-in list is a safety net, not a secret scanner: a password in an ordinary source file is sent with it.
+Add your own patterns, one per line, to a file called `.runthereignore`, for example `data/` or `*.mp4`. A line that ends in `/` leaves out folders only. The built-in list is a safety net, not a secret scanner: a password in an ordinary source file is sent with it. Before anything is sent, `run` warns about other names that look like a secret, such as `credentials.json` or `prod.env`. `runthere run --dry-run` lists what would be sent and what is left out, without sending anything.
+
+`.gitignore` is not read, because a job often needs files that Git ignores. If a large folder such as `target/` or `data/` goes along and the job does not need it, add it to `.runthereignore`: after a large upload, `run` names the largest ones.
 
 The command runs in a new folder that holds exactly these files. It is run directly, not through a shell: for `&&`, pipes or variables, use `-- sh -c '...'`. Jobs get no keyboard input.
 
@@ -236,7 +242,7 @@ Files a job writes stay on the worker until you ask for them.
 | To see what a finished job changed | `runthere jobs <job-id>` |
 | A file from an earlier job | `runthere pull <job-id> path/to/file` |
 
-**Your work is not overwritten.** If a file differs locally from what the job started with, runthere keeps yours, says so, exits with 125 and prints a command that fetches the job's version into another folder. Files the job deleted are listed, never deleted locally. Dotfiles, agent instruction files such as `CLAUDE.md` and key files are written only when you name them, and nothing is ever written into `.git`. The [reference](reference.md#getting-results) has the exact rules.
+**Your work is not overwritten.** If a file differs locally from what the job started with, runthere keeps yours, says so, exits with 125 and prints a command that fetches the job's version into another folder. The one exception is a file that was not uploaded, because of your ignore rules, and that you name with `-o`: it is taken for an older result, replaced, and named on the screen. A file such as `.env` is kept even then. Files the job deleted are listed, never deleted locally. Dotfiles, agent instruction files such as `CLAUDE.md` and key files are written only when you name them, and nothing is ever written into `.git`. The [reference](reference.md#getting-results) has the exact rules.
 
 Treat what comes back as code from another machine.
 

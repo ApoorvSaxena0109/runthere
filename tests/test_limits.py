@@ -433,7 +433,7 @@ class OptionTests(unittest.TestCase):
     def test_options_survive_being_written_out(self):
         argv = ["--max-log-mb", "0", "--nice", "0", "--max-timeout", "60", "--max-job-disk-mb",
                 "5", "--min-free-mb", "0", "--max-memory-mb", "512", "--max-cpus", "0.5",
-                "--allow-battery"]
+                "--max-processes", "300", "--allow-battery"]
         given = self.limits_of(*argv)
         self.assertEqual(limits.flags(given), argv)
         self.assertIn(" ".join(argv), cli.service_command(cli.parse(["serve", *argv])))
@@ -450,6 +450,30 @@ class OptionTests(unittest.TestCase):
                          ["--memory", "10m", "--memory-swap", "10m", "--cpus", "2",
                           "--cpu-shares", "110"])
         self.assertEqual(limits.docker_flags(Limits(nice=0)), [])
+        self.assertEqual(limits.docker_flags(Limits(nice=0, processes=300)), ["--pids-limit", "300"])
+
+    def test_a_container_may_not_start_processes_without_end_unless_the_owner_says_so(self):
+        with tempfile.TemporaryDirectory() as folder:
+            docker = Path(folder) / "docker"
+            for said, asked, found in (("true", None, limits.CONTAINER_PROCESSES),
+                                       ("", None, limits.CONTAINER_PROCESSES),
+                                       ("false", None, None),  # Docker warns in every job then
+                                       ("true", 0, 0), ("false", 300, 300)):
+                with self.subTest(said=said, asked=asked):
+                    docker.write_text(f"#!/bin/sh\n[ \"$1\" = info ] && echo {said}\n")
+                    docker.chmod(0o755)
+                    given = Limits(processes=asked)
+                    self.assertEqual(limits.for_docker(given, str(docker)).processes, found)
+            self.assertEqual(limits.for_docker(Limits(), str(docker) + "-gone").processes,
+                             limits.CONTAINER_PROCESSES)
+        self.assertIn("10000 processes a job", Limits(processes=10000).summary())
+        self.assertNotIn("processes", Limits(processes=0).summary())
+
+    def test_a_process_limit_needs_docker(self):
+        problem = limits.cannot_enforce(Limits(processes=300), None, {})
+        self.assertIn("--max-processes needs --docker", problem)
+        self.assertIsNone(limits.cannot_enforce(Limits(processes=300), "img", {}))
+        self.assertIsNone(limits.cannot_enforce(Limits(processes=0), None, {}))
 
     def test_the_service_keeps_the_limits(self):
         wanted = Limits(max_timeout=60, allow_battery=False)

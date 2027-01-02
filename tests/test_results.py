@@ -292,7 +292,26 @@ class ConflictTests(JobCase):
 
     def test_named_added_and_older_than_the_job(self):
         worker, job = self.added()
-        self.check(self.get(worker, job, ["dir/out"]), written=["dir/out"])
+        report = self.get(worker, job, ["dir/out"])
+        self.check(report, written=["dir/out"])
+        self.assertEqual(report.replaced, ["dir/out"])
+        # It is now what a job made, not somebody's own file.
+        worker, job = self.job("mkdir -p dir; echo again > dir/out", worker)
+        report = self.get(worker, job, ["dir/out"])
+        self.check(report, written=["dir/out"])
+        self.assertEqual(report.replaced, [])
+
+    def test_a_file_kept_home_as_a_secret_is_not_taken_for_an_old_result(self):
+        self.put("sub/.env", b"REAL=1\n")
+        worker, job = self.job("mkdir -p sub; echo EXAMPLE=1 > sub/.env")
+        report = self.get(worker, job, ["sub/.env"])
+        self.check(report, conflicts=["sub/.env"])
+        self.assertIn("holds secrets", report.conflicts[0][1])
+        self.assertEqual((self.project / "sub" / ".env").read_text(), "REAL=1\n")
+        (self.project / "sub" / ".env").unlink()
+        self.check(self.get(worker, job, ["sub/.env"]), written=["sub/.env"])
+        worker, job = self.job("mkdir -p sub; echo EXAMPLE=2 > sub/.env", worker)
+        self.check(self.get(worker, job, ["sub/.env"]), written=["sub/.env"])  # a download's own
 
     def test_named_added_but_changed_since_the_job_was_submitted(self):
         worker, job = self.added()

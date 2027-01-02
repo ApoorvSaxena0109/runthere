@@ -38,6 +38,7 @@ class Submitted:
     manifest: dict  # path -> sha256 of what the job was given
     token: dict | None = None  # when our access ends, as the worker reported it
     left_out: list = field(default_factory=list)  # excluded by the ignore rules
+    largest: list = field(default_factory=list)  # what takes the most room: (name, bytes)
     interrupted: bool = False  # Ctrl+C came while the worker was taking the job
 
 
@@ -71,6 +72,15 @@ class Project:
         self.sent: set[str] = set()
         self.sent_bytes = 0
         self.stale = False  # something was forgotten since the cache was last saved
+
+    def largest(self, most: int = 3) -> list:
+        """What takes the most room at the top of the project: (name, bytes), folders with a
+        slash."""
+        sizes: dict = {}
+        for path, size, *_ in self.files.values():
+            top, slash, _ = path.partition("/")
+            sizes[top + slash] = sizes.get(top + slash, 0) + size
+        return sorted(sizes.items(), key=lambda item: (-item[1], item[0]))[:most]
 
     def size(self) -> int:
         return sum(entry[1] for entry in self.files.values())
@@ -121,11 +131,15 @@ def _wait_turn(call, *args):
 
 def submit(worker, directory: Path, command: list[str], env: dict | None = None,
            timeout: int | None = None, no_queue: bool = False, new: bool = False,
-           keep_workspace: bool = False) -> Submitted:
-    """Create a job from `directory`, uploading whatever the worker lacks."""
+           keep_workspace: bool = False,
+           listed: Callable[[Project], None] | None = None) -> Submitted:
+    """Create a job from `directory`, uploading whatever the worker lacks. `listed` is called
+    with what was found there, before any of it is sent."""
     status = worker.status()
     limit = status["max_upload_bytes"]
     project = Project(directory, worker.deadline, notice=worker.notice)
+    if listed is not None:
+        listed(project)
     spec = {
         "command": command, "env": env or {}, "timeout": timeout, "no_queue": no_queue,
         "dry_run": False, "new": new, "submit_id": secrets.token_hex(16),
@@ -140,13 +154,20 @@ def submit(worker, directory: Path, command: list[str], env: dict | None = None,
     try:
         sent = _submit(worker, project, spec, limit, asked)
         sent.token = status.get("token")
-        sent.left_out = project.left_out
+        sent.left_out, sent.largest = project.left_out, project.largest()
         return sent
     except (RunthereError, KeyboardInterrupt) as exc:
         exc.unanswered = asked["unanswered"]
         if isinstance(exc, RunthereError) and not isinstance(exc, OutOfTime):
             exc.progress = bool(project.sent)  # sending again would start further on
         raise
+
+
+def sizes_text(largest: list) -> str:
+    from . import download, report  # which import this module
+
+    return ", ".join(f"{download.printable(name)} ({report.size_text(size)})"
+                     for name, size in largest)
 
 
 def _lacking(project: Project, missing: list) -> int:
@@ -219,7 +240,8 @@ def _submit(worker, project: Project, spec: dict, limit: int, asked: dict) -> Su
         if total > limit:
             raise RunthereError(
                 f"the project is {total >> 20} MB, over the worker's {limit >> 20} MB limit. "
-                f"Exclude data with a {manifest.IGNORE_FILE} file.", "too_large"
+                f"The largest: {sizes_text(project.largest())}. Leave out what the job does not need with a "
+                f"{manifest.IGNORE_FILE} file.", "too_large"
             )
         spec.update(files=list(project.files.values()), dirs=project.dirs)
         try:
