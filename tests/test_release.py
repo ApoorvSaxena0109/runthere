@@ -135,9 +135,17 @@ class WorkflowTests(unittest.TestCase):
                 with self.subTest(workflow=workflow.name, action=used):
                     self.assertRegex(used, r"@[0-9a-f]{40}$")
 
+    def test_the_registry_is_told_last_and_its_program_is_checked(self):
+        text = read(".github", "workflows", "release.yml")
+        job = text[text.index("\n  mcp-registry:\n"):]
+        self.assertIn("needs: pypi\n", job)
+        self.assertRegex(job, r"releases/download/v[\d.]+/")
+        self.assertRegex(job, r"SHA256: [0-9a-f]{64}\n")
+        self.assertLess(job.index("sha256sum --check"), job.index("tar -xzf"))
+
     def test_publishing_to_pypi_is_opt_in_and_uses_no_stored_token(self):
         text = read(".github", "workflows", "release.yml")
-        job = text[text.index("\n  pypi:\n"):]
+        job = text[text.index("\n  pypi:\n"):text.index("\n  mcp-registry:\n")]
         self.assertIn("if: vars.PUBLISH_TO_PYPI == 'true'", job)
         self.assertIn("id-token: write", job)
         self.assertRegex(job, r"environment:\s+name: pypi\n")

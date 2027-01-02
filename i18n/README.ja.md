@@ -1,4 +1,4 @@
-<!-- i18n-source: README.md sha256:c117e712273d1b28 -->
+<!-- i18n-source: README.md sha256:8e08b77f63b6def6 -->
 <!-- i18n-languages:start -->
 [English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-TW.md) · [简体中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-CN.md) · 日本語 · [Español](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.es.md) · [한국어](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ko.md) · [Português (Brasil)](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.pt-BR.md)
 <!-- i18n-languages:end -->
@@ -48,7 +48,7 @@ runthere run -o model/ -- python3 train.py
 
 **なぜ `ssh` と `rsync` ではないのか。** その場合、除外リストを書くのも、接続が切れてもジョブを動かし続けるのも、何をコピーして戻すかを判断するのも、あなたかエージェントの仕事になります。`runthere run` は、よくある秘密情報のファイルを初めから除外し、ジョブをキューに入れ、接続がなくても実行を続け、その間にあなたが編集したファイルを上書きしません。ワーカーに SSH サーバーは必要ありません。
 
-> **ステータス:** バージョン 0.1.6 です。コマンドは今後変わる可能性があります。Linux と macOS で動作し、Windows 用のクライアントもあります。
+> **ステータス:** バージョン 0.1.7 です。コマンドは今後変わる可能性があります。Linux と macOS で動作し、Windows 用のクライアントもあります。
 
 コンピューターが 1 台だけでも、1 分ほどでその 1 台の上で試せます。[クイックスタート](#クイックスタート)を参照してください。
 
@@ -108,17 +108,17 @@ runthere serve
 アドレスと、1 回だけ使えるペアリングコードが表示されます。
 
 ```text
-runthere 0.1.6 is sharing this machine (laptop)
+runthere 0.1.7 is sharing this machine (laptop)
   address      192.168.1.42   port 7722
   isolation    none: jobs run as you
-  fingerprint  0e0f51542e74c985...
+  fingerprint  730787a2cd06ad87...
   sleep        not held now; held while jobs run on mains power (sleep and idle)
   limits       output 100 MB a job, nice 10, jobs stop under 1024 MB of free disk, no new jobs on battery
 
-    Pairing code:  DTWJ-KXTH
+    Pairing code:  634P-P8HT
 
     Works once, for 10 minutes. Get another with `runthere code`.
-    Whoever pairs with it gets access that ends after 30 days without use, at the latest 2027-06-22 08:02.
+    Whoever pairs with it gets access that ends after 30 days without use, at the latest 2027-07-01 13:33.
 
   On the other machine (install runthere there first):  runthere pair --ip 192.168.1.42
   If it cannot connect at all, allow TCP port 7722 through this machine's firewall.
@@ -193,11 +193,11 @@ runthere pair --ip 192.168.1.50 --name desktop
 `runthere check` はマシンごとに 1 行ずつ表示するので、そこから選べます。(この例は 1 台のテスト用コンピューター上の 2 つのワーカーによるものなので、数値は同じです。)
 
 ```text
-* laptop   free (0 running, 0 queued)    Linux x86_64  4 CPUs, load 1.81  memory 15.1 GB free of 15.7 GB  GPU none detected  runthere 0.1.6
+* laptop   free (0 running, 0 queued)    Linux x86_64  4 CPUs, load 0.1  memory 15.2 GB free of 15.7 GB  GPU none detected  runthere 0.1.7
     Finished jobs can be removed after 7 days.
-  desktop  free (0 running, 0 queued)    Linux x86_64  4 CPUs, load 1.81  memory 15.1 GB free of 15.7 GB  GPU none detected  runthere 0.1.6
+  desktop  free (0 running, 0 queued)    Linux x86_64  4 CPUs, load 0.1  memory 15.2 GB free of 15.7 GB  GPU none detected  runthere 0.1.7
     Finished jobs can be removed after 7 days.
-  here                                   Linux x86_64  4 CPUs, load 1.81  memory 15.1 GB free of 15.7 GB  GPU none detected  runthere 0.1.6
+  here                                   Linux x86_64  4 CPUs, load 0.1  memory 15.2 GB free of 15.7 GB  GPU none detected  runthere 0.1.7
 For the link speed, tools and upload size of one: runthere check --host NAME
 ```
 

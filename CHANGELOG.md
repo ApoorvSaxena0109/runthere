@@ -4,6 +4,8 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+## [0.1.7] - 2027-01-02
+
 ### Added
 
 - `runthere serve --approve`: a job starts only after the worker's owner agreed to it, with `runthere worker approve` on the worker. The command shows each waiting job with its whole command and asks; `runthere worker approve JOB_ID` and `--all` do not ask. The client and the MCP tools say that the job waits for its owner. `service install` takes the option too.
@@ -344,6 +346,7 @@ First release.
 - The worker needs Linux or macOS. Windows can only be the client.
 - Memory and CPU limits without Docker need Linux with systemd and delegated cgroup controllers. macOS has neither.
 
+[0.1.7]: https://github.com/ApoorvSaxena0109/runthere/releases/tag/v0.1.7
 [0.1.6]: https://github.com/ApoorvSaxena0109/runthere/releases/tag/v0.1.6
 [0.1.5]: https://github.com/ApoorvSaxena0109/runthere/releases/tag/v0.1.5
 [0.1.4]: https://github.com/ApoorvSaxena0109/runthere/releases/tag/v0.1.4

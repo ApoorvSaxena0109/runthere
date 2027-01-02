@@ -1,4 +1,4 @@
-<!-- i18n-source: README.md sha256:c117e712273d1b28 -->
+<!-- i18n-source: README.md sha256:8e08b77f63b6def6 -->
 <!-- i18n-languages:start -->
 [English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-TW.md) · [简体中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-CN.md) · [日本語](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ja.md) · [Español](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.es.md) · [한국어](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ko.md) · Português (Brasil)
 <!-- i18n-languages:end -->
@@ -48,7 +48,7 @@ Ele verifica o que o outro computador tem, envia o projeto, espera o job termina
 
 **Por que não `ssh` e `rsync`?** Com eles, você ou seu agente precisa escrever a lista de exclusões, manter o job vivo se a conexão cair e descobrir o que copiar de volta. O `runthere run` já deixa de fora os arquivos de segredo comuns, coloca o job na fila e o mantém rodando sem a conexão, e não sobrescreve arquivos que você editou nesse meio-tempo. O worker não precisa de servidor SSH.
 
-> **Status:** versão 0.1.6; os comandos ainda podem mudar. Roda em Linux e macOS, com um cliente Windows.
+> **Status:** versão 0.1.7; os comandos ainda podem mudar. Roda em Linux e macOS, com um cliente Windows.
 
 Só tem um computador? Dá para experimentar nele mesmo em um minuto: veja o [início rápido](#início-rápido).
 
@@ -108,17 +108,17 @@ runthere serve
 Ele mostra o endereço e um código de pareamento de uso único:
 
 ```text
-runthere 0.1.6 is sharing this machine (laptop)
+runthere 0.1.7 is sharing this machine (laptop)
   address      192.168.1.42   port 7722
   isolation    none: jobs run as you
-  fingerprint  0e0f51542e74c985...
+  fingerprint  730787a2cd06ad87...
   sleep        not held now; held while jobs run on mains power (sleep and idle)
   limits       output 100 MB a job, nice 10, jobs stop under 1024 MB of free disk, no new jobs on battery
 
-    Pairing code:  DTWJ-KXTH
+    Pairing code:  634P-P8HT
 
     Works once, for 10 minutes. Get another with `runthere code`.
-    Whoever pairs with it gets access that ends after 30 days without use, at the latest 2027-06-22 08:02.
+    Whoever pairs with it gets access that ends after 30 days without use, at the latest 2027-07-01 13:33.
 
   On the other machine (install runthere there first):  runthere pair --ip 192.168.1.42
   If it cannot connect at all, allow TCP port 7722 through this machine's firewall.
@@ -193,11 +193,11 @@ Os pareamentos são salvos por computador, então cada computador que envia trab
 O `runthere check` agora mostra uma linha para cada um, para você escolher. (Este exemplo vem de dois workers em um mesmo computador de teste, por isso os números coincidem.)
 
 ```text
-* laptop   free (0 running, 0 queued)    Linux x86_64  4 CPUs, load 1.81  memory 15.1 GB free of 15.7 GB  GPU none detected  runthere 0.1.6
+* laptop   free (0 running, 0 queued)    Linux x86_64  4 CPUs, load 0.1  memory 15.2 GB free of 15.7 GB  GPU none detected  runthere 0.1.7
     Finished jobs can be removed after 7 days.
-  desktop  free (0 running, 0 queued)    Linux x86_64  4 CPUs, load 1.81  memory 15.1 GB free of 15.7 GB  GPU none detected  runthere 0.1.6
+  desktop  free (0 running, 0 queued)    Linux x86_64  4 CPUs, load 0.1  memory 15.2 GB free of 15.7 GB  GPU none detected  runthere 0.1.7
     Finished jobs can be removed after 7 days.
-  here                                   Linux x86_64  4 CPUs, load 1.81  memory 15.1 GB free of 15.7 GB  GPU none detected  runthere 0.1.6
+  here                                   Linux x86_64  4 CPUs, load 0.1  memory 15.2 GB free of 15.7 GB  GPU none detected  runthere 0.1.7
 For the link speed, tools and upload size of one: runthere check --host NAME
 ```
 

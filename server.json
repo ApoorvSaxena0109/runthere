@@ -5,12 +5,12 @@
   "description": "Run builds, tests and training on another computer you own, and bring the results back.",
   "websiteUrl": "https://apoorvsaxena0109.github.io/runthere/",
   "repository": { "url": "https://github.com/ApoorvSaxena0109/runthere", "source": "github" },
-  "version": "0.1.6",
+  "version": "0.1.7",
   "packages": [
     {
       "registryType": "pypi",
       "identifier": "runthere",
-      "version": "0.1.6",
+      "version": "0.1.7",
       "runtimeHint": "uvx",
       "transport": { "type": "stdio" },
       "packageArguments": [{ "type": "positional", "value": "mcp" }]
