@@ -40,12 +40,18 @@ start_worker() {
   HOME="$T/$name-home" RUNTHERE_HOME="$T/$name-home/.runthere" PYTHONUNBUFFERED=1 \
     sh -c 'exec "$@"' sh "$@" --bind 127.0.0.1 --port "$port" >"$T/$name.log" 2>&1 &
   PIDS="$PIDS $!"
-  code=""
-  for _ in $(seq 300); do
-    code=$(sed -n 's/.*Pairing code: *\([A-Z0-9-]*\).*/\1/p' "$T/$name.log")
-    [ -n "$code" ] && break
-    sleep 0.1
-  done
+  # One process waits, not a shell loop: dash can miss the end of a short command it
+  # started (seen with 0.5.12, in Ubuntu 24.04) and then waits for it for ever.
+  code=$("$PY" -c '
+import re, sys, time
+end = time.monotonic() + 30
+while time.monotonic() < end:
+    found = re.search("Pairing code: *([A-Z0-9-]+)\\s", open(sys.argv[1]).read())
+    if found:
+        print(found.group(1))
+        break
+    time.sleep(0.1)
+' "$T/$name.log")
   [ -n "$code" ] || { cat "$T/$name.log" >&2; exit 1; }
   echo "$code" | rt pair --ip 127.0.0.1 --port "$port" --name "$name" >"$T/pair.log" 2>&1 || { cat "$T/pair.log" >&2; exit 1; }
   echo "(worker '$name' started on 127.0.0.1 and paired)"
