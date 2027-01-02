@@ -65,9 +65,15 @@ class CtrlCTests(SubmitCase):
         self.addCleanup(process.kill)
         return process
 
+    def ctrl_c(self, process: subprocess.Popen) -> None:
+        """Press it once the client is waiting for the network. Python looks for signals just
+        before that wait, and one that comes in between is not noticed until the wait ends."""
+        time.sleep(0.3)
+        process.send_signal(signal.SIGINT)
+
     def interrupt(self, process: subprocess.Popen, entered: threading.Event) -> None:
         self.assertTrue(entered.wait(30))
-        process.send_signal(signal.SIGINT)
+        self.ctrl_c(process)
         for line in process.stderr:
             if WAITING in line:
                 return
@@ -93,7 +99,7 @@ class CtrlCTests(SubmitCase):
         entered, release = self.slow(self.server.blobs, "materialise")
         process = self.start("--json", "--", "true")
         self.interrupt(process, entered)
-        process.send_signal(signal.SIGINT)
+        self.ctrl_c(process)
         out, said = self.finish(process)
         reply = json.loads(out)
         self.assertIsNone(reply["state"])
