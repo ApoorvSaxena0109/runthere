@@ -206,7 +206,7 @@ shellcheck -x -P SCRIPTDIR install.sh examples/common.sh examples/*/run.sh
 - A change that users can see updates `README.md` or `docs/` and adds a line to `CHANGELOG.md`. A test checks that links, anchors and the commands shown in the documents are valid.
 - Any performance number in it is one you measured, and you say how.
 
-Out of scope for now: an MCP server, splitting one job across several workers, and keyboard input to jobs. Discuss these, and a Windows worker, in an issue before writing code.
+Out of scope for now: splitting one job across several workers, and keyboard input to jobs. Discuss these, and a Windows worker, in an issue before writing code.
 
 ## Pull requests
 

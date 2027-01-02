@@ -451,11 +451,14 @@ runthere worker pause           # accept and start nothing new; running jobs car
 runthere worker pause --now     # the same, and cancel the running jobs
 runthere worker resume
 runthere worker cancel <job-id> # or --all, or --token <token-id>
+runthere worker approve         # let waiting jobs run, if you started it with --approve
 runthere worker stop            # shut down without finding the window it runs in
 runthere worker log             # pairings, jobs, cancellations, pauses
 ```
 
 A pause lasts until you resume, also across restarts. With `runthere worker pause --for 2h` it also ends by itself after two hours. Jobs that are waiting stay waiting while `serve` runs; if it stops, they are marked lost. A client that asks for new work meanwhile is told that the owner has paused the worker.
+
+To agree to each job before it runs, start the worker with `runthere serve --approve`. A job then waits until you look at it with `runthere worker approve`: see [Approving jobs](reference.md#approving-jobs).
 
 These commands are for you, not a fence against the jobs. Without `--docker` a job runs as you and can undo a pause or edit the log.
 

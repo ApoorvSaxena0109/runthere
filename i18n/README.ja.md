@@ -1,4 +1,4 @@
-<!-- i18n-source: README.md sha256:f0851d2bba238d05 -->
+<!-- i18n-source: README.md sha256:958a0598eb95ea5b -->
 <!-- i18n-languages:start -->
 [English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-TW.md) · [简体中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-CN.md) · 日本語 · [Español](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.es.md) · [한국어](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ko.md) · [Português (Brasil)](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.pt-BR.md)
 <!-- i18n-languages:end -->
@@ -19,25 +19,46 @@
 
 ### コーディングエージェントに 2 台目のコンピューターを
 
-**エージェントのテストでノートパソコンが重くなるなら、もう 1 台のコンピューターで実行しましょう。**
+runthere は、**コーディングエージェントがビルド、テスト、学習を、あなたが持つもう 1 台のコンピューターで実行できるようにする**コマンドラインツールです。短いコードで一度ペアリングするだけです。アカウントもクラウドも SSH サーバーも必要ありません。2 台のコンピューターは TLS で直接通信し、ワーカーは固定された証明書で確認されます。
 
-Claude Code は、動かしているマシンの上で作業します。runthere を使うと、あなたのもう 1 台のマシンも使えるようになります。GPU を積んだデスクトップ、空いている Linux マシン、Mac などです。一度ペアリングしたら、あとは頼むだけです。
+```bash
+# on both computers
+uv tool install runthere
 
-> これをデスクトップで学習させて、モデルを持ち帰って。
+# on the other computer: shows a pairing code
+runthere serve
 
-エージェントは相手のマシンの構成を確認し、プロジェクトを送り、ジョブの終了を待って、結果を持ち帰ります。相手のマシンでは、いつでもジョブを確認したり、止めたり、アクセスを取り消したりできます。Docker を使わない場合、サンドボックスはありません。ジョブは、そのマシンであなたのユーザーができることをすべて実行できます。
+# on this one: type the code once
+runthere pair --ip ADDRESS
+```
 
-runthere はコマンドラインツールなので、コマンドを自分で入力することもできます。2 台のマシンは TLS で直接通信し、アカウントもホスト型サービスも必要ありません。
+あとは、そこで何でも実行して、結果を持ち帰れます。
 
 ```bash
 runthere run -o model/ -- python3 train.py
 ```
 
+エージェントからも使えます。こう頼んでください。
+
+> これをデスクトップで学習させて、モデルを持ち帰って。
+
+エージェントは相手のコンピューターの構成を確認し、プロジェクトを送り、ジョブの終了を待って、結果を持ち帰ります。Claude Code、Codex、Cursor、Gemini CLI は、`runthere agent install` が書き込むスキルからコマンドを覚えます。相手のコンピューターでは、いつでもジョブを確認したり、止めたり、アクセスを取り消したりできます。
+
+**runthere ではないもの:** サンドボックスではありません。`--docker` を付けない場合、ジョブは、ワーカーであなたのユーザーができることをすべて実行できます。
+
+**なぜ `ssh` と `rsync` ではないのか。** その場合、除外リストを書くのも、接続が切れてもジョブを動かし続けるのも、何をコピーして戻すかを判断するのも、あなたかエージェントの仕事になります。`runthere run` は、よくある秘密情報のファイルを初めから除外し、ジョブをキューに入れ、接続がなくても実行を続け、その間にあなたが編集したファイルを上書きしません。ワーカーに SSH サーバーは必要ありません。
+
 > **ステータス:** バージョン 0.1.6 です。コマンドは今後変わる可能性があります。Linux と macOS で動作し、Windows 用のクライアントもあります。
+
+コンピューターが 1 台だけでも、1 分ほどでその 1 台の上で試せます。[クイックスタート](#クイックスタート)を参照してください。
 
 ![2 つのターミナル。デスクトップの runthere serve がペアリングコードを表示し、ノートパソコンの runthere pair がそのコードを受け取り、runthere run がデスクトップでテストを実行してレポートを持ち帰ります。](https://raw.githubusercontent.com/ApoorvSaxena0109/runthere/main/docs/assets/demo.svg)
 
 *実際の出力です。1 台のコンピューター上の laptop と desktop という 2 つのコンテナの間で記録しました。行は "..." で省略している箇所があり、入力と間の速さは読みやすいように調整しています。*
+
+![Linux コンピューターと MacBook。テストが Linux コンピューターで成功し、runthere check が Tailscale 経由で 2 台を比較し、runthere run がプロジェクトを送って同じテストを MacBook で実行し、test-report.txt を持ち帰ります。](https://raw.githubusercontent.com/ApoorvSaxena0109/runthere/main/docs/assets/demo-tailscale.svg)
+
+*Linux デスクトップと MacBook という 2 台の別のコンピューターの間で、Tailscale 経由で実際に実行したものです。Tailscale のアドレスは隠してあり、ペアリングの手順は表示していません。手順の間の待ち時間を短くしたほかは、何も編集していません。*
 
 ## 目次
 
@@ -75,6 +96,8 @@ brew install ApoorvSaxena0109/tap/runthere
 ## クイックスタート
 
 **ワーカー**は作業を実行するマシンです。**クライアント**は手元で入力するマシンです。クライアントからワーカーに接続できる必要があります。同じネットワークにあるか、VPN を使ってください。(接続できないものの、ワーカーからクライアントへは SSH できる場合は、[SSH トンネル](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#when-the-client-cannot-reach-the-worker)を使ってください。)
+
+コンピューターが 1 台だけの場合は、その 1 台の上で試せます。手順 1 で `runthere serve --bind 127.0.0.1` を、手順 2 で（2 つ目のターミナルで）`runthere pair --ip 127.0.0.1 --name trial` を実行します。手順 3 で表示される名前は、このコンピューター自身の名前になります。試し終わったら、`runthere forget trial` で保存したワーカーを削除できます。トークンを取り消す方法も表示されます。
 
 ### 1. ワーカー側: 共有を開始する
 
@@ -149,10 +172,12 @@ Windows PowerShell やコマンド プロンプトでは、このうちいくつ
 
 - **送られるもの:** 現在のフォルダーです。2 回目以降は変更された分だけが送られます。`.git`、`.hg`、`.svn`、`node_modules`、仮想環境（`pyvenv.cfg` または `conda-meta/` ディレクトリを含むフォルダーも対象）、キャッシュ、および秘密情報を含むことが多いファイル（`.env`、`*.pem`、`*.key`、SSH 鍵、クラウド・パッケージレジストリ・データベースの認証情報）は除外されます。[全リスト](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#what-is-sent-to-the-worker)を参照してください。そのほかの秘密情報や鍵のファイルは、`.runthereignore` ファイルに書かない限りアップロードされます。名前が秘密情報らしい場合は、送る前に警告が出ます。`runthere run --dry-run` で、送られる内容を確認できます。
 - **戻ってくるもの:** 指定したものだけです。その間に自分で変更したファイルは上書きされません。
-- **ソフトウェア:** ジョブはワーカーにインストールされているものを使います。仮想環境は `runthere serve` の*前に*有効化してください。または [Docker を使う](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#run-jobs-in-docker)こともできます。
+- **ソフトウェア:** ジョブはワーカーにインストールされているものを使い、runthere は何もインストールしません。`node_modules` と仮想環境は送られないので、プロジェクトのパッケージはジョブの中でインストールします。例: `runthere run --workspace -- sh -c 'npm install && npm test'`。Python の場合は `runthere serve` の*前に*環境を有効化してください。または [Docker を使う](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#run-jobs-in-docker)こともできます。
 - **Ctrl+C** はジョブをキャンセルします。ワーカーに接続できずキャンセルできない場合は、そのことを知らせます。接続が切れてもジョブはキャンセルされません。
 - **ワーカーは引き続き使えます:** ジョブは低い優先度で実行され、出力量には上限があり、バッテリー駆動中のノートパソコンは新しいジョブを受け付けません(`serve --allow-battery` で変更できます)。[時間、ディスク、メモリ、CPU を制限する](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/reference.md#limits-on-jobs)こともできます。
+- **最後に決めるのはあなたです:** `runthere serve --approve` で起動すると、ジョブは、あなたがワーカーで `runthere worker approve` を使って内容を確認し、同意するまで待ちます。[エージェントがジョブを送る](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/reference.md#approving-jobs)場合に便利です。
 - **IP アドレスが変わっても**、ペアリングし直す必要はありません。`runthere find` はローカルネットワーク上のワーカーを証明書を手がかりに探し、`runthere address NAME new-ip` はアドレスを設定します。
+- **スリープ中のワーカー**は、Wake-on-LAN が設定されていれば、同じネットワークにあるコンピューターから `runthere wake NAME --wait 60` で起こせます。[手順](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/troubleshooting.md#the-worker-is-asleep)はシステムによって異なり、Wi-Fi 経由では動作しないことがよくあります。
 
 ## 複数のマシン
 
@@ -200,6 +225,8 @@ If this computer is not paired yet, stop and tell me. I will pair it myself.
 
 スキルは、Claude Code、Codex、Cursor、Gemini CLI がスキルを探す場所に配置されます。その他のエージェント向けには、`runthere agent show` で内容を表示できます。プログラムから使う場合、`--json` は実行結果と次に実行すべきコマンドをまとめた 1 つのオブジェクトを出力し、`--max-wait` はエージェント側のコマンドタイムアウトより前に制御を返します。[エージェント向けガイド](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/agents.md)。
 
+MCP に対応したエージェントは、runthere をツールとして使うこともできます: `claude mcp add runthere -- runthere mcp`（[ほかのクライアント](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/agents.md#use-it-from-an-mcp-client)）。
+
 ## 安全性
 
 - **トークンを持つ人は、ワーカー上であなたのユーザーとして任意のコマンドを実行できます**。これは SSH ログインと同じ権限です。その権限を与えてもよい相手やエージェントにだけ渡してください。
@@ -228,7 +255,7 @@ SSH だけではだめなのか気になる方へ: [runthere が追加するも�
 
 ## コントリビューションとライセンス
 
-バグ報告と修正を歓迎します。[CONTRIBUTING.md](https://github.com/ApoorvSaxena0109/runthere/blob/main/CONTRIBUTING.md) と[行動規範](https://github.com/ApoorvSaxena0109/runthere/blob/main/CODE_OF_CONDUCT.md)をご覧ください。変更点は [CHANGELOG.md](https://github.com/ApoorvSaxena0109/runthere/blob/main/CHANGELOG.md) に記載しています。
+バグ報告と修正を歓迎します。[CONTRIBUTING.md](https://github.com/ApoorvSaxena0109/runthere/blob/main/CONTRIBUTING.md) と[行動規範](https://github.com/ApoorvSaxena0109/runthere/blob/main/CODE_OF_CONDUCT.md)をご覧ください。変更点は [CHANGELOG.md](https://github.com/ApoorvSaxena0109/runthere/blob/main/CHANGELOG.md) に記載しています。runthere が時間の節約になったら、GitHub でスターを付けていただくと、ほかの人が見つけやすくなります。
 
 [![Contributors](https://contrib.rocks/image?repo=ApoorvSaxena0109/runthere)](https://github.com/ApoorvSaxena0109/runthere/graphs/contributors)
 

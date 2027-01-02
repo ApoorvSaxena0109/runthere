@@ -1,4 +1,4 @@
-<!-- i18n-source: README.md sha256:f0851d2bba238d05 -->
+<!-- i18n-source: README.md sha256:958a0598eb95ea5b -->
 <!-- i18n-languages:start -->
 [English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · 繁體中文 · [简体中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-CN.md) · [日本語](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ja.md) · [Español](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.es.md) · [한국어](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ko.md) · [Português (Brasil)](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.pt-BR.md)
 <!-- i18n-languages:end -->
@@ -19,25 +19,46 @@
 
 ### 給你的程式開發代理第二台電腦
 
-**代理跑測試拖慢了你的筆電？拿到你的另一台電腦上跑。**
+runthere 是一個命令列工具，讓**你的程式開發代理在你的另一台電腦上執行建置、測試和訓練**。用一組短代碼配對一次即可。不需要帳號、雲端服務，也不需要 SSH 伺服器：兩台電腦透過 TLS 直接通訊，並以固定的憑證確認工作端的身分。
 
-Claude Code 在它執行所在的機器上工作。有了 runthere，它也能使用你的另一台機器：有 GPU 的桌機、閒置的 Linux 主機或一台 Mac。配對一次之後，直接開口就行：
+```bash
+# on both computers
+uv tool install runthere
 
-> 在我的桌機上訓練這個，然後把模型拿回來。
+# on the other computer: shows a pairing code
+runthere serve
 
-代理會查看那台機器的配備、把專案傳過去、等工作完成，再把結果帶回來。在另一台機器上，你隨時可以查看、停止它的工作，或撤銷它的存取權。不使用 Docker 時沒有沙箱：工作能做你的使用者在那台機器上能做的任何事。
+# on this one: type the code once
+runthere pair --ip ADDRESS
+```
 
-runthere 是一個命令列工具，所以你也可以自己輸入指令。兩台機器透過 TLS 直接通訊，不需要帳號，也沒有代管服務。
+接著就能在那台電腦上執行任何指令，並把結果拿回來：
 
 ```bash
 runthere run -o model/ -- python3 train.py
 ```
 
+你的代理也能使用它。直接說：
+
+> 在我的桌機上訓練這個，然後把模型拿回來。
+
+它會查看另一台電腦的配備、把專案傳過去、等工作完成，再把結果帶回來。Claude Code、Codex、Cursor 和 Gemini CLI 從 `runthere agent install` 寫入的 skill 學會這些指令。在另一台電腦上，你隨時可以查看、停止它的工作，或撤銷它的存取權。
+
+**它不是什麼**：它不是沙箱。沒有 `--docker` 時，工作能做你的使用者在工作端上能做的任何事。
+
+**為什麼不直接用 `ssh` 和 `rsync`**？用它們的話，排除清單要由你或你的代理來寫，連線中斷時要設法讓工作繼續跑，還要自己判斷該把哪些檔案複製回來。`runthere run` 預設就不傳送常見的機密檔案，會把工作排入佇列，沒有連線時也讓它繼續執行，而且不會覆寫你在這段時間編輯過的檔案。工作端不需要 SSH 伺服器。
+
 > **目前狀態：** 版本 0.1.6；指令之後仍可能變動。可在 Linux 與 macOS 上執行，另有 Windows 用戶端。
+
+只有一台電腦？花一分鐘就能在同一台電腦上試用：請見[快速開始](#快速開始)。
 
 ![兩個終端機：桌機上的 runthere serve 顯示配對碼；筆電上的 runthere pair 輸入配對碼，接著 runthere run 在桌機上執行測試，並把報告帶回來。](https://raw.githubusercontent.com/ApoorvSaxena0109/runthere/main/docs/assets/demo.svg)
 
 *實際輸出，錄自同一台電腦上名為 laptop 和 desktop 的兩個容器。部分行以 "..." 省略；打字與停頓的節奏經過調整，方便閱讀。*
+
+![一台 Linux 電腦和一台 MacBook：測試在 Linux 電腦上通過，runthere check 透過 Tailscale 比較兩台電腦，runthere run 把專案傳過去，在 MacBook 上執行同樣的測試，並把 test-report.txt 帶回來。](https://raw.githubusercontent.com/ApoorvSaxena0109/runthere/main/docs/assets/demo-tailscale.svg)
+
+*在兩台不同的電腦（Linux 桌機和 MacBook）之間透過 Tailscale 實際執行的過程。Tailscale 位址已隱藏，也沒有顯示配對步驟；除了縮短各步驟之間的停頓之外，沒有其他修改。*
 
 ## 目錄
 
@@ -75,6 +96,8 @@ brew install ApoorvSaxena0109/tap/runthere
 ## 快速開始
 
 **工作端**（worker）是實際做事的機器，**用戶端**（client）是你打字的機器。用戶端必須連得到工作端：位於同一個網路，或透過 VPN。（如果連不到，但你可以從工作端 SSH 到用戶端，請使用 [SSH 通道](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#when-the-client-cannot-reach-the-worker)。）
+
+只有一台電腦時，可以在同一台電腦上試用：步驟 1 執行 `runthere serve --bind 127.0.0.1`，步驟 2（在第二個終端機）執行 `runthere pair --ip 127.0.0.1 --name trial`。這樣步驟 3 印出的就是這台電腦自己的名稱。之後，`runthere forget trial` 會刪除儲存的工作端，並印出撤銷其權杖的方法。
 
 ### 1. 在工作端：開始分享
 
@@ -149,10 +172,12 @@ cat result.txt
 
 - **會傳送什麼**：目前的資料夾；第一次之後只傳有變動的部分。`.git`、`.hg`、`.svn`、`node_modules`、虛擬環境（包括含有 `pyvenv.cfg` 或 `conda-meta/` 目錄的資料夾）、快取，以及通常含有機密資訊的檔案（`.env`、`*.pem`、`*.key`、SSH 金鑰，以及雲端服務、套件庫和資料庫的登入憑證）都不會傳送，請見[完整清單](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#what-is-sent-to-the-worker)。其他機密或金鑰檔案會照常上傳，除非列在 `.runthereignore` 檔案裡；如果檔名看起來像機密，傳送前會先發出警告。`runthere run --dry-run` 會顯示將要傳送的內容。
 - **會拿回什麼**：只有你要求的東西。如果某個檔案在這段期間被你自己改過，它不會被覆蓋。
-- **軟體**：工作使用工作端上已安裝的軟體。請在執行 `runthere serve` *之前*啟用虛擬環境，或[使用 Docker](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#run-jobs-in-docker)。
+- **軟體**：工作使用工作端上已安裝的軟體，runthere 不會安裝任何東西。`node_modules` 和虛擬環境不會傳送，所以由工作自己安裝專案的套件，例如 `runthere run --workspace -- sh -c 'npm install && npm test'`。使用 Python 時，請在執行 `runthere serve` *之前*啟用環境，或[使用 Docker](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#run-jobs-in-docker)。
 - **Ctrl+C** 會取消工作，若連不上工作端而無法取消，也會告訴你；連線中斷則不會取消工作。
 - **工作端仍可照常使用**：工作以低優先權執行，輸出量有上限，使用電池供電的筆電不會接新工作（可用 `serve --allow-battery` 改變這點）。你也可以[限制時間、磁碟、記憶體和 CPU](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/reference.md#limits-on-jobs)。
+- **最後由你決定**：用 `runthere serve --approve` 啟動時，每個工作都會等你在工作端上用 `runthere worker approve` 查看並同意之後才執行。[由代理送出工作](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/reference.md#approving-jobs)時特別有用。
 - **換了新的 IP 位址**不需要重新配對：`runthere find` 會依憑證在區域網路上尋找工作端，`runthere address NAME new-ip` 則用來設定新位址。
+- **睡眠中的工作端**如果設定了網路喚醒（Wake-on-LAN），可以從同一個網路上的電腦用 `runthere wake NAME --wait 60` 喚醒。[步驟](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/troubleshooting.md#the-worker-is-asleep)依系統而異，透過 Wi-Fi 常常無法使用。
 
 ## 多台機器
 
@@ -200,6 +225,8 @@ If this computer is not paired yet, stop and tell me. I will pair it myself.
 
 這個 skill 會放到 Claude Code、Codex、Cursor 和 Gemini CLI 尋找 skill 的位置；`runthere agent show` 可以把它印出來，供其他代理使用。對程式而言，`--json` 會回傳一個物件，包含執行結果和下一個該執行的指令；`--max-wait` 則讓指令在代理自身的指令逾時之前先返回。[代理使用指南](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/agents.md)。
 
+支援 MCP 的代理也可以把 runthere 當成工具使用：`claude mcp add runthere -- runthere mcp`（[其他用戶端](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/agents.md#use-it-from-an-mcp-client)）。
+
 ## 安全性
 
 - **持有權杖的人可以在工作端上以你的使用者身分執行任何指令**。這和 SSH 登入的權力相同。只把權杖交給你願意給予這種權力的人和代理。
@@ -228,7 +255,7 @@ If this computer is not paired yet, stop and tell me. I will pair it myself.
 
 ## 貢獻與授權
 
-歡迎回報錯誤和提交修正：請參閱 [CONTRIBUTING.md](https://github.com/ApoorvSaxena0109/runthere/blob/main/CONTRIBUTING.md) 和[行為準則](https://github.com/ApoorvSaxena0109/runthere/blob/main/CODE_OF_CONDUCT.md)。變更紀錄列在 [CHANGELOG.md](https://github.com/ApoorvSaxena0109/runthere/blob/main/CHANGELOG.md)。
+歡迎回報錯誤和提交修正：請參閱 [CONTRIBUTING.md](https://github.com/ApoorvSaxena0109/runthere/blob/main/CONTRIBUTING.md) 和[行為準則](https://github.com/ApoorvSaxena0109/runthere/blob/main/CODE_OF_CONDUCT.md)。變更紀錄列在 [CHANGELOG.md](https://github.com/ApoorvSaxena0109/runthere/blob/main/CHANGELOG.md)。如果 runthere 幫你省下了時間，在 GitHub 上給一顆星能幫助其他人找到它。
 
 [![Contributors](https://contrib.rocks/image?repo=ApoorvSaxena0109/runthere)](https://github.com/ApoorvSaxena0109/runthere/graphs/contributors)
 

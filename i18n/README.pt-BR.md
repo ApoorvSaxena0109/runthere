@@ -1,4 +1,4 @@
-<!-- i18n-source: README.md sha256:f0851d2bba238d05 -->
+<!-- i18n-source: README.md sha256:958a0598eb95ea5b -->
 <!-- i18n-languages:start -->
 [English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-TW.md) · [简体中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-CN.md) · [日本語](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ja.md) · [Español](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.es.md) · [한국어](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ko.md) · Português (Brasil)
 <!-- i18n-languages:end -->
@@ -19,25 +19,46 @@
 
 ### Dê ao seu agente de programação um segundo computador
 
-**Os testes do seu agente deixam seu notebook lento: execute-os no seu outro computador.**
+O runthere é uma ferramenta de linha de comando que permite que **seu agente de programação execute builds, testes e treinamentos em outro computador seu.** Pareie os dois uma vez com um código curto. Não há conta, nem nuvem, nem servidor SSH: os computadores conversam diretamente por TLS, e o worker é reconhecido pelo certificado fixado.
 
-O runthere é uma ferramenta de linha de comando que permite ao seu agente de programação usar outra máquina sua. O Claude Code trabalha na máquina em que está rodando; com o runthere, ele também pode usar a sua outra máquina: um desktop com GPU, um computador Linux sobrando ou um Mac. Pareie os dois uma vez e depois é só pedir:
+```bash
+# on both computers
+uv tool install runthere
 
-> Treine isto no meu desktop e traga o modelo de volta.
+# on the other computer: shows a pairing code
+runthere serve
 
-O agente verifica o que aquela máquina tem, envia o projeto, espera o job terminar e traz os resultados de volta. Na outra máquina, você pode acompanhar, parar ou cortar os jobs dele a qualquer momento. Sem Docker, não é uma sandbox: um job pode fazer tudo o que o seu usuário pode fazer lá.
+# on this one: type the code once
+runthere pair --ip ADDRESS
+```
 
-Você também pode digitar os comandos por conta própria. As duas máquinas conversam diretamente por TLS, sem conta e sem serviço hospedado.
+Depois execute o que quiser lá e traga os resultados de volta:
 
 ```bash
 runthere run -o model/ -- python3 train.py
 ```
 
+Seu agente também pode usá-lo. Peça:
+
+> Treine isto no meu desktop e traga o modelo de volta.
+
+Ele verifica o que o outro computador tem, envia o projeto, espera o job terminar e traz os resultados de volta. O Claude Code, o Codex, o Cursor e o Gemini CLI aprendem os comandos com uma skill que o `runthere agent install` grava. No outro computador, você pode acompanhar os jobs dele, pará-los ou cortar o acesso a qualquer momento.
+
+**O que ele não é:** uma sandbox. Sem `--docker`, um job pode fazer no worker tudo o que o seu usuário pode fazer.
+
+**Por que não `ssh` e `rsync`?** Com eles, você ou seu agente precisa escrever a lista de exclusões, manter o job vivo se a conexão cair e descobrir o que copiar de volta. O `runthere run` já deixa de fora os arquivos de segredo comuns, coloca o job na fila e o mantém rodando sem a conexão, e não sobrescreve arquivos que você editou nesse meio-tempo. O worker não precisa de servidor SSH.
+
 > **Status:** versão 0.1.6; os comandos ainda podem mudar. Roda em Linux e macOS, com um cliente Windows.
+
+Só tem um computador? Dá para experimentar nele mesmo em um minuto: veja o [início rápido](#início-rápido).
 
 ![Dois terminais: o runthere serve no desktop mostra um código de pareamento; no notebook, o runthere pair recebe o código e o runthere run executa os testes no desktop e traz o relatório de volta.](https://raw.githubusercontent.com/ApoorvSaxena0109/runthere/main/docs/assets/demo.svg)
 
 *Saída real, gravada entre dois contêineres chamados laptop e desktop em um mesmo computador. As linhas são encurtadas com "..."; a digitação e as pausas têm ritmo pensado para leitura.*
+
+![Um computador Linux e um MacBook: os testes passam no computador Linux, o runthere check compara os dois pelo Tailscale, e o runthere run envia o projeto, executa os mesmos testes no MacBook e traz o test-report.txt de volta.](https://raw.githubusercontent.com/ApoorvSaxena0109/runthere/main/docs/assets/demo-tailscale.svg)
+
+*Uma execução real entre dois computadores diferentes, um desktop Linux e um MacBook, pelo Tailscale. O endereço do Tailscale está oculto e a etapa de pareamento não aparece; nada mais foi editado, exceto as pausas entre as etapas, que foram encurtadas.*
 
 ## Índice
 
@@ -75,6 +96,8 @@ Confira com `runthere --version`. Se o comando não for encontrado, execute `uv 
 ## Início rápido
 
 O **worker** é a máquina que faz o trabalho. O **cliente** é a máquina em que você digita. O cliente precisa conseguir alcançar o worker: na mesma rede, ou por uma VPN. (Se não conseguir, mas você conseguir acessar por SSH do worker para o cliente, use o [túnel SSH](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#when-the-client-cannot-reach-the-worker).)
+
+Com um só computador, dá para experimentar nele mesmo: no passo 1, execute `runthere serve --bind 127.0.0.1`; no passo 2 (em um segundo terminal), `runthere pair --ip 127.0.0.1 --name trial`. O nome que o passo 3 mostra é, então, o deste mesmo computador. Depois, `runthere forget trial` apaga o worker salvo e mostra como revogar o token dele.
 
 ### 1. No worker: comece a compartilhar
 
@@ -149,10 +172,12 @@ Execute estes comandos no cliente, dentro da pasta do seu projeto.
 
 - **O que é enviado:** a pasta atual; depois da primeira vez, só o que mudou. `.git`, `.hg`, `.svn`, `node_modules`, ambientes virtuais (incluindo pastas que contêm `pyvenv.cfg` ou um diretório `conda-meta/`), caches e arquivos que costumam guardar segredos (`.env`, `*.pem`, `*.key`, chaves SSH e credenciais de nuvem, de registros de pacotes e de bancos de dados) ficam de fora: veja [a lista completa](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#what-is-sent-to-the-worker). Qualquer outro arquivo de segredo ou chave é enviado, com um aviso antes se o nome parecer o de um segredo, a menos que esteja listado em um arquivo `.runthereignore`. `runthere run --dry-run` mostra o que seria enviado.
 - **O que volta:** só o que você pedir. Um arquivo que você mesmo alterou nesse meio-tempo não é sobrescrito.
-- **Software:** os jobs usam o que está instalado no worker. Ative um ambiente virtual *antes* do `runthere serve`, ou [use Docker](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#run-jobs-in-docker).
+- **Software:** os jobs usam o que está instalado no worker, e o runthere não instala nada. `node_modules` e ambientes virtuais não são enviados, então o próprio job instala os pacotes do projeto, p. ex. `runthere run --workspace -- sh -c 'npm install && npm test'`. Para Python, ative um ambiente *antes* do `runthere serve`, ou [use Docker](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/getting-started.md#run-jobs-in-docker).
 - **Ctrl+C** cancela o job, e avisa se não conseguir alcançar o worker para fazer isso. Uma conexão perdida não cancela.
 - **Seu worker continua utilizável:** os jobs rodam com prioridade baixa, a saída deles tem um limite, e um notebook na bateria não aceita jobs novos (`serve --allow-battery` muda isso). Você também pode [limitar tempo, disco, memória e CPUs](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/reference.md#limits-on-jobs).
+- **A última palavra pode ser sua:** com `runthere serve --approve`, cada job espera até você olhar e concordar, com `runthere worker approve` no worker. É útil quando [um agente envia os jobs](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/reference.md#approving-jobs).
 - **Um endereço IP novo** não precisa de um novo pareamento: `runthere find` procura o worker na rede local pelo certificado dele, e `runthere address NAME new-ip` o define.
+- **Um worker suspenso** pode ser acordado com `runthere wake NAME --wait 60`, a partir de um computador na mesma rede, se estiver configurado para Wake-on-LAN. [As etapas](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/troubleshooting.md#the-worker-is-asleep) dependem do sistema, e muitas vezes não funciona por Wi-Fi.
 
 ## Várias máquinas
 
@@ -200,6 +225,8 @@ If this computer is not paired yet, stop and tell me. I will pair it myself.
 
 A skill vai para onde o Claude Code, o Codex, o Cursor e o Gemini CLI procuram skills; `runthere agent show` a mostra para qualquer outro agente. Para programas, `--json` fornece um objeto com o resultado e o próximo comando a executar, e `--max-wait` retorna antes do timeout de comando do próprio agente. [Guia para agentes](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/agents.md).
 
+Um agente com suporte a MCP pode usar o runthere como ferramentas: `claude mcp add runthere -- runthere mcp` ([outros clientes](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/agents.md#use-it-from-an-mcp-client)).
+
 ## Segurança
 
 - **Um token permite ao seu detentor executar qualquer comando no worker, como o seu usuário.** É o mesmo poder de um login SSH. Dê um token só a pessoas e agentes a quem você daria isso.
@@ -228,7 +255,7 @@ Quer saber por que não usar só SSH? [O que o runthere adiciona](https://github
 
 ## Contribuindo e licença
 
-Relatos de bugs e correções são bem-vindos: veja [CONTRIBUTING.md](https://github.com/ApoorvSaxena0109/runthere/blob/main/CONTRIBUTING.md) e o [Código de Conduta](https://github.com/ApoorvSaxena0109/runthere/blob/main/CODE_OF_CONDUCT.md). As mudanças estão listadas em [CHANGELOG.md](https://github.com/ApoorvSaxena0109/runthere/blob/main/CHANGELOG.md).
+Relatos de bugs e correções são bem-vindos: veja [CONTRIBUTING.md](https://github.com/ApoorvSaxena0109/runthere/blob/main/CONTRIBUTING.md) e o [Código de Conduta](https://github.com/ApoorvSaxena0109/runthere/blob/main/CODE_OF_CONDUCT.md). As mudanças estão listadas em [CHANGELOG.md](https://github.com/ApoorvSaxena0109/runthere/blob/main/CHANGELOG.md). Se o runthere economiza o seu tempo, uma estrela no GitHub ajuda outras pessoas a encontrá-lo.
 
 [![Contribuidores](https://contrib.rocks/image?repo=ApoorvSaxena0109/runthere)](https://github.com/ApoorvSaxena0109/runthere/graphs/contributors)
 
