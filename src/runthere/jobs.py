@@ -390,6 +390,10 @@ class JobManager:
             running = sum(1 for job in self.jobs.values() if job["state"] == "running")
             return self.active_count() - running, running
 
+    def waiting_for_approval(self) -> int:
+        with self.lock:
+            return sum(1 for job in self.jobs.values() if owner.waits_for_approval(job))
+
     def tools(self) -> dict:
         """What a job would find installed."""
         with self.tools_lock:  # one at a time: it starts a dozen programs
@@ -460,6 +464,9 @@ class JobManager:
                 "created": time.time(), "started": None, "finished": None, "exit_code": None,
                 **details,
             }
+            if self.limits.approve:
+                # The names only: the values may be secrets, and are not written down.
+                job.update(approval="waiting", env_names=sorted(env))
             try:
                 private_dir(self.directory(job["id"]))
                 private_dir(self.directory(job["id"]) / "work")
@@ -472,15 +479,30 @@ class JobManager:
         return job
 
     def enqueue(self, job: dict) -> None:
-        token_id = job["token_id"]
         with self.pending_condition:
             if job["state"] != "uploading":  # cancelled while the upload was arriving
                 return
             with contextlib.suppress(OSError):  # disk full: run it anyway, from memory
                 self._update(job, state="queued")
-            self.pending.setdefault(token_id, []).append(job["id"])
-            self._ready(token_id)
-            self.pending_condition.notify()
+            if owner.waits_for_approval(job):
+                return
+            self._line_up(job)
+
+    def _line_up(self, job: dict) -> None:
+        self.pending.setdefault(job["token_id"], []).append(job["id"])
+        self._ready(job["token_id"])
+        self.pending_condition.notify()
+
+    def approve(self, job_id: str) -> bool:
+        """The owner agreed to this job. False if it is not one that waits for that."""
+        with self.pending_condition:
+            job = self.jobs.get(job_id)
+            if not job or job["state"] != "queued" or not owner.waits_for_approval(job):
+                return False
+            with contextlib.suppress(OSError):  # disk full: the yes counts all the same
+                self._update(job, approval="given")
+            self._line_up(job)
+            return True
 
     def _ready(self, token_id: str) -> None:
         if (not self.closing and token_id in self.pending and token_id not in self.ready_set
@@ -633,7 +655,8 @@ class JobManager:
             time.sleep(0.2)
         with self.lock:
             job = self.jobs.get(job_id)
-            if self.closing or not job or job["state"] != "queued":
+            if (self.closing or not job or job["state"] != "queued"
+                    or owner.waits_for_approval(job)):
                 return None
             if not self.is_active(job["token_id"]):
                 self._cancel_inactive(job)

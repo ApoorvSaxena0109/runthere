@@ -220,6 +220,8 @@ def _limits(there: dict) -> str:
              ("nice", "nice {}"))
     found = [text.format(f"{given[key]:g}") for key, text in words
              if type(given.get(key)) in (int, float) and given[key]]
+    if given.get("approve") is True:
+        found.append("each job needs its owner's approval")
     if given.get("allow_battery") is False:
         found.append("no new jobs on battery")
     return ", ".join(found)

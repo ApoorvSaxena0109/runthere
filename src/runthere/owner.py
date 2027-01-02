@@ -359,6 +359,7 @@ class Control:
         self.stop_path = self.flags / "stop"
         self.cleaned_path = self.flags / "cleaned"
         self.cancel_path = self.flags / "cancel"
+        self.approve_path = self.flags / "approve"
         self.active_jobs_path = self.flags / "active-jobs"
         self.running_path = self.directory / "running.json"
         self.lock_path = self.directory / "serve.lock"
@@ -461,6 +462,18 @@ class Control:
                 continue  # left there, so not acted on twice for ever
             taken.append(job_id)
         return taken
+
+    def request_approval(self, job_id: str) -> None:
+        self._write(self.approve_path / job_id, {"requested": time.time()})
+
+    def take_approvals(self) -> list[str]:
+        try:
+            names = sorted(name for name in os.listdir(self.approve_path) if JOB_ID.fullmatch(name))
+        except OSError:
+            return []
+        for name in names:
+            self._remove(self.approve_path / name)
+        return names
 
     def active_jobs(self) -> set[str] | None:
         """Job IDs the current server still owns, including uploads in progress. None if
@@ -728,6 +741,8 @@ class Control:
                 "command": command_text(record.get("command", []), 500),
                 "cancelling": serving and job_id in requested,
             }
+            if waits_for_approval(record):
+                job["waits_for"] = "approval"
             if not serving:
                 job["alive_pids"] = leftovers(job_id, record)
             jobs.append(job)
@@ -867,6 +882,10 @@ def render(report: dict) -> str:
     other = len(jobs) - running - queued
     lines += ["", f"Jobs: {running} running, {queued} queued"
                   + (f", {other} being received" if other else "")]
+    asking = sum(job.get("waits_for") == "approval" for job in jobs)
+    if asking and report["serving"]:
+        lines.append(f"  {_count(asking)} {'waits' if asking == 1 else 'wait'} for your approval: "
+                     "runthere worker approve")
     if jobs:
         lines.append(f"  {'ID':<14}{'STATE':<11}{'AGE':<8}TOKEN (LABEL)")
     for job in jobs:
@@ -940,6 +959,11 @@ def apply_flags(control: Control, server) -> None:
                 if job and job["state"] not in FINISHED:
                     control.log("cancel", job=job_id, token=job.get("token_id"), by="owner")
                     server.jobs.cancel(job, by_owner=True)
+        for job_id in control.take_approvals():  # after the cancels: a no outweighs a yes
+            token_id = (server.jobs.jobs.get(job_id) or {}).get("token_id")
+            with server.jobs.lock:  # so that the log has it before the start
+                if server.jobs.approve(job_id):
+                    control.log("approve", job=job_id, token=token_id, by="owner")
         uploads = control.take_cleaned()
         if uploads is not None:
             server.jobs.forget_deleted()
@@ -971,6 +995,13 @@ def _job_event(job: dict, message: str) -> None:
             return
         print(f"[{time.strftime('%H:%M:%S')}] job {job.get('id')} {message}",
               file=sys.stderr, flush=True)
+
+
+def waits_for_approval(job: dict) -> bool:
+    """A job that `serve --approve` took and its owner has not agreed to. Anything but a
+    yes counts as waiting, so a damaged record does not run."""
+    return ("approval" in job and job["approval"] != "given"
+            and job.get("state") not in FINISHED)
 
 
 def note_job_state(control: Control, job: dict, changes: dict) -> None:
@@ -1201,6 +1232,84 @@ def cmd_cancel(args) -> int:
     return code
 
 
+def _ask(prompt: str) -> str:
+    print(prompt, end="", file=sys.stderr, flush=True)
+    try:
+        return input()
+    except EOFError:
+        return ""
+
+
+def describe_waiting(job_id: str, record: dict, label: str | None, directory: Path) -> str:
+    """What the owner should know before saying yes: all of the command, never cut short."""
+    sent = _number(record.get("created"))
+    lines = [f"Job {job_id}, from {repr(label) if label else 'an unnamed client'} "
+             f"(token {clean(record.get('token_id'), 16)}), {when(sent) if sent else ''}",
+             f"  command  {command_text(record.get('command', []), 100_000)}",
+             f"  files    {directory / 'jobs' / job_id / 'work'}"]
+    names = record.get("env_names")
+    if isinstance(names, list) and names:
+        lines.append("  sets     " + ", ".join(clean(name, 200) for name in names))
+    return "\n".join(lines)
+
+
+def cmd_approve(args) -> int:
+    _refuse_in_job("approve jobs on")
+    control = _control()
+    wanted = list(dict.fromkeys(args.job_ids))
+    for job_id in wanted:
+        if not JOB_ID.fullmatch(job_id):
+            raise RunthereError(f"{clean(job_id, 40)!r} is not a job ID "
+                                "(`runthere worker status` lists the jobs that wait)")
+    if wanted and args.all:
+        raise RunthereError("give job IDs or --all, not both")
+    if not control.is_serving():
+        raise RunthereError("nothing is serving on this machine, so no job waits for approval")
+    records = control.job_records()
+    waiting = {job_id: record for job_id, record in control.unfinished().items()
+               if record["state"] == "queued" and waits_for_approval(record)}
+    for job_id in wanted:
+        if job_id not in records:
+            raise RunthereError(f"there is no job {job_id} on this machine "
+                                "(`runthere worker status` lists the jobs that wait)")
+        if job_id not in waiting:
+            state = clean(records[job_id]["state"], 16)
+            raise RunthereError(f"job {job_id} does not wait for approval: it is already {state}")
+    if not waiting:
+        _say("No job waits for your approval.")
+        return 0
+    labels = {token["id"]: token["label"] for token in control.tokens([])}
+    approved, refused = [], []
+    for job_id in wanted or waiting:
+        record = waiting[job_id]
+        _say(describe_waiting(job_id, record, labels.get(record.get("token_id")), control.directory))
+        if wanted or args.all:
+            approved.append(job_id)
+            control.request_approval(job_id)
+            continue
+        answer = _ask("  Run it? [y]es, [n]o and cancel it, or Enter to decide later: ").strip().lower()
+        if answer in ("y", "yes"):
+            approved.append(job_id)
+            control.request_approval(job_id)
+        elif answer in ("n", "no"):
+            refused.append(job_id)
+            control.request_cancel(job_id)
+    deadline = time.monotonic() + CANCEL_WAIT
+    left = approved + refused
+    while left and time.monotonic() < deadline and control.is_serving():
+        records = control.job_records()
+        left = [job_id for job_id in left if waits_for_approval(records.get(job_id, {}))]
+        time.sleep(0.05 if left else 0)
+    if left:
+        raise RunthereError(f"the worker has not taken your answer for {', '.join(left)} yet; "
+                            "look with `runthere worker status`")
+    if approved:
+        _say(f"Approved {_count(len(approved))}: {', '.join(approved)}")
+    if refused:
+        _say(f"Cancelled {_count(len(refused))}: {', '.join(refused)}")
+    return 0
+
+
 def _say_service() -> None:
     if not service_file():
         return
@@ -1289,7 +1398,7 @@ def _positive(text: str) -> int:
     return value
 
 
-COMMANDS = (cmd_status, cmd_pause, cmd_resume, cmd_cancel, cmd_stop, cmd_log)
+COMMANDS = (cmd_status, cmd_pause, cmd_resume, cmd_cancel, cmd_approve, cmd_stop, cmd_log)
 
 
 def add_parser(subparsers) -> argparse.ArgumentParser:
@@ -1318,6 +1427,10 @@ def add_parser(subparsers) -> argparse.ArgumentParser:
     sub.add_argument("--all", action="store_true", help="every running and queued job")
     sub.add_argument("--token", dest="token_id", metavar="ID",
                      help="every running and queued job from this token")
+    sub = action("approve", cmd_approve, "let jobs run that wait for your yes (`serve --approve`); "
+                                         "without a job ID, shows each and asks")
+    sub.add_argument("job_ids", nargs="*", metavar="JOB_ID", help="as `runthere worker status` shows it")
+    sub.add_argument("--all", action="store_true", help="every job that waits now")
     action("stop", cmd_stop, "shut the worker down")
     action("log", cmd_log, "what happened here") \
         .add_argument("--tail", type=_positive, default=40, metavar="N",

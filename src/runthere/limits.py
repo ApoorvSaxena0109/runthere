@@ -49,6 +49,7 @@ class Limits:
     cpus: float | None = None
     processes: int | None = None  # threads count too; 0: no limit, None: nothing was asked
     allow_battery: bool = True  # the command line turns this off unless asked
+    approve: bool = False  # the owner agrees to each job before it starts
 
     def public(self) -> dict:
         return dataclasses.asdict(self)
@@ -69,6 +70,8 @@ class Limits:
             parts.append(f"{self.cpus:g} CPUs a job")
         if self.processes:
             parts.append(f"{self.processes} processes a job")
+        if self.approve:
+            parts.append("each job needs your approval")
         parts.append("jobs on battery too" if self.allow_battery else "no new jobs on battery")
         return ", ".join(parts)
 
@@ -114,13 +117,16 @@ def add_options(sub: argparse.ArgumentParser) -> None:
                             f"(default {CONTAINER_PROCESSES})")
     group.add_argument("--allow-battery", action="store_true",
                        help="take new jobs while this computer runs on battery")
+    group.add_argument("--approve", action="store_true",
+                       help="start a job only after you agreed to it, with `runthere worker approve`")
 
 
 # Each option of `add_options`, and the field of `Limits` that it sets.
 OPTIONS = {"max_log_mb": "log_mb", "nice": "nice", "max_timeout": "max_timeout",
            "max_job_disk_mb": "job_disk_mb", "min_free_mb": "min_free_mb",
            "max_memory_mb": "memory_mb", "max_cpus": "cpus",
-           "max_processes": "processes", "allow_battery": "allow_battery"}
+           "max_processes": "processes", "allow_battery": "allow_battery",
+           "approve": "approve"}
 
 
 def given(args) -> dict:
@@ -132,7 +138,7 @@ def given(args) -> dict:
 def from_args(args) -> Limits:
     return Limits(args.max_log_mb, args.nice, args.max_timeout, args.max_job_disk_mb,
                   args.min_free_mb, args.max_memory_mb, args.max_cpus, args.max_processes,
-                  args.allow_battery)
+                  args.allow_battery, args.approve)
 
 
 def flags(limits: Limits) -> list[str]:
@@ -148,6 +154,8 @@ def flags(limits: Limits) -> list[str]:
             words += [option, f"{value:g}" if isinstance(value, float) else str(value)]
     if limits.allow_battery:
         words.append("--allow-battery")
+    if limits.approve:
+        words.append("--approve")
     return words
 
 
@@ -260,13 +268,25 @@ def check_program(name: str, folder: str, env: dict) -> None:
 
 # --- priority ---------------------------------------------------------------
 
+def _lower_group(group: int, nice: int) -> None:
+    """Lower a process group, and look whether that worked. A process that is just then
+    replacing itself with another program, as `python` of python.org does on macOS, can be
+    passed over."""
+    for pause in (0.01, 0.03, 0.06, 0):  # short: a job that has already ended is not there either
+        with contextlib.suppress(ProcessLookupError):
+            os.setpriority(os.PRIO_PGRP, group, nice)
+            if os.getpriority(os.PRIO_PROCESS, group) >= nice:
+                return
+        time.sleep(pause)
+
+
 def lower_priority(group: int, nice: int, proc: Path = Path("/proc")) -> None:
     """Give a job's process group a lower priority. Best effort, never raises."""
     if not nice:
         return
     with contextlib.suppress(OSError, AttributeError):
         if nice > os.getpriority(os.PRIO_PROCESS, 0):  # never above the worker's own
-            os.setpriority(os.PRIO_PGRP, group, nice)
+            _lower_group(group, nice)
     # With Linux's session autogroups, niceness inside a job's own session counts
     # only against that session: the group as a whole has to be lowered too.
     for attempt in range(30):  # several jobs may start at once

@@ -4,6 +4,10 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Added
+
+- `runthere serve --approve`: a job starts only after the worker's owner agreed to it, with `runthere worker approve` on the worker. The command shows each waiting job with its whole command and asks; `runthere worker approve JOB_ID` and `--all` do not ask. The client and the MCP tools say that the job waits for its owner. `service install` takes the option too.
+
 ### Security
 
 - `runthere mcp` no longer runs Python files of the project on your own computer. Its tools start in the project folder, and a file there with the name of a Python module, such as `secrets.py` or `json.py`, was loaded in place of that module. An agent working in a folder you do not trust could be made to run its code this way, also with `--read-only`. `python -m runthere` is protected in the same way. The `runthere` command itself was not affected.
@@ -24,6 +28,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 - `runthere mcp` answers while a tool call is waiting for a job. Before, pings and other calls got no answer until the call ended, so a client could take the server for dead, and the agent could not read or cancel the job it was waiting for. A call that the client takes back now ends, its job keeps running, and the server no longer outlives its client by up to an hour.
 - `runthere files` prints what the worker tells it as plain text of the expected kind, as the other commands do. A worker could send control characters to the client's terminal, and an odd reply ended in a traceback. Against a worker older than 0.1.6 it says which version runs there and how to upgrade it, instead of "not found".
 - `runthere cancel` no longer says "Cancelled" about a job that succeeded, failed or ran out of time just before the request reached it. It says how the job ended, and with several jobs `--json` lists it under `finished`.
+- On a Mac, a job could miss the lower priority that `--nice` gives it, when it was just then replacing itself with another program. The worker now checks that it worked, and tries again if not.
 
 ## [0.1.6] - 2027-01-01
 

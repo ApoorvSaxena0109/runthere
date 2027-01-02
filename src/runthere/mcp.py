@@ -490,6 +490,13 @@ def _annotate(tool: Tool, arguments: dict, reply: dict, code: int) -> tuple:
             info = {"outcome": "still_running",
                     "note": "The download did not finish within max_wait. Call runthere_pull "
                             "again with the same arguments to fetch the rest."}
+        elif job_id and job.get("waits_for") == "approval":
+            info = {"outcome": "waits_for_approval", "job_id": job_id,
+                    "note": f"Job {job_id} has not started: the worker's owner has to approve it. "
+                            "Tell the user, who can run this on the worker: runthere worker approve "
+                            f"{job_id}. Do not submit the command again. Once it is approved, call "
+                            "runthere_wait with next_tool.arguments.",
+                    "next_tool": _next_wait(arguments, job_id)}
         elif job_id:
             info = {"outcome": "still_running", "job_id": job_id,
                     "note": f"Job {job_id} is still running on the worker; it was not stopped. "

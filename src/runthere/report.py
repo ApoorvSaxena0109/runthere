@@ -99,6 +99,8 @@ def job_facts(job: dict) -> dict:
     facts = {key: job.get(key) for key in keys}
     if facts["state"] not in STATES:
         facts["state"] = None
+    if job.get("waits_for") == "approval":
+        facts["waits_for"] = "approval"
     if "worker" in job:
         facts["worker"] = job["worker"]
     return facts
