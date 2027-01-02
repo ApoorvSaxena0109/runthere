@@ -62,6 +62,8 @@ Messages from runthere start with `runthere:`. Find yours below. `runthere check
 4. Did the worker's address change? On the client, `runthere find NAME` looks for it on the local network. Or read the address that `runthere serve` or `runthere code` shows there, and run `runthere address NAME new-ip` on the client. There is no need to pair again. See [When a worker's address changes](reference.md#when-a-workers-address-changes).
 5. Does `serve` show several addresses? Try another one.
 
+**`took the connection and closed it without an answer`, or `something went wrong on the worker`.** The network is fine: the request failed inside the worker. The line that `runthere serve` printed at that moment, `request failed: ...`, says why. For a background service, `runthere service status` says where its log is.
+
 `RUNTHERE_ADDRESS` applies to the default worker only, and not to commands with `--host`.
 
 | Message | What to do |

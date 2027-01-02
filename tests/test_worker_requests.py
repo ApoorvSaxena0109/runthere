@@ -1,6 +1,7 @@
 """What the worker does with requests that are too big, broken or revoked. Loopback only."""
 
 import contextlib
+import errno
 import io
 import json
 import socket
@@ -11,7 +12,8 @@ from unittest import mock
 
 from workercase import WorkerCase
 
-from runthere import server
+from runthere import RunthereError, server
+from runthere.client import pair
 
 
 class RequestTests(WorkerCase):
@@ -58,6 +60,59 @@ class RequestTests(WorkerCase):
         self.assertEqual(printed.getvalue().count("\n"), 1)
         self.assertIn("request failed: KeyError", printed.getvalue())
         self.assertNotIn("\x1b", printed.getvalue())
+
+    def test_a_failure_of_the_worker_is_told_as_one(self):
+        """Not as a worker that cannot be reached, whose firewall should be checked."""
+        worker = self.worker()
+        full = OSError(errno.ENOSPC, "No space left on device")
+        for failure in (KeyError("private\x1b[2J"), full, PermissionError(13, "denied", "/w/jobs")):
+            with self.subTest(failure=failure), \
+                    mock.patch.object(self.server.jobs, "list", side_effect=failure), \
+                    contextlib.redirect_stdout(io.StringIO()) as printed:
+                with self.assertRaises(RunthereError) as raised:
+                    worker.jobs()
+            said = str(raised.exception)
+            self.assertIn("something went wrong on the worker", said)
+            self.assertNotIn("firewall", said)
+            self.assertNotIn("private", said)  # the details are its owner's
+            self.assertEqual(printed.getvalue().count("request failed"), 1)
+        self.assertEqual(worker.jobs(), [])
+
+    def test_a_failure_after_the_job_was_made_leads_to_that_job(self):
+        (self.project / "a").write_text("x")
+        worker = self.worker()
+        create = self.server.jobs.create
+
+        def made_then_failed(*args, **options):
+            create(*args, **options)
+            raise KeyError("odd")
+
+        with mock.patch.object(self.server.jobs, "create", made_then_failed), \
+                contextlib.redirect_stdout(io.StringIO()):
+            job = worker.submit(self.project, ["true"]).job
+        self.assertEqual([listed["id"] for listed in worker.jobs()], [job["id"]])
+
+    def test_a_worker_that_fails_to_take_a_job_was_reached(self):
+        worker = self.worker()
+        with mock.patch.object(self.server.jobs, "create", side_effect=KeyError("odd")), \
+                contextlib.redirect_stdout(io.StringIO()), \
+                self.assertRaises(RunthereError) as raised:
+            worker.submit(self.project, ["true"])
+        self.assertIn("closed it without an answer", str(raised.exception))
+        self.assertNotIn("firewall", str(raised.exception))
+
+    def test_a_damaged_pairing_file_counts_as_no_code(self):
+        host, port = self.server.server_address[:2]
+        folder = self.server.auth.pairing_path.parent
+        for text in ("{{{", "", "[1]", '{"expires": 99999999999}', '{"expires": "x", "code": 5}',
+                     '{"expires": 99999999999, "code": "AAAA-AAAA", "attempts_left": "x"}'):
+            for name in ("pairing.json", self.server.auth.ended_path.name):
+                (folder / name).write_text(text)
+            with self.subTest(text=text), contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaisesRegex(RunthereError, "no active pairing code; run `runthere code`"):
+                    pair(host, port, "AAAA-AAAA", "me")
+        code = self.server.auth.create_code()
+        self.assertTrue(pair(host, port, code, "me")[0])
 
     def test_revoking_closes_a_request_that_is_still_being_sent(self):
         worker = self.worker()

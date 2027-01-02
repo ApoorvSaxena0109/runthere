@@ -4,15 +4,21 @@ The server speaks newline-delimited JSON-RPC 2.0 on standard input and output. E
 runs the ordinary command as a separate process, `python -m runthere COMMAND ... --json`,
 and hands on its `--json` reply, so a job behaves exactly as it does at the command line.
 Standard output carries protocol messages only; everything else goes to standard error.
+
+A tool call can take as long as a job does, so each runs in a thread of its own: the client
+still gets its pings answered, can call other tools, and can take a call back.
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 from typing import Callable
 
@@ -24,6 +30,7 @@ DEFAULT_WAIT = 60  # seconds: a call that never comes back is worse than one tha
 LONGEST_WAIT = 3600
 MARGIN = 30  # seconds the command gets beyond --max-wait before it is stopped
 QUICK = 60  # seconds for commands that only ask the worker something
+LAST_CALLS = 10  # seconds that running calls get to end once the client has gone
 OUTPUT_CAP = 64 << 10  # bytes of text in one reply
 STDERR_CAP = 2 << 10
 DEFAULT_TAIL = 100
@@ -500,40 +507,70 @@ def _annotate(tool: Tool, arguments: dict, reply: dict, code: int) -> tuple:
             "note": "The command ran on the worker and exited with a non-zero status."}, True
 
 
+class Call:
+    """A tool call under way, and the command it runs. Ending the command leaves the job
+    alone, as a lost connection does."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._process: subprocess.Popen | None = None
+        self.stopped = False  # nobody waits for its reply any more
+
+    def start(self, argv: list, **options) -> subprocess.Popen:
+        with self._lock:
+            if self.stopped:
+                raise Refused("the call was cancelled")
+            self._process = subprocess.Popen(argv, **options)
+            return self._process
+
+    def stop(self) -> None:
+        with self._lock:
+            self.stopped = True
+            if self._process is not None and self._process.poll() is None:
+                self._process.terminate()
+
+
 def run_command(tool: Tool, arguments: dict, settings: Settings, argv: list,
-                folder: str | None, limit: float) -> dict:
+                folder: str | None, limit: float, call: Call) -> dict:
     """Run one tool's command; the tool result for the protocol."""
     environ = dict(os.environ if settings.environ is None else settings.environ)
     # The worker named here is the one used, whatever the environment says.
     if settings.worker:
         environ.pop("RUNTHERE_HOST", None)
     try:
-        done = subprocess.run([settings.python, "-m", "runthere", *argv], cwd=folder, env=environ,
-                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE, timeout=limit)
+        with call.start([settings.python, "-m", "runthere", *argv], cwd=folder, env=environ,
+                        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE) as process:
+            try:
+                out, err = process.communicate(timeout=limit)
+            except BaseException:
+                process.kill()
+                raise
     except subprocess.TimeoutExpired:
         return failure(f"{tool.name} did not finish within {limit:g} seconds and was stopped. A "
                        "job that was already sent keeps running: runthere_jobs lists it, and "
                        "runthere_wait goes on with it. Try again with a smaller max_wait.")
     except OSError as exc:
         return failure(f"could not start runthere: {exc}")
-    error_text = done.stderr.decode("utf-8", "replace")
+    code = process.returncode
+    error_text = err.decode("utf-8", "replace")
     try:
-        reply = json.loads(done.stdout.decode("utf-8", "replace"))
+        reply = json.loads(out.decode("utf-8", "replace"))
         if not isinstance(reply, dict):
             raise ValueError("not an object")
     except ValueError:
         # Something other than runthere's own reply, such as argparse help or a crash.
-        shown = clip(error_text or done.stdout.decode("utf-8", "replace"), STDERR_CAP).strip()
-        log(f"{tool.name}: exit {done.returncode} and no result: {shown}")
-        return failure(f"runthere exited with status {done.returncode} and gave no result"
+        shown = clip(error_text or out.decode("utf-8", "replace"), STDERR_CAP).strip()
+        if not call.stopped:
+            log(f"{tool.name}: exit {code} and no result: {shown}")
+        return failure(f"runthere exited with status {code} and gave no result"
                        + (f": {shown}" if shown else ""))
     if tool.name == "runthere_workers" and settings.worker:
         data = reply.get("data") or {}
         if isinstance(data.get("hosts"), list):
             data["hosts"] = [host for host in data["hosts"] if host.get("name") == settings.worker]
             data["hosts_total"] = len(data["hosts"])
-    info, is_error = _annotate(tool, arguments, reply, done.returncode)
+    info, is_error = _annotate(tool, arguments, reply, code)
     reply["mcp"] = info
     text = _fit(reply)
     return {"content": [{"type": "text", "text": text}], "isError": is_error,
@@ -562,12 +599,19 @@ def _is_id(value) -> bool:
     return isinstance(value, (str, int)) and not isinstance(value, bool)
 
 
+def _calls_in(message) -> list:
+    """The IDs of the tool calls in a parsed message, or a batch of them."""
+    return [one["id"] for one in (message if isinstance(message, list) else [message])
+            if isinstance(one, dict) and one.get("method") == "tools/call" and _is_id(one.get("id"))]
+
+
 class Server:
     """Answers JSON-RPC messages for one connection."""
 
     def __init__(self, settings: Settings | None = None):
         self.settings = settings or Settings()
         self.protocol = PROTOCOLS[0]
+        self._calls: dict = {}  # request ID: the call, from when it was read until it is done
 
     def tools(self) -> list:
         return [tool for tool in TOOLS.values() if tool.allowed(self.settings)]
@@ -591,7 +635,21 @@ class Server:
             raise Failure(INVALID_PARAMS, "params must be an object")
         return {"tools": [tool.listing(self.settings) for tool in self.tools()]}
 
-    def tools_call(self, params) -> dict:
+    def expect(self, ident) -> None:
+        """Note a call before its thread starts, so that it can be taken back from then on."""
+        self._calls[ident] = Call()
+
+    def cancelled(self, params) -> None:
+        ident = params.get("requestId") if isinstance(params, dict) else None
+        call = self._calls.get(ident) if _is_id(ident) else None
+        if call is not None:
+            call.stop()
+
+    def stop(self) -> None:
+        for call in list(self._calls.values()):
+            call.stop()
+
+    def tools_call(self, params, call: Call) -> dict:
         if not isinstance(params, dict) or not isinstance(params.get("name"), str):
             raise Failure(INVALID_PARAMS, "tools/call needs params with the tool's name")
         tool = TOOLS.get(params["name"])
@@ -601,7 +659,7 @@ class Server:
         try:
             arguments = validate(tool, arguments, self.settings)
             argv, folder, limit = tool.build(arguments, self.settings)
-            result = run_command(tool, arguments, self.settings, argv, folder, limit)
+            result = run_command(tool, arguments, self.settings, argv, folder, limit, call)
         except Refused as exc:
             return failure(str(exc))
         except RunthereError as exc:
@@ -631,29 +689,46 @@ class Server:
                           "number \"id\"")
         method, params = message["method"], message.get("params")
         if not has_id:
+            if method == "notifications/cancelled":
+                self.cancelled(params)
             return None  # a notification (initialized, cancelled, ...): never answered
+        call = (self._calls.get(ident) or Call()) if method == "tools/call" else None
         handlers = {"initialize": self.initialize, "tools/list": self.tools_list,
-                    "tools/call": self.tools_call, "ping": lambda _: {}}
+                    "tools/call": lambda given: self.tools_call(given, call), "ping": lambda _: {}}
         handler = handlers.get(method)
         if handler is None:
             return _error(ident, METHOD_NOT_FOUND, f"method not found: {method}")
         try:
-            return {"jsonrpc": "2.0", "id": ident, "result": handler(params)}
+            result = handler(params)
+            if call is not None and call.stopped:
+                return None  # taken back: the client expects no reply
+            return {"jsonrpc": "2.0", "id": ident, "result": result}
         except Failure as exc:
             return _error(ident, exc.code, str(exc))
         except Exception as exc:  # one bad request must not end the server
             log(f"internal error in {method}: {type(exc).__name__}: {exc}")
             return _error(ident, INTERNAL_ERROR, f"internal error: {type(exc).__name__}")
+        finally:
+            if call is not None and self._calls.get(ident) is call:
+                del self._calls[ident]
 
     def handle_line(self, line: bytes):
         """The reply to one line of input (bytes), or None."""
-        if not line.strip():
-            return None
-        try:
-            message = json.loads(line.decode("utf-8"))
-        except (ValueError, RecursionError):
-            return _error(None, PARSE_ERROR, "the line is not valid JSON")
-        return self.handle(message)
+        message, problem = parse(line)
+        return problem if message is None else self.handle(message)
+
+
+def parse(line: bytes) -> tuple:
+    """A line's message and None, or None and the reply it gets instead, if any."""
+    if not line.strip():
+        return None, None
+    try:
+        message = json.loads(line.decode("utf-8"))
+    except (ValueError, RecursionError):
+        return None, _error(None, PARSE_ERROR, "the line is not valid JSON")
+    if message is None:
+        return None, _error(None, INVALID_REQUEST, "a message is a JSON object")
+    return message, None
 
 
 class Failure(Exception):
@@ -671,20 +746,60 @@ def serve(settings: Settings | None = None, stdin=None, stdout=None) -> int:
     server = Server(settings)
     log(f"ready ({'read-only, ' if server.settings.read_only else ''}"
         f"{len(server.tools())} tools); waiting for a client on standard input")
+    writing = threading.Lock()
+    threads: list = []
+
+    def send(reply) -> None:
+        if reply is not None:
+            with writing:
+                stdout.write(json.dumps(reply).encode("ascii") + b"\n")
+                stdout.flush()
+
+    def answer(message) -> None:
+        try:
+            reply = server.handle(message)
+        except Exception as exc:  # never stop for one line
+            log(f"internal error: {type(exc).__name__}: {exc}")
+            reply = _error(None, INTERNAL_ERROR, "internal error")
+        send(reply)
+
+    def answer_later(message) -> None:
+        with contextlib.suppress(OSError, ValueError):  # the client went away
+            answer(message)
+
+    patience: float = 0
     try:
         for line in stdin:
             if isinstance(line, str):
                 line = line.encode("utf-8", "replace")
-            try:
-                reply = server.handle_line(line)
-            except Exception as exc:  # never stop for one line
-                log(f"internal error: {type(exc).__name__}: {exc}")
-                reply = _error(None, INTERNAL_ERROR, "internal error")
-            if reply is not None:
-                stdout.write(json.dumps(reply).encode("ascii") + b"\n")
-                stdout.flush()
+            message, problem = parse(line)
+            if message is None:
+                send(problem)
+                continue
+            calls = _calls_in(message)
+            if not calls:
+                answer(message)
+                continue
+            for ident in calls:
+                server.expect(ident)
+            threads = [thread for thread in threads if thread.is_alive()]
+            threads.append(threading.Thread(target=answer_later, args=(message,), daemon=True))
+            threads[-1].start()
+        patience = LAST_CALLS  # all was asked; what is nearly done may still be read
     except (BrokenPipeError, KeyboardInterrupt):
         pass  # the client went away
     except OSError as exc:
         log(f"connection lost: {exc}")
+    try:
+        _join(threads, patience)
+    except KeyboardInterrupt:
+        pass
+    server.stop()
+    _join(threads, 5)
     return 0
+
+
+def _join(threads: list, seconds: float) -> None:
+    end = time.monotonic() + seconds
+    for thread in threads:
+        thread.join(max(0, end - time.monotonic()))

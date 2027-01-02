@@ -5,6 +5,7 @@ import fcntl
 import io
 import json
 import os
+import secrets
 import signal
 import subprocess
 import sys
@@ -561,12 +562,15 @@ class FlagTests(unittest.TestCase):
 
     @unittest.skipUnless(processes.LINUX, "needs /proc")
     def test_processes_left_by_a_dead_worker_are_named_not_killed(self):
+        # A worker in another test that runs at the same time stops what carries the ID of a
+        # job it lost, so this ID must be nobody else's.
+        job_id = secrets.token_hex(6)
         child = subprocess.Popen(
             ["sleep", "30"], start_new_session=True,
-            env={"PATH": os.environ["PATH"], "RUNTHERE_JOB_ID": "aaaaaaaaaaaa"})
+            env={"PATH": os.environ["PATH"], "RUNTHERE_JOB_ID": job_id})
         self.addCleanup(child.wait)
         self.addCleanup(child.send_signal, signal.SIGKILL)
-        record(self.directory, "aaaaaaaaaaaa", state="running", pid=child.pid,
+        record(self.directory, job_id, state="running", pid=child.pid,
                born=processes.started(child.pid))
         time.sleep(0.1)
         self.assertEqual(self.control.report()["jobs"][0]["alive_pids"], [child.pid])

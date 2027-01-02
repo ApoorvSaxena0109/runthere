@@ -55,6 +55,19 @@ class CancelSeveral(unittest.TestCase):
         worker.cancel.assert_not_called()
         self.assertEqual(out.data, {"cancelled": [], "finished": [], "stopping": [], "failed": []})
 
+    def test_a_job_that_ended_before_the_cancel_reached_it_is_not_called_cancelled(self):
+        for ids in (["first"], ["first", "second"]):
+            worker = Mock()
+            worker.cancel.return_value = {"state": "running"}
+            with patch.object(cli, "await_job", return_value={"state": "succeeded", "exit_code": 0}), \
+                    patch.object(cli, "set_job"):
+                code, out, said = self.cancel(worker, *ids)
+            self.assertEqual(code, 0)
+            self.assertEqual(said, [f"Job {name} finished (succeeded) before it could be cancelled."
+                                    for name in ids])
+            if len(ids) > 1:
+                self.assertEqual((out.data["cancelled"], out.data["finished"]), ([], ids))
+
     def test_a_job_that_is_still_stopping_is_reported_as_that(self):
         worker = Mock()
         worker.cancel.return_value = {"state": "running"}

@@ -4,6 +4,13 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Fixed
+
+- When a request fails inside the worker, the client says so. Before, the worker dropped the connection, and the client advised to check the firewall and the network. A damaged `pairing.json` counts as having no open code.
+- `runthere mcp` answers while a tool call is waiting for a job. Before, pings and other calls got no answer until the call ended, so a client could take the server for dead, and the agent could not read or cancel the job it was waiting for. A call that the client takes back now ends, its job keeps running, and the server no longer outlives its client by up to an hour.
+- `runthere files` prints what the worker tells it as plain text of the expected kind, as the other commands do. A worker could send control characters to the client's terminal, and an odd reply ended in a traceback. Against a worker older than 0.1.6 it says which version runs there and how to upgrade it, instead of "not found".
+- `runthere cancel` no longer says "Cancelled" about a job that succeeded, failed or ran out of time just before the request reached it. It says how the job ended, and with several jobs `--json` lists it under `finished`.
+
 ## [0.1.6] - 2027-01-01
 
 **Upgrade both machines** to get all of this: several changes are on the worker. Upgrade with `pipx upgrade runthere`, `uv tool upgrade runthere` or `brew upgrade runthere`, then restart `runthere serve`.

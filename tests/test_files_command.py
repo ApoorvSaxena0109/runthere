@@ -11,7 +11,7 @@ from unittest import mock
 
 from workercase import WorkerCase
 
-from runthere import RunthereError, cli
+from runthere import RunthereError, cli, server
 
 
 def invoke(worker, *argv):
@@ -144,6 +144,64 @@ class CommandTests(FilesCase):
             code, _, err = invoke(self.client, *argv)
             self.assertEqual(code, 2)
             self.assertIn(said, err)
+
+
+class UntrustedReplyTests(FilesCase):
+    """What the worker says is shown in a terminal and passed on as runthere's own JSON."""
+
+    def files(self, reply, *argv):
+        with mock.patch.object(type(self.client), "_reply", return_value=reply):
+            return invoke(self.client, "files", *argv)
+
+    def test_text_cannot_steer_the_terminal(self):
+        evil = "\x1b]0;owned\x07\x1b[2Jdone"
+        row = {"id": evil, "state": evil, "created": 1.0, "bytes": 5, "workspace": False}
+        good = {**row, "id": "0123456789ab", "workspace": evil}
+        code, out, err = self.files({"cache": {"files": evil, "bytes": 1}, "jobs": [row, good],
+                                     "disk_free": 10})
+        self.assertEqual(code, 0, err)
+        self.assertIn("0123456789ab", out)
+        self.assertNotIn("\x1b", out + err)
+        self.assertNotIn("\x07", out + err)
+
+    def test_fields_of_another_type_count_as_not_told(self):
+        row = {"id": "0123456789ab", "state": ["x"], "created": "soon", "bytes": "many",
+               "workspace": 3}
+        for reply in ([], {"cache": [1], "jobs": 7, "disk_free": "x"}, {"jobs": [{"id": "a"}, 4]},
+                      {"cache": {"files": -1, "bytes": 1.5}, "jobs": [row], "disk_free": True}):
+            with self.subTest(reply=reply):
+                code, _, err = self.files(reply)
+                self.assertEqual(code, 0, err)
+                code, out, err = self.files(reply, "--json")
+                self.assertEqual(code, 0, err)
+                data = json.loads(out)["data"]
+                self.assertEqual(data["cache"], {"files": 0, "bytes": 0})
+                self.assertIsNone(data["disk_free"])
+                self.assertEqual([(job["state"], job["created"], job["bytes"], job["workspace"])
+                                  for job in data["jobs"]],
+                                 [("", None, None, False)] * len(data["jobs"]))
+
+    def test_freeing_checks_the_reply_too(self):
+        for reply in ([], {"files": "\x1b[2J", "bytes": "x"}):
+            code, _, err = self.files(reply, "free", "--cache")
+            self.assertEqual(code, 0, err)
+            self.assertIn("Deleted 0 uploaded files", err)
+            self.assertNotIn("\x1b", err)
+
+
+class OlderWorkerTests(FilesCase):
+    def test_a_worker_without_the_command_is_named_as_the_older_one(self):
+        gone = server.ApiError(404, "not found")
+        with mock.patch.object(server, "__version__", "0.1.5"), \
+                mock.patch.object(server.Handler, "_storage", side_effect=gone), \
+                mock.patch.object(server.Handler, "_free_cache", side_effect=gone):
+            for argv in (("files",), ("files", "free", "--cache")):
+                with self.subTest(argv=argv):
+                    code, _, err = invoke(self.client, *argv)
+                    self.assertEqual(code, 125)
+                    self.assertIn("runs runthere 0.1.5", err)
+                    self.assertIn("needs 0.1.6", err)
+                    self.assertIn("The worker is older: upgrade runthere there", err)
 
 
 if __name__ == "__main__":

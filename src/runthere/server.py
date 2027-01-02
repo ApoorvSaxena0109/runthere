@@ -320,6 +320,7 @@ class _HeaderBudget:
 class Handler(BaseHTTPRequestHandler):
     server: WorkerServer
     server_version = "runthere"
+    answered = False  # a reply was begun, so an error cannot become one
     sys_version = ""
 
     def log_message(self, *args) -> None:
@@ -361,6 +362,14 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"error": str(exc)}, 503)
         except RunthereError as exc:
             self._json({"error": str(exc)}, 400)
+        except Exception as exc:
+            # After a dropped connection the client asks for the same job again and is given
+            # the one that was made, if one was. An error would read as "there is none".
+            if self.answered or _connection_lost(exc) or (method, self.path) == ("POST", "/v1/jobs"):
+                raise
+            self.server.handle_error(None, self.client_address)  # one line for the owner
+            self._json({"error": "something went wrong on the worker, which is not a fault of the "
+                                 "connection; `runthere serve` printed a line about it there"}, 500)
 
     def _route(self, method: str, url) -> None:
         if (method, url.path) == ("POST", "/v1/pair"):
@@ -774,6 +783,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
 
     def _headers(self, status: int, content_type: str, length: int, extra: dict | None = None) -> None:
+        self.answered = True
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(length))
@@ -785,6 +795,14 @@ class Handler(BaseHTTPRequestHandler):
         body = json.dumps(data).encode()
         self._headers(status, "application/json", len(body))
         self.wfile.write(body)
+
+
+def _connection_lost(exc: Exception) -> bool:
+    """Whether an error is the client's connection, and not a file or a disk here."""
+    if isinstance(exc, (ConnectionError, TimeoutError, socket.timeout, ssl.SSLError)):
+        return True
+    return isinstance(exc, OSError) and exc.filename is None \
+        and exc.errno not in (errno.ENOSPC, errno.EDQUOT, errno.EIO, errno.EMFILE, errno.ENFILE)
 
 
 def _public(job: dict) -> dict:

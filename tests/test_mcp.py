@@ -2,10 +2,12 @@
 
 import io
 import json
+import queue
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -263,11 +265,14 @@ class Process(unittest.TestCase):
         result = self.serve(lines)
         self.assertEqual(result.returncode, 0, result.stderr)
         replies = [json.loads(line) for line in result.stdout.decode().splitlines()]
-        self.assertEqual([reply["id"] for reply in replies], [1, None, 2, "a", 3])
-        self.assertEqual(replies[0]["result"]["protocolVersion"], "2024-11-05")
-        self.assertEqual(replies[1]["error"]["code"], -32700)
-        self.assertEqual(replies[4]["error"]["code"], -32601)
-        workers = replies[3]["result"]
+        # A tool's reply comes when it is ready; the rest are answered in order.
+        self.assertEqual([reply["id"] for reply in replies if reply["id"] != "a"], [1, None, 2, 3])
+        by_id = {reply["id"]: reply for reply in replies}
+        self.assertEqual(len(by_id), 5)
+        self.assertEqual(by_id[1]["result"]["protocolVersion"], "2024-11-05")
+        self.assertEqual(by_id[None]["error"]["code"], -32700)
+        self.assertEqual(by_id[3]["error"]["code"], -32601)
+        workers = by_id["a"]["result"]
         self.assertFalse(workers["isError"])
         self.assertNotIn("structuredContent", workers)  # not part of 2024-11-05
         self.assertEqual(json.loads(workers["content"][0]["text"])["data"]["hosts"], [])
@@ -290,9 +295,9 @@ class Process(unittest.TestCase):
                                    stdout=Closed()), 0)
 
     def test_a_command_that_runs_too_long_is_stopped_and_said_so(self):
-        with mock.patch.object(mcp.subprocess, "run",
-                               side_effect=subprocess.TimeoutExpired("x", 1)):
-            result = mcp.Server().handle(request(1, "tools/call", {"name": "runthere_check"}))["result"]
+        slow = mock.Mock(return_value=(["hosts", "--json"], None, 0.01))
+        with mock.patch.object(mcp.TOOLS["runthere_workers"], "build", slow):
+            result = mcp.Server().handle(request(1, "tools/call", {"name": "runthere_workers"}))["result"]
         self.assertTrue(result["isError"])
         self.assertIn("keeps running", result["content"][0]["text"])
 
@@ -453,6 +458,81 @@ class Tools(ToolCase):
         text = result["content"][0]["text"]
         self.assertLess(len(text), 1900)
         self.assertIn("shortened", json.loads(text)["mcp"]["truncated"])
+
+
+class WhileACallRuns(ToolCase):
+    """The real server, as an agent's client sees it during a job that takes long."""
+
+    def setUp(self):
+        super().setUp()
+        self.process = subprocess.Popen(
+            [sys.executable, "-m", "runthere", "mcp"], stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=self.settings.environ)
+        self.addCleanup(self.process.stdout.close)
+        self.addCleanup(self.process.stdin.close)
+        self.addCleanup(self.process.wait)
+        self.addCleanup(self.process.kill)
+        self.replies: queue.Queue = queue.Queue()
+        threading.Thread(target=self.read, daemon=True).start()
+        self.send(request(1, "initialize", {"protocolVersion": "2025-06-18"}))
+        self.assertEqual(self.next_reply()["id"], 1)
+
+    def read(self):
+        for line in self.process.stdout:
+            self.replies.put(json.loads(line))
+
+    def send(self, message: dict):
+        self.process.stdin.write(json.dumps(message).encode() + b"\n")
+        self.process.stdin.flush()
+
+    def next_reply(self) -> dict:
+        return self.replies.get(timeout=20)
+
+    def start_job(self, seconds: int, ident=7) -> str:
+        """A runthere_run call that waits for its job; the job's ID once it runs."""
+        self.send(request(ident, "tools/call", {"name": "runthere_run", "arguments": {
+            "command": ["sleep", str(seconds)], "project_dir": self.project_dir()}}))
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            for job in json.loads(self.ok("jobs", "--json"))["data"]["jobs"]:
+                if job["state"] == "running":
+                    return job["id"]
+            time.sleep(0.1)
+        self.fail("the job did not start")
+
+    def test_other_requests_are_answered(self):
+        job_id = self.start_job(40)
+        self.send(request(8, "ping"))
+        self.assertEqual(self.next_reply(), {"jsonrpc": "2.0", "id": 8, "result": {}})
+        # So the agent can read the job's output, or stop it, and then gets the first reply.
+        self.send(request(9, "tools/call", {"name": "runthere_cancel",
+                                            "arguments": {"job_ids": [job_id]}}))
+        both = {reply["id"]: reply for reply in (self.next_reply(), self.next_reply())}
+        self.assertEqual(set(both), {7, 9})
+        self.assertFalse(both[9]["result"]["isError"], both[9])
+        self.assertEqual(both[7]["result"]["structuredContent"]["state"], "cancelled")
+
+    def test_a_cancelled_call_ends_without_a_reply_and_the_job_goes_on(self):
+        job_id = self.start_job(40)
+        for ident in (99, [7], None):  # not a call that runs
+            self.send({"jsonrpc": "2.0", "method": "notifications/cancelled",
+                       "params": {"requestId": ident}})
+        self.send({"jsonrpc": "2.0", "method": "notifications/cancelled",
+                   "params": {"requestId": 7, "reason": "the user stopped it"}})
+        self.send(request(8, "ping"))
+        self.assertEqual(self.next_reply()["id"], 8)
+        self.assertEqual(self.ok("jobs", job_id).split("\n")[0], f"job {job_id}: running")
+        self.ok("cancel", job_id)  # a call that still waited would answer now
+        with self.assertRaises(queue.Empty):
+            self.replies.get(timeout=2)
+
+    def test_the_server_ends_soon_after_its_client(self):
+        job_id = self.start_job(40)
+        began = time.monotonic()
+        self.process.stdin.close()
+        self.assertEqual(self.process.wait(timeout=35), 0)
+        self.assertLess(time.monotonic() - began, mcp.LAST_CALLS + 8)
+        self.assertEqual(self.ok("jobs", job_id).split("\n")[0], f"job {job_id}: running")
 
 
 class ReadOnlyTools(ToolCase):
