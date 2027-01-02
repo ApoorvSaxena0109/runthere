@@ -108,7 +108,7 @@ class WorkerAuth:
         the client chooses that.
         """
         with locked(self.lock_path):
-            pairing = read_json(self.pairing_path, None)
+            pairing = self._open_code()
             if not pairing or pairing["expires"] < time.time():
                 raise RunthereError(self._why_no_code(pairing))
 
@@ -152,13 +152,27 @@ class WorkerAuth:
         with contextlib.suppress(OSError):
             write_json(self.ended_path, {"how": how, "at": time.time()})
 
+    def _open_code(self) -> dict | None:
+        """The code that waits for a client. A damaged file holds none."""
+        try:
+            found = read_json(self.pairing_path, None)
+        except ValueError:
+            return None
+        sound = (isinstance(found, dict) and isinstance(found.get("code"), str)
+                 and type(found.get("attempts_left")) is int
+                 and all(type(found.get(key)) in (int, float) for key in ("expires", "token_days")))
+        return found if sound else None
+
     def _why_no_code(self, pairing) -> str:
         """Said to a client that tried a code that no longer works: the cause and the next step."""
         nxt = "run `runthere code` on the worker for a new one"
         if pairing:  # there, but past its time
             ago = max(0, int(time.time() - pairing["expires"]))
             return f"that code expired {_ago(ago)}; {nxt}"
-        ended = read_json(self.ended_path, None)
+        try:
+            ended = read_json(self.ended_path, None)
+        except ValueError:  # damaged: then the cause is not known
+            ended = None
         if isinstance(ended, dict):
             when = ended.get("at")
             ago = _ago(max(0, int(time.time() - when))) if isinstance(when, (int, float)) else ""

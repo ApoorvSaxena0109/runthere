@@ -126,6 +126,9 @@ ADDRESS_REPLACED = "The saved address was replaced by RUNTHERE_ADDRESS."
 
 
 def _unreachable(host: str, port: int, exc: Exception) -> Unreachable:
+    if isinstance(exc, http.client.RemoteDisconnected):  # so it was reached
+        return Unreachable(f"{host}:{port} took the connection and closed it without an answer. "
+                           "`runthere serve` may have printed why, on that machine.")
     return Unreachable(
         f"cannot reach {host}:{port} ({_reason(exc)}). Check that `runthere serve` is running there, "
         f"that its firewall allows TCP port {port} and that the two machines can see each other "
