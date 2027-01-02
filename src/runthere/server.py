@@ -149,11 +149,13 @@ class WorkerServer(ThreadingHTTPServer):
                   f"{text}{place}", flush=True)
 
     def _has_work(self) -> bool:
-        """An upload or a job is under way. Waiting jobs of a paused worker are not."""
+        """An upload or a job is under way. Waiting jobs of a paused worker are not, nor are
+        those that its owner has not agreed to."""
         with self.uploading_lock:
             if sum(self.uploading.values()):
                 return True
         queued, running = self.jobs.waiting_and_running()
+        queued -= self.jobs.waiting_for_approval()
         return running > 0 or (queued > 0 and self.control.paused() is None
                                and not self.jobs.holding_for_power())
 
@@ -600,7 +602,9 @@ class Handler(BaseHTTPRequestHandler):
         jobs.flush_upload(job["id"])  # before the job can be run or lost
         jobs.enqueue(job)
         summary = "".join(ch if ch.isprintable() else " " for ch in " ".join(command))
-        self._event(f"job {job['id']} queued: {summary[:100]}")
+        ask = f" (to let it run: runthere worker approve {job['id']})" \
+            if owner.waits_for_approval(job) else ""
+        self._event(f"job {job['id']} queued: {summary[:100]}{ask}")
         self._json({"job": _public(job)}, 201)
 
     def _new_job(self, token_id: str, spec: dict, total: int) -> tuple[dict | None, dict | None]:
@@ -808,4 +812,5 @@ def _connection_lost(exc: Exception) -> bool:
 def _public(job: dict) -> dict:
     keys = ("id", "command", "state", "created", "started", "finished", "exit_code")
     return {**{key: job[key] for key in keys}, "changes": job.get("changes"),
-            "workspace": bool(job.get("workspace"))}
+            "workspace": bool(job.get("workspace")),
+            **({"waits_for": "approval"} if owner.waits_for_approval(job) else {})}

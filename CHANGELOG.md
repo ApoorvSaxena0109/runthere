@@ -4,6 +4,10 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Added
+
+- `runthere serve --approve`: a job starts only after the worker's owner agreed to it, with `runthere worker approve` on the worker. The command shows each waiting job with its whole command and asks; `runthere worker approve JOB_ID` and `--all` do not ask. The client and the MCP tools say that the job waits for its owner. `service install` takes the option too.
+
 ### Security
 
 - `runthere mcp` no longer runs Python files of the project on your own computer. Its tools start in the project folder, and a file there with the name of a Python module, such as `secrets.py` or `json.py`, was loaded in place of that module. An agent working in a folder you do not trust could be made to run its code this way, also with `--read-only`. `python -m runthere` is protected in the same way. The `runthere` command itself was not affected.

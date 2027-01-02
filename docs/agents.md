@@ -178,6 +178,12 @@ A token is permission to run commands on the worker. An agent can make mistakes,
 
   Add `--docker-network none` if the jobs need no network.
 
+- To see every command before it runs, start the worker with `--approve`. Each job then waits until you run `runthere worker approve` there ([Approving jobs](reference.md#approving-jobs)):
+
+  ```bash
+  runthere serve --approve --docker python:3.12-slim
+  ```
+
 - Issue a short-lived token with its own name, and revoke it when the task is done:
 
   ```bash

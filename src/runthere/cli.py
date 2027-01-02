@@ -1182,8 +1182,12 @@ def set_budget(args, worker: Worker) -> None:
         worker.deadline = args.began + args.max_wait
 
 
-def why_held(worker: Worker) -> str | None:
-    """Why the worker is starting no queued job, if it says. Never outlasts the deadline."""
+def approve_command(job_id: str) -> str:
+    return f"its owner has to approve it: `runthere worker approve {job_id}` on that machine"
+
+
+def why_held(worker: Worker, job_id: str) -> str | None:
+    """Why the worker does not start this queued job, if it says. Never outlasts the deadline."""
     left = worker.remaining()
     quiet = copy.copy(worker)  # asking must change nothing about the wait
     quiet.notice = quiet.on_move = None
@@ -1198,6 +1202,9 @@ def why_held(worker: Worker) -> str | None:
             elif status.get("refusing_on_battery") is True:
                 answer.append("the worker is on battery power; "
                               "it starts when mains power is back")
+            elif (isinstance(status.get("limits"), dict) and status["limits"].get("approve")
+                  and quiet.job(job_id).get("waits_for") == "approval"):
+                answer.append(approve_command(job_id))
 
     # In a thread: a socket's time limit is for each step, not for the whole request.
     asking = threading.Thread(target=ask, daemon=True)
@@ -1209,7 +1216,7 @@ def why_held(worker: Worker) -> str | None:
 def say_queued(worker: Worker, job_id: str, asked: float) -> float:
     """Say that a job is queued, and why if the worker holds it. `asked` is what this
     returned last, 0 the first time; the result is when to ask again."""
-    why = why_held(worker)
+    why = why_held(worker, job_id)
     if why or not asked:
         say(f"runthere: job {job_id} is queued; {why or 'waiting for the worker to start it'}")
     return float("inf") if why else time.monotonic() + HELD_SECONDS

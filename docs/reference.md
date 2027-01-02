@@ -106,6 +106,7 @@ The owner's view of the worker, and the controls. These act on the files of the 
 | `runthere worker pause` | Refuse new jobs and uploads, and start nothing that is waiting. `--now` also cancels the running jobs. The pause lasts until `resume`, also across restarts. Use `--for 2h` to resume automatically after two hours (`s`, `m`, `h` or `d`). `worker status` reports the end time, as `data.paused.until` in JSON. Pairing stays possible, and finished results can still be downloaded |
 | `runthere worker resume` | Accept and start jobs again |
 | `runthere worker cancel ID`, `--all` or `--token ID` | Cancel one job, every running and queued job, or every running and queued job from one token |
+| `runthere worker approve`, `ID...` or `--all` | Let jobs run that wait for your yes. Only where `serve` was started with [`--approve`](#approving-jobs) |
 | `runthere worker stop` | Shut `serve` down, cancelling what runs. Waits up to 30 seconds |
 | `runthere worker log` | The last 40 events: pairings, codes opened with `runthere code` (never the codes themselves), jobs, successful client removals, cancellations, pauses, revocations. `--tail N` for more or fewer |
 | `runthere worker clean` | Free disk space. Shows the sizes, then deletes on a typed `yes`: finished jobs with their results and output, job caches, [workspaces](#keeping-a-workspace) and uploaded files. `--keep-cache` leaves the caches and workspaces |
@@ -167,6 +168,7 @@ The worker's owner sets these on `runthere serve` or `service install`. `serve` 
 | `--max-memory-mb N` | none | Memory for one job, with all it starts, without swap |
 | `--max-cpus N` | none | CPUs for one job, such as `2` or `0.5` |
 | `--max-processes N` | `10000` with `--docker` | Processes and threads that one job may have at once, in its container. Starting one more fails inside the job. `0` turns that off. Needs `--docker` |
+| `--approve` | off | Start a job only after you agreed to it on the worker. See [Approving jobs](#approving-jobs) |
 | `--allow-battery` | off | Take new jobs on battery. Without it they are refused, and queued ones wait until mains power is back; running jobs carry on. A computer that does not say what powers it counts as on mains |
 
 A job stopped or refused by a limit says so in its output. It never counts as succeeded: if it exits 0 while being stopped, its exit code is recorded as 125. Each limit counts per job: with `--slots 2`, two jobs may use twice as much.
@@ -177,7 +179,25 @@ A job stopped or refused by a limit says so in its output. It never counts as su
 - **Priority** is niceness, and on Linux the niceness of the job's scheduler autogroup too. How much it helps depends on the system's scheduler. A container does not inherit it: with `--docker`, containers get a smaller CPU share (`--cpu-shares`) instead.
 - **Memory, CPUs and processes with `--docker`** are passed to Docker as `--memory`, `--cpus` and `--pids-limit`. runthere does not check that your Docker can apply them, except that it leaves the usual process limit out where Docker says it has none.
 - **Memory and CPUs without Docker** need Linux with systemd and cgroup v2: each job starts in a `systemd-run --user --scope`. `serve` tries it at startup, reads back what was set and **refuses to start** if the limit would not apply. Some systems (Ubuntu 22.04 with systemd 249, for one) do not hand the `cpu` controller to users, so `--max-cpus` is refused there until an administrator delegates it (`Delegate=` for `user@.service`). macOS has no way to do this: use `--docker`, or leave the limit out.
-- **Without `--docker` none of this is a barrier** against a hostile job. It runs as you, and can leave its scope, write elsewhere or restart the worker without limits.
+- **Without `--docker` none of this is a barrier** against a hostile job that runs. It runs as you, and can leave its scope, write elsewhere or restart the worker without limits.
+
+### Approving jobs
+
+With `runthere serve --approve` (or `service install --approve`), a paired computer can send jobs, and none of them starts until the worker's owner agrees to it, on the worker:
+
+```bash
+runthere worker approve            # shows each job that waits, and asks
+runthere worker approve JOB_ID     # this one
+runthere worker approve --all      # all that wait now
+```
+
+Without a job ID it shows who sent each job, its whole command, the folder with the files that were sent and the names of its `--env` variables, and takes `y` (run it), `n` (cancel it) or Enter (decide later). `serve` prints a line for each job that arrives, and `runthere worker status` counts those that wait.
+
+- A yes is for one job, with the command and the files it arrived with. The same command sent again needs another yes. What the job does once it runs is not checked: look at the script it starts, in the folder that is shown.
+- The client is told that the job waits for its owner. With `--json`, `job.waits_for` is `approval` while `job.state` is `queued`, and `run --max-wait` ends with exit code `75`, as for any job that is not finished. An agent that uses the MCP tools is told to ask its user.
+- A waiting job takes no slot and does not keep the computer awake. Like every queued job, it is lost when the worker stops, and cancelled when its token is revoked.
+- Without `--docker`, a job that you approved runs as you, and could approve others. Use both options for an agent you do not trust.
+- To turn it off again, start `serve` without the option. For the service, `runthere service install --reset` and the options you want to keep.
 
 ## Client commands
 
