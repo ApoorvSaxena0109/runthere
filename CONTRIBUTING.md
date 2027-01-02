@@ -242,6 +242,7 @@ For the website, set Settings > Pages > Source to "GitHub Actions".
    - `docs/assets/demo.svg` and `docs/assets/demo-tailscale.svg` (the second is a recording of a real run, so record it again rather than edit it);
    - `examples/several-workers/README.md`;
    - `.github/ISSUE_TEMPLATE/bug_report.yml`;
+   - `.claude-plugin/plugin.json`, and `server.json` twice;
    - the recordings in `website/demo/` (step 3).
 2. In `CHANGELOG.md`, head the entry `## [X.Y.Z] - YYYY-MM-DD` and add its link at the end of the file. Write links inside the entry in full, because the entry becomes the release notes.
 3. If the output of the program changed, the version included, record the website's examples again with `python3 website/demo/capture.py`.
@@ -255,6 +256,8 @@ For the website, set Settings > Pages > Source to "GitHub Actions".
 
 6. Check the release page, then install the new version somewhere clean and run `runthere --version`.
 7. Not for a release candidate or dev version: in `ApoorvSaxena0109/homebrew-tap`, set `url` and `sha256` in `Formula/runthere.rb` to those of the new sdist (the `.tar.gz`; its hash is in the release's `SHA256SUMS`), push, and check that "Test formula" passes.
+
+8. Once PyPI has it, publish `server.json` to the [MCP Registry](https://modelcontextprotocol.io/registry/quickstart) with `mcp-publisher login github` and `mcp-publisher publish`. It checks the `mcp-name` line at the end of `README.md`.
 
 If only the PyPI job fails, fix the cause and re-run the failed jobs. A version uploaded to PyPI cannot be replaced, and if `PUBLISH_TO_PYPI` was not set when the tag was pushed, publish with the next version.
 

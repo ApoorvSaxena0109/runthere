@@ -1,0 +1,19 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.ApoorvSaxena0109/runthere",
+  "title": "runthere",
+  "description": "Run builds, tests and training on another computer you own, and bring the results back.",
+  "websiteUrl": "https://apoorvsaxena0109.github.io/runthere/",
+  "repository": { "url": "https://github.com/ApoorvSaxena0109/runthere", "source": "github" },
+  "version": "0.1.6",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "runthere",
+      "version": "0.1.6",
+      "runtimeHint": "uvx",
+      "transport": { "type": "stdio" },
+      "packageArguments": [{ "type": "positional", "value": "mcp" }]
+    }
+  ]
+}

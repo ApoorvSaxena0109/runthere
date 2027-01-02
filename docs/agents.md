@@ -50,6 +50,20 @@ runthere agent install
 
 This writes the skill to `~/.agents/skills/runthere`, the folder for Codex, Cursor and Gemini CLI, and links it as `~/.claude/skills/runthere` for Claude Code. `--project` does the same inside the current project, and `--dir` writes one copy to another skills folder. For an agent that reads none of these, add the output of `runthere agent show --short` to its instruction file.
 
+In Claude Code the skill can come from this repository's plugin instead, which Claude Code can keep up to date:
+
+```text
+/plugin install runthere --marketplace ApoorvSaxena0109/runthere
+```
+
+The plugin holds only the instructions: install the `runthere` command as in step 2. Use the plugin or `runthere agent install` for Claude Code, not both, or it lists the skill twice.
+
+Things to ask once it is there:
+
+- "Run the test suite on my other computer and show me only what failed."
+- "Train this on my desktop and bring the model back."
+- "Compare this laptop with my workers, and build the release on the fastest free one."
+
 If a skills directory is a link to a missing target, the install names the broken link. Repair it or remove it before trying again.
 
 **5. Check.** Start a new agent session so it can read the installed skill. The install command reminds you what to ask next. Paste this to the agent:

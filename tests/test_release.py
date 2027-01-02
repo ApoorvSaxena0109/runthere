@@ -4,6 +4,7 @@ metadata, the page PyPI would show and the workflow that publishes.
 Python 3.9 has no tomllib, so pyproject.toml is read as text.
 """
 
+import json
 import re
 import unittest
 from pathlib import Path
@@ -40,6 +41,26 @@ class VersionTests(unittest.TestCase):
         # The entry is copied to the GitHub release, where a relative link leads nowhere.
         links = re.findall(r"\]\(([^)\s]+)\)", changelog_entry()[1])
         self.assertEqual([link for link in links if not link.startswith("https://")], [])
+
+
+class DirectoryTests(unittest.TestCase):
+    """What the places that list agent tools read from this repository."""
+
+    def test_it_installs_as_a_claude_code_plugin(self):
+        plugin = json.loads(read(".claude-plugin", "plugin.json"))
+        market = json.loads(read(".claude-plugin", "marketplace.json"))
+        self.assertEqual((plugin["name"], plugin["version"]), ("runthere", __version__))
+        self.assertEqual([(one["name"], one["source"]) for one in market["plugins"]], [("runthere", "./")])
+        self.assertTrue((ROOT / "skills" / "runthere" / "SKILL.md").is_file())  # where it looks
+
+    def test_the_mcp_registry_can_tell_whose_package_it_is(self):
+        server = json.loads(read("server.json"))
+        # The registry looks for this line in the description that PyPI shows.
+        self.assertIn(f"<!-- mcp-name: {server['name']} -->", read("README.md"))
+        package = server["packages"][0]
+        self.assertEqual((package["identifier"], server["version"], package["version"]),
+                         ("runthere", __version__, __version__))
+        self.assertEqual([one["value"] for one in package["packageArguments"]], ["mcp"])
 
 
 class ShownVersionTests(unittest.TestCase):

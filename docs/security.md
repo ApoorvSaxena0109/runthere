@@ -9,6 +9,7 @@ runthere exists to run commands sent from another machine. **Treat a token like 
 - [What is not protected](#what-is-not-protected)
 - [The background service](#the-background-service)
 - [What is stored where](#what-is-stored-where)
+- [Privacy](#privacy)
 - [Limits on connections and requests](#limits-on-connections-and-requests)
 - [Recommendations](#recommendations)
 - [If a token leaks](#if-a-token-leaks)
@@ -80,6 +81,10 @@ runthere keeps its files in `~/.runthere`, or in `RUNTHERE_HOME`. The folder is 
 Finished jobs are deleted after 7 days (`serve --keep-days`), and uploaded files that have not been used for that long are dropped. `serve` removes these when it starts and then hourly. At the same time it removes, once no job of it is unfinished, the cache of a revoked token or of an expired one (for a token from pairing, 30 days after it ran out, so that [pairing again](reference.md#pairing-again-from-the-same-computer) keeps it), and the uploaded files of a revoked token.
 
 A token is a single string that holds the worker's address and port, its certificate fingerprint and a secret.
+
+## Privacy
+
+runthere has no account, no hosted service and no analytics, and it reports nothing to its author. Your project files, commands and job output go only to the worker you run them on, over an encrypted connection, and stay on the two computers as [described above](#what-is-stored-where). A command you run can of course contact other services itself. An AI agent that uses runthere also sees the replies and output that it asks for, and its own provider's terms apply to those.
 
 ## Limits on connections and requests
 

@@ -1,0 +1,12 @@
+{
+  "name": "runthere",
+  "description": "runthere: run heavy commands on another computer you own",
+  "owner": { "name": "Apoorv Saxena" },
+  "plugins": [
+    {
+      "name": "runthere",
+      "source": "./",
+      "description": "Run builds, tests and training on another computer you own. Needs the runthere command, installed and paired by you."
+    }
+  ]
+}

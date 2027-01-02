@@ -222,6 +222,8 @@ If this computer is not paired yet, stop and tell me. I will pair it myself.
 
 The skill goes where Claude Code, Codex, Cursor and Gemini CLI look for skills; `runthere agent show` prints it for any other agent. For programs, `--json` gives one object with the outcome and the next command to run, and `--max-wait` returns before the agent's own command timeout. [Guide for agents](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/agents.md).
 
+In Claude Code you can add the same skill as a plugin instead: `/plugin install runthere --marketplace ApoorvSaxena0109/runthere`. The `runthere` command is still installed separately.
+
 An agent with MCP support can use runthere as tools instead: `claude mcp add runthere -- runthere mcp` ([other clients](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/agents.md#use-it-from-an-mcp-client)).
 
 ## Safety
@@ -257,3 +259,5 @@ Bug reports and fixes are welcome: see [CONTRIBUTING.md](https://github.com/Apoo
 [![Contributors](https://contrib.rocks/image?repo=ApoorvSaxena0109/runthere)](https://github.com/ApoorvSaxena0109/runthere/graphs/contributors)
 
 runthere is released under the [Apache License 2.0](https://github.com/ApoorvSaxena0109/runthere/blob/main/LICENSE). Its one direct dependency is [cryptography](https://github.com/pyca/cryptography), which your package manager installs.
+
+<!-- mcp-name: io.github.ApoorvSaxena0109/runthere -->

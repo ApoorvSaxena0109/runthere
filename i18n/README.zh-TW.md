@@ -1,4 +1,4 @@
-<!-- i18n-source: README.md sha256:958a0598eb95ea5b -->
+<!-- i18n-source: README.md sha256:c117e712273d1b28 -->
 <!-- i18n-languages:start -->
 [English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · 繁體中文 · [简体中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-CN.md) · [日本語](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ja.md) · [Español](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.es.md) · [한국어](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ko.md) · [Português (Brasil)](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.pt-BR.md)
 <!-- i18n-languages:end -->
@@ -224,6 +224,8 @@ If this computer is not paired yet, stop and tell me. I will pair it myself.
 ```
 
 這個 skill 會放到 Claude Code、Codex、Cursor 和 Gemini CLI 尋找 skill 的位置；`runthere agent show` 可以把它印出來，供其他代理使用。對程式而言，`--json` 會回傳一個物件，包含執行結果和下一個該執行的指令；`--max-wait` 則讓指令在代理自身的指令逾時之前先返回。[代理使用指南](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/agents.md)。
+
+在 Claude Code 裡，也可以改用外掛加入同一份 skill：`/plugin install runthere --marketplace ApoorvSaxena0109/runthere`。`runthere` 指令仍需另外安裝。
 
 支援 MCP 的代理也可以把 runthere 當成工具使用：`claude mcp add runthere -- runthere mcp`（[其他用戶端](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/agents.md#use-it-from-an-mcp-client)）。
 
