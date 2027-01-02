@@ -83,7 +83,6 @@ def _delete(path: Path) -> bool:
     else:
         with contextlib.suppress(OSError):
             path.unlink()
-def _run(work: Path, program: list[str], env: dict, log: Path, timeout: int | None) -> int:
     """Run a job, capturing its output and enforcing limits."""
     with open(log, "wb") as output:
         process = subprocess.Popen(
@@ -94,15 +93,6 @@ def _run(work: Path, program: list[str], env: dict, log: Path, timeout: int | No
         except subprocess.TimeoutExpired:
             process.kill()
             return 124
-    try:
-        with open(log_path, "rb") as handle:
-            handle.seek(max(0, os.fstat(handle.fileno()).st_size - 4096))
-            said = handle.read()
-    except OSError:
-        return None
-    failed = f"exec {program} failed: No such file or directory".encode("utf-8", "replace")
-    if failed not in said:
-        return None
     return (f"'{program}' was not found on the worker: the Docker image it runs jobs in does "
             "not have it" + (" (try python3)" if program == "python" else ""))
 
