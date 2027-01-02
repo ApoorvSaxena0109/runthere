@@ -151,6 +151,8 @@ The tools:
 
 The command of `runthere_run` is a list of strings, never a shell string. `max_wait` is 60 seconds unless the agent sets it, so a call never hangs for hours. When it runs out, the reply says the job keeps running (the command exits `75`, which is not an error) and gives the `runthere_wait` call that goes on. Every reply is the object that `--json` prints, under [Output for programs](reference.md#output-for-programs), with a short `mcp` entry added. Output is limited to 64 KB a reply. An agent passes the names of environment variables for the job (`env_names`), never their values: the job gets the value from the environment the server runs in, which you can set in the client's configuration of the server (the `env` setting of `.mcp.json` and `.cursor/mcp.json`).
 
+The server answers other calls while one is waiting, so the agent can read a job's log or cancel it meanwhile. If you interrupt a call in the client, the call ends and the job keeps running: `runthere_jobs` finds it, `runthere_cancel` stops it. When the client closes the connection, the server ends within 10 seconds, and jobs keep running then too.
+
 Some clients end a tool call after a minute or so. If yours does, set `max_wait` lower in your instructions to the agent.
 
 To limit what an agent can do, start the server with one or both of these options, in the client's configuration after `runthere mcp`:

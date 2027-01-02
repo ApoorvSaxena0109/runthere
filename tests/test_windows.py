@@ -805,6 +805,26 @@ class ClientCommandTests(unittest.TestCase):
         reply = json.loads(self.ok("status", "--json", home=other).stdout)
         self.assertEqual(reply["data"]["there"]["slots"], 1)
 
+    def test_the_mcp_server_answers_during_a_call(self):
+        self.pair()
+        server = subprocess.Popen([sys.executable, "-m", "runthere", "mcp"], env=self.environment(),
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  stderr=subprocess.DEVNULL)
+        self.addCleanup(server.wait)
+        self.addCleanup(server.kill)
+        with server.stdin, server.stdout:
+            for ident, method, params in (
+                    (1, "tools/call", {"name": "runthere_run", "arguments": {
+                        "project_dir": str(self.project),
+                        "command": python("import time; time.sleep(5); print('done')")[1:]}}),
+                    (2, "ping", {})):
+                server.stdin.write(json.dumps({"jsonrpc": "2.0", "id": ident, "method": method,
+                                               "params": params}).encode() + b"\n")
+                server.stdin.flush()
+            first, second = (json.loads(server.stdout.readline()) for _ in range(2))
+            self.assertEqual((first["id"], second["id"]), (2, 1))
+            self.assertIn("done", second["result"]["structuredContent"]["output_tail"])
+
     def test_run_uses_local_env_file_and_explicit_env_wins(self):
         self.pair()
         env_file = self.project / ".env"

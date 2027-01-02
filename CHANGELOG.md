@@ -4,6 +4,10 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Fixed
+
+- `runthere mcp` answers while a tool call is waiting for a job. Before, pings and other calls got no answer until the call ended, so a client could take the server for dead, and the agent could not read or cancel the job it was waiting for. A call that the client takes back now ends, its job keeps running, and the server no longer outlives its client by up to an hour.
+
 ## [0.1.6] - 2027-01-01
 
 **Upgrade both machines** to get all of this: several changes are on the worker. Upgrade with `pipx upgrade runthere`, `uv tool upgrade runthere` or `brew upgrade runthere`, then restart `runthere serve`.
