@@ -1,4 +1,4 @@
-<!-- i18n-source: README.md sha256:958a0598eb95ea5b -->
+<!-- i18n-source: README.md sha256:c117e712273d1b28 -->
 <!-- i18n-languages:start -->
 [English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-TW.md) · [简体中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-CN.md) · [日本語](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ja.md) · [Español](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.es.md) · 한국어 · [Português (Brasil)](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.pt-BR.md)
 <!-- i18n-languages:end -->
@@ -224,6 +224,8 @@ If this computer is not paired yet, stop and tell me. I will pair it myself.
 ```
 
 스킬은 Claude Code, Codex, Cursor, Gemini CLI가 스킬을 찾는 위치에 설치되며, 다른 에이전트에서는 `runthere agent show`로 내용을 출력할 수 있습니다. 프로그램이 읽기 쉽게 `--json`은 결과와 다음에 실행할 명령어를 담은 단일 객체를 반환하고, `--max-wait`는 에이전트 자체 명령 시간제한보다 먼저 반환되도록 합니다. [에이전트 가이드](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/agents.md).
+
+Claude Code에서는 같은 스킬을 플러그인으로 대신 추가할 수도 있습니다: `/plugin install runthere --marketplace ApoorvSaxena0109/runthere`. `runthere` 명령어는 따로 설치해야 합니다.
 
 MCP를 지원하는 에이전트는 runthere를 도구로 사용할 수도 있습니다: `claude mcp add runthere -- runthere mcp` ([다른 클라이언트](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/agents.md#use-it-from-an-mcp-client)).
 

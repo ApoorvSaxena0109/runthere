@@ -1,0 +1,10 @@
+{
+  "name": "runthere",
+  "version": "0.1.6",
+  "description": "Run builds, tests and training on another computer you own. Needs the runthere command, installed and paired by you.",
+  "author": { "name": "Apoorv Saxena", "url": "https://github.com/ApoorvSaxena0109" },
+  "homepage": "https://apoorvsaxena0109.github.io/runthere/",
+  "repository": "https://github.com/ApoorvSaxena0109/runthere",
+  "license": "Apache-2.0",
+  "keywords": ["remote-execution", "builds", "tests", "training", "gpu", "self-hosted"]
+}

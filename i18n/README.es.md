@@ -1,4 +1,4 @@
-<!-- i18n-source: README.md sha256:958a0598eb95ea5b -->
+<!-- i18n-source: README.md sha256:c117e712273d1b28 -->
 <!-- i18n-languages:start -->
 [English](https://github.com/ApoorvSaxena0109/runthere/blob/main/README.md) · [繁體中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-TW.md) · [简体中文](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.zh-CN.md) · [日本語](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ja.md) · Español · [한국어](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.ko.md) · [Português (Brasil)](https://github.com/ApoorvSaxena0109/runthere/blob/main/i18n/README.pt-BR.md)
 <!-- i18n-languages:end -->
@@ -224,6 +224,8 @@ If this computer is not paired yet, stop and tell me. I will pair it myself.
 ```
 
 La skill se instala donde Claude Code, Codex, Cursor y Gemini CLI buscan las skills; `runthere agent show` la imprime para cualquier otro agente. Para programas, `--json` devuelve un objeto con el resultado y el siguiente comando que ejecutar, y `--max-wait` retorna antes de que venza el tiempo límite de comandos del propio agente. [Guía para agentes](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/agents.md).
+
+En Claude Code también puedes añadir la misma skill como plugin: `/plugin install runthere --marketplace ApoorvSaxena0109/runthere`. El comando `runthere` se instala aparte.
 
 Un agente compatible con MCP puede usar runthere como herramientas: `claude mcp add runthere -- runthere mcp` ([otros clientes](https://github.com/ApoorvSaxena0109/runthere/blob/main/docs/agents.md#use-it-from-an-mcp-client)).
 
