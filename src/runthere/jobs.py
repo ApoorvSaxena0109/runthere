@@ -83,9 +83,6 @@ def _delete(path: Path) -> bool:
     else:
         with contextlib.suppress(OSError):
             path.unlink()
-    return not path.exists()
-
-
 def _run(program: list[str], work: Path, log: Path, env: dict, timeout: int) -> int:
     """Run a job, capturing its output and enforcing limits."""
     with open(log, "wb") as output:
@@ -98,29 +95,6 @@ def _run(program: list[str], work: Path, log: Path, env: dict, timeout: int) -> 
             process.kill()
             return 124
     return 127
-
-def docker_notes(docker: str, image: str, gpus: bool) -> list[str]:
-    """What `serve` warns about, so that not every job is the first to find out."""
-    notes = []
-    try:
-        found = subprocess.run([docker, "image", "inspect", "--format", "{{.Id}}", image],
-                               capture_output=True, text=True, timeout=10)
-    except (OSError, subprocess.SubprocessError):
-        notes.append("docker does not answer; jobs will fail until it does")
-    else:
-        said = (found.stderr or "").strip()
-        # Not "no such" alone: a socket that is not there is "no such file or directory".
-        if found.returncode and re.search("no such (image|object)", said, re.IGNORECASE):
-            notes.append(f"the image {image} is not on this machine: the first job fetches it, "
-                         "and every job fails if there is none of that name")
-        elif found.returncode:
-            line = said.splitlines()[0] if said else f"exit {found.returncode}"
-            notes.append(f"docker cannot be asked, so jobs are likely to fail: {line}")
-    if gpus and not shutil.which("nvidia-smi"):
-        notes.append("--docker-gpus, but there is no nvidia-smi here: without an NVIDIA GPU and "
-                     "the NVIDIA Container Toolkit every job fails")
-    return notes
-
 
 def _readable(job, job_id: str) -> bool:
     """Whether a job record read from disk is one we can work with."""
