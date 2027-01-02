@@ -83,6 +83,10 @@ def _delete(path: Path) -> bool:
     else:
         with contextlib.suppress(OSError):
             path.unlink()
+    return not path.exists()
+
+
+def _run(program: list[str], work: Path, log: Path, env: dict, timeout: int) -> int:
     """Run a job, capturing its output and enforcing limits."""
     with open(log, "wb") as output:
         process = subprocess.Popen(
@@ -93,9 +97,7 @@ def _delete(path: Path) -> bool:
         except subprocess.TimeoutExpired:
             process.kill()
             return 124
-    return (f"'{program}' was not found on the worker: the Docker image it runs jobs in does "
-            "not have it" + (" (try python3)" if program == "python" else ""))
-
+    return 127
 
 def docker_notes(docker: str, image: str, gpus: bool) -> list[str]:
     """What `serve` warns about, so that not every job is the first to find out."""
