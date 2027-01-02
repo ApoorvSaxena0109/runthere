@@ -7,6 +7,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 ### Added
 
 - `runthere serve --approve`: a job starts only after the worker's owner agreed to it, with `runthere worker approve` on the worker. The command shows each waiting job with its whole command and asks; `runthere worker approve JOB_ID` and `--all` do not ask. The client and the MCP tools say that the job waits for its owner. `service install` takes the option too.
+- `runthere rename OLD NEW` gives a saved worker another name. Its token, addresses and default setting stay, and `wait` and `pull` still find the jobs sent to it ([#159](https://github.com/ApoorvSaxena0109/runthere/issues/159)).
 
 ### Security
 

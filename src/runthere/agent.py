@@ -21,7 +21,7 @@ Use runthere when a command is too heavy for this machine and another machine yo
 
 Run `runthere check --json`, then `runthere run --json --max-wait 90 -- <command>`. While `next` is not null, run it. Read `state`, `job.exit_code`, `output_tail` and `error`. Exit code 75 means not finished, not failed: do not submit the command again (only with `state` `failed` is it the job's own). Before the `--`, add `-o PATH` to download results, which otherwise stay on that machine, and `--host NAME` to pick a machine.
 
-Never pair, log in, or manage tokens: never run `pair`, `login`, `token`, `new-token`, `code`, `revoke` or `forget`. Never run `use`, `serve`, `tunnel`, `setup`, `service install`, `service remove`, `worker clean` or `worker reset`, and not `worker pause`, `worker resume` or `worker stop` unless the user asks. Do not send secrets with `--env` or `--env-file` unless the user asks. Run only what the task needs.
+Never pair, log in, or manage tokens: never run `pair`, `login`, `token`, `new-token`, `code`, `revoke` or `forget`. Never run `use`, `rename`, `serve`, `tunnel`, `setup`, `service install`, `service remove`, `worker clean` or `worker reset`, and not `worker pause`, `worker resume` or `worker stop` unless the user asks. Do not send secrets with `--env` or `--env-file` unless the user asks. Run only what the task needs.
 
 Full instructions: `runthere agent show`
 """

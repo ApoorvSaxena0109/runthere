@@ -1,7 +1,8 @@
 """Which worker and which project each job came from.
 
 One file per job, `HOME/jobs/<worker>-<job id>.json`, and beside it for a while
-`....sent.json`, the `path -> sha256` that was uploaded. Best effort: without them a
+`....sent.json`, the `path -> sha256` that was uploaded. The file keeps its name when
+the worker gets another: `host` inside it is what counts. Best effort: without them a
 job is still reachable, with `--host` and `--into` given by hand.
 """
 
@@ -101,6 +102,20 @@ def uploaded(job_id: str) -> dict | None:
                 path.touch()
             return sent
     return None
+
+
+def rename(old: str, new: str) -> None:
+    """Point the records of the worker `old` to `new`. What cannot be read stays as it is;
+    what cannot be written is an error, or its jobs would lose their worker."""
+    for path in _folder().glob("*-*.json"):
+        if path.name.endswith(".sent.json"):
+            continue
+        try:
+            record = read_json(path, None)
+        except (OSError, ValueError, RecursionError):
+            continue
+        if isinstance(record, dict) and record.get("host") == old:
+            write_json(path, {**record, "host": new})
 
 
 def forget(job_id: str) -> None:

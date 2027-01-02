@@ -240,9 +240,9 @@ Saves the token and does not print it; `runthere token` prints it when you need 
 
 Save an existing token. Without an argument it prompts without echo, or reads a piped line. Prefer either of those to the argument, which stays in shell history and is visible to other users of the machine. Accepts `--name`.
 
-### `runthere token`, `hosts`, `use NAME`, `forget NAME`
+### `runthere token`, `hosts`, `use NAME`, `rename OLD NEW`, `forget NAME`
 
-Print the saved token; list saved workers (`*` marks the default, with the address tried first); change the default; delete a saved worker. Forgetting the default worker reports which worker becomes the default or that none remains. Forgetting does not revoke the token on the worker. The token keeps the address it was made with, whatever is saved later.
+Print the saved token; list saved workers (`*` marks the default, with the address tried first); change the default; give a saved worker another name; delete a saved worker. Renaming keeps the token, the addresses and the default setting, and this computer's jobs are found under the new name; a name that is already saved is refused. `RUNTHERE_HOST` and the `--worker` of `runthere mcp` do not follow: change them yourself. Forgetting the default worker reports which worker becomes the default or that none remains. Forgetting does not revoke the token on the worker. The token keeps the address it was made with, whatever is saved later.
 
 ### `runthere check`
 

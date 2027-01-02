@@ -260,6 +260,20 @@ class SeveralWorkerTests(ResultCommandCase):
         # A worker the user names is the one to ask, whatever the record says.
         self.assertNotIn("was sent to", self.cli("wait", job, "--host", "box").stderr)
 
+    def test_jobs_are_found_after_their_worker_is_renamed(self):
+        (self.project / "code").write_text("old\n")
+        _, job = self.run_job("echo new > code; echo r > out", "--host", "gpu")
+        _, other = self.run_job("true")
+        for old, new in (("gpu", "lab"), ("box", "gpu")):  # the default takes the free name
+            self.ok("rename", old, new)
+        self.assertIn(f"job {job} succeeded", self.cli("wait", job).stderr)
+        self.ok("pull", job, "--changed")
+        self.assertEqual((self.project / "code").read_text(), "new\n")
+        self.assertEqual((self.project / "out").read_text(), "r\n")
+        self.ok("wait", other)
+        listed = json.loads(self.ok("jobs", "--json"))["data"]["jobs"]
+        self.assertEqual({(j["worker"], j["id"]) for j in listed}, {("lab", job), ("gpu", other)})
+
     def test_with_a_token_in_the_environment_every_saved_worker_is_a_choice(self):
         _, job = self.run_job("true", "--host", "gpu")
         self.ok("forget", "gpu")
