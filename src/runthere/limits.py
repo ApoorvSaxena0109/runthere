@@ -268,13 +268,25 @@ def check_program(name: str, folder: str, env: dict) -> None:
 
 # --- priority ---------------------------------------------------------------
 
+def _lower_group(group: int, nice: int) -> None:
+    """Lower a process group, and look whether that worked. A process that is just then
+    replacing itself with another program, as `python` of python.org does on macOS, can be
+    passed over."""
+    for pause in (0.01, 0.03, 0.06, 0):  # short: a job that has already ended is not there either
+        with contextlib.suppress(ProcessLookupError):
+            os.setpriority(os.PRIO_PGRP, group, nice)
+            if os.getpriority(os.PRIO_PROCESS, group) >= nice:
+                return
+        time.sleep(pause)
+
+
 def lower_priority(group: int, nice: int, proc: Path = Path("/proc")) -> None:
     """Give a job's process group a lower priority. Best effort, never raises."""
     if not nice:
         return
     with contextlib.suppress(OSError, AttributeError):
         if nice > os.getpriority(os.PRIO_PROCESS, 0):  # never above the worker's own
-            os.setpriority(os.PRIO_PGRP, group, nice)
+            _lower_group(group, nice)
     # With Linux's session autogroups, niceness inside a job's own session counts
     # only against that session: the group as a whole has to be lowered too.
     for attempt in range(30):  # several jobs may start at once

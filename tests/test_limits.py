@@ -97,6 +97,29 @@ class PriorityTests(JobCase):
                 "    time.sleep(0.1)\nprint(seen)")
         self.assertEqual(self.run_job([PYTHON, "-c", code])[1].strip(), str(wanted).encode())
 
+    def test_a_process_that_was_missed_is_lowered_again(self):
+        # macOS can pass over a process that is just then replacing itself with another program.
+        real = os.setpriority
+        for missed in (ProcessLookupError(3, "No such process"), None):
+            with self.subTest(missed), subprocess.Popen(["sleep", "30"], start_new_session=True) as child:
+                try:
+                    wanted = os.getpriority(os.PRIO_PROCESS, 0) + 1
+                    with mock.patch("os.setpriority", side_effect=[missed, mock.DEFAULT],
+                                    wraps=real) as lower:
+                        limits.lower_priority(child.pid, wanted)
+                    self.assertEqual(lower.call_count, 2)
+                    self.assertEqual(os.getpriority(os.PRIO_PROCESS, child.pid), wanted)
+                finally:
+                    child.kill()
+
+    def test_a_process_that_ended_or_may_not_be_lowered_is_left_alone(self):
+        nice = os.getpriority(os.PRIO_PROCESS, 0) + 1
+        for why in (ProcessLookupError(3, "No such process"), PermissionError(1, "not permitted")):
+            with self.subTest(why), mock.patch("os.setpriority", side_effect=why):
+                began = time.monotonic()
+                limits.lower_priority(2 ** 22 + 1, nice)  # no such process
+                self.assertLess(time.monotonic() - began, 2)
+
     @unittest.skipUnless(os.path.exists("/proc/self/autogroup"), "no scheduler autogroups")
     def test_the_session_of_a_job_is_lowered_as_a_whole(self):
         # Lowering can take a moment when other processes are doing the same.
