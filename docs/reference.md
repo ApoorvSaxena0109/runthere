@@ -166,6 +166,7 @@ The worker's owner sets these on `runthere serve` or `service install`. `serve` 
 | `--min-free-mb N` | `1024` | Below this much free space on the disk of `RUNTHERE_HOME`, stop the running jobs, start none and accept no project that would not leave it. `0` turns that off, but a new job is in any case taken only if 1024 MB would stay free beyond its project |
 | `--max-memory-mb N` | none | Memory for one job, with all it starts, without swap |
 | `--max-cpus N` | none | CPUs for one job, such as `2` or `0.5` |
+| `--max-processes N` | `10000` with `--docker` | Processes and threads that one job may have at once, in its container. Starting one more fails inside the job. `0` turns that off. Needs `--docker` |
 | `--allow-battery` | off | Take new jobs on battery. Without it they are refused, and queued ones wait until mains power is back; running jobs carry on. A computer that does not say what powers it counts as on mains |
 
 A job stopped or refused by a limit says so in its output. It never counts as succeeded: if it exits 0 while being stopped, its exit code is recorded as 125. Each limit counts per job: with `--slots 2`, two jobs may use twice as much.
@@ -174,7 +175,7 @@ A job stopped or refused by a limit says so in its output. It never counts as su
 
 - **Disk** limits are checked every few seconds (less often for very large folders), so a fast writer can overshoot before it is stopped. `--max-job-disk-mb` does not count `$RUNTHERE_CACHE`, stored uploads or anything written elsewhere. The free-space watch acts whatever filled the disk.
 - **Priority** is niceness, and on Linux the niceness of the job's scheduler autogroup too. How much it helps depends on the system's scheduler. A container does not inherit it: with `--docker`, containers get a smaller CPU share (`--cpu-shares`) instead.
-- **Memory and CPUs with `--docker`** are passed to Docker as `--memory` and `--cpus`. runthere does not check that your Docker can apply them.
+- **Memory, CPUs and processes with `--docker`** are passed to Docker as `--memory`, `--cpus` and `--pids-limit`. runthere does not check that your Docker can apply them, except that it leaves the usual process limit out where Docker says it has none.
 - **Memory and CPUs without Docker** need Linux with systemd and cgroup v2: each job starts in a `systemd-run --user --scope`. `serve` tries it at startup, reads back what was set and **refuses to start** if the limit would not apply. Some systems (Ubuntu 22.04 with systemd 249, for one) do not hand the `cpu` controller to users, so `--max-cpus` is refused there until an administrator delegates it (`Delegate=` for `user@.service`). macOS has no way to do this: use `--docker`, or leave the limit out.
 - **Without `--docker` none of this is a barrier** against a hostile job. It runs as you, and can leave its scope, write elsewhere or restart the worker without limits.
 

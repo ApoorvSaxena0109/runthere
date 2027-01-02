@@ -9,6 +9,7 @@ Notable changes to runthere are listed here. The format follows [Keep a Changelo
 - `runthere mcp` no longer runs Python files of the project on your own computer. Its tools start in the project folder, and a file there with the name of a Python module, such as `secrets.py` or `json.py`, was loaded in place of that module. An agent working in a folder you do not trust could be made to run its code this way, also with `--read-only`. `python -m runthere` is protected in the same way. The `runthere` command itself was not affected.
 - More files that usually hold secrets stay on your computer: `.envrc`, `.gnupg`, `*.p8`, `*.kdbx`, `_netrc`, `.htpasswd`, `.my.cnf`, `.vault-token`, `.terraformrc`, `.terraform.d`, `.s3cfg`, `.boto`, `.databrickscfg`, `.dockercfg`, `kubeconfig`, and the logins in `.kube`, `.docker`, `.config/gcloud`, `.cargo` and `.gem`. All built-in secret names are now left out in any capitals on Linux too, as on macOS and Windows. If a job needs one of these files, pass what it needs with `--env` or `--env-file`.
 - The warning about names that look like a secret comes before the files are sent, and in `--dry-run`. It also covers names such as `prod.env`.
+- With `--docker`, a job may have at most 10000 processes and threads at once, so that one that starts them without end cannot bring the whole worker down. `serve --max-processes N` changes the number, and `0` turns the limit off.
 
 ### Changed
 

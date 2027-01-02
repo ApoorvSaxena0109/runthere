@@ -447,6 +447,8 @@ def cmd_serve(args) -> int:
     problem = limits.cannot_enforce(bounded, args.docker, job_environment())
     if problem:  # never run jobs as if a limit held when it does not
         raise RunthereError(problem)
+    if args.docker:
+        bounded = limits.for_docker(bounded, find_docker())
 
     keeper = None if args.no_keep_awake else Keeper(args.stay_awake)
     try:

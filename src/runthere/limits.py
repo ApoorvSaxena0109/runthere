@@ -29,6 +29,7 @@ DRAIN_SECONDS = 5  # after a job ended, for what is still in the pipe
 BATTERY_SECONDS = 10  # how long a reading of the power source is believed
 PROBE_SECONDS = 20
 CGROUP_ROOT = Path("/sys/fs/cgroup")
+CONTAINER_PROCESSES = 10_000  # far more than a job needs, far fewer than stop a computer
 BATTERY_MESSAGE = ("the worker is on battery power, and its owner does not allow new jobs then. "
                    "Try again once it is plugged in")
 # Reads back what the system really set: systemd accepts limits that it cannot apply.
@@ -46,6 +47,7 @@ class Limits:
     min_free_mb: int = 1024  # of the disk runthere writes to; 0: not watched
     memory_mb: int | None = None
     cpus: float | None = None
+    processes: int | None = None  # threads count too; 0: no limit, None: nothing was asked
     allow_battery: bool = True  # the command line turns this off unless asked
 
     def public(self) -> dict:
@@ -65,6 +67,8 @@ class Limits:
             parts.append(f"{self.memory_mb} MB of memory a job")
         if self.cpus:
             parts.append(f"{self.cpus:g} CPUs a job")
+        if self.processes:
+            parts.append(f"{self.processes} processes a job")
         parts.append("jobs on battery too" if self.allow_battery else "no new jobs on battery")
         return ", ".join(parts)
 
@@ -105,6 +109,9 @@ def add_options(sub: argparse.ArgumentParser) -> None:
                        help="memory a job may use (Docker, or Linux with systemd)")
     group.add_argument("--max-cpus", type=_number(float, 0.05, 4096, "a number of CPUs above 0"),
                        metavar="N", help="CPUs a job may use (Docker, or Linux with systemd)")
+    group.add_argument("--max-processes", type=whole, metavar="N",
+                       help="processes and threads a job may have at once (Docker); 0: no limit "
+                            f"(default {CONTAINER_PROCESSES})")
     group.add_argument("--allow-battery", action="store_true",
                        help="take new jobs while this computer runs on battery")
 
@@ -112,7 +119,8 @@ def add_options(sub: argparse.ArgumentParser) -> None:
 # Each option of `add_options`, and the field of `Limits` that it sets.
 OPTIONS = {"max_log_mb": "log_mb", "nice": "nice", "max_timeout": "max_timeout",
            "max_job_disk_mb": "job_disk_mb", "min_free_mb": "min_free_mb",
-           "max_memory_mb": "memory_mb", "max_cpus": "cpus", "allow_battery": "allow_battery"}
+           "max_memory_mb": "memory_mb", "max_cpus": "cpus",
+           "max_processes": "processes", "allow_battery": "allow_battery"}
 
 
 def given(args) -> dict:
@@ -123,7 +131,8 @@ def given(args) -> dict:
 
 def from_args(args) -> Limits:
     return Limits(args.max_log_mb, args.nice, args.max_timeout, args.max_job_disk_mb,
-                  args.min_free_mb, args.max_memory_mb, args.max_cpus, args.allow_battery)
+                  args.min_free_mb, args.max_memory_mb, args.max_cpus, args.max_processes,
+                  args.allow_battery)
 
 
 def flags(limits: Limits) -> list[str]:
@@ -133,7 +142,7 @@ def flags(limits: Limits) -> list[str]:
     for name, option in (("log_mb", "--max-log-mb"), ("nice", "--nice"),
                          ("max_timeout", "--max-timeout"), ("job_disk_mb", "--max-job-disk-mb"),
                          ("min_free_mb", "--min-free-mb"), ("memory_mb", "--max-memory-mb"),
-                         ("cpus", "--max-cpus")):
+                         ("cpus", "--max-cpus"), ("processes", "--max-processes")):
         value = getattr(limits, name)
         if value is not None and value != getattr(usual, name):
             words += [option, f"{value:g}" if isinstance(value, float) else str(value)]
@@ -163,7 +172,9 @@ def scope(limits: Limits, program: str) -> list[str]:
 
 def cannot_enforce(limits: Limits, docker_image: str | None, env: dict,
                    platform: str = sys.platform) -> str | None:
-    """Why the memory or CPU limit would not hold here, or None if it does."""
+    """Why a limit that was asked for would not hold here, or None if it does."""
+    if limits.processes and not docker_image:
+        return "--max-processes needs --docker IMAGE. Use it, or leave out --max-processes."
     wanted = [option for option, value in (("--max-memory-mb", limits.memory_mb),
                                            ("--max-cpus", limits.cpus)) if value]
     if not wanted or docker_image:  # Docker is given them
@@ -209,12 +220,27 @@ def cannot_enforce(limits: Limits, docker_image: str | None, env: dict,
     return None
 
 
+def for_docker(limits: Limits, docker: str) -> Limits:
+    """The limits of jobs that run in containers: the number of processes is bounded unless
+    the owner chose otherwise, or a job that starts them without end stops the computer."""
+    if limits.processes is not None:
+        return limits
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        said = subprocess.run([docker, "info", "--format", "{{.PidsLimit}}"], capture_output=True,
+                              text=True, timeout=PROBE_SECONDS)
+        if said.stdout.strip() == "false":  # it would say so in the output of every job
+            return limits
+    return dataclasses.replace(limits, processes=CONTAINER_PROCESSES)
+
+
 def docker_flags(limits: Limits) -> list[str]:
     argv = []
     if limits.memory_mb:
         argv += ["--memory", f"{limits.memory_mb}m", "--memory-swap", f"{limits.memory_mb}m"]
     if limits.cpus:
         argv += ["--cpus", f"{limits.cpus:g}"]
+    if limits.processes:
+        argv += ["--pids-limit", str(limits.processes)]
     if limits.nice:  # niceness does not reach into a container; its share of a busy CPU does
         argv += ["--cpu-shares", str(max(2, round(1024 / 1.25 ** limits.nice)))]
     return argv

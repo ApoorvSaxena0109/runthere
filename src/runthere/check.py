@@ -215,7 +215,7 @@ def _limits(there: dict) -> str:
     if not isinstance(given, dict):  # an older worker
         return ""
     words = (("max_timeout", "{} s a job"), ("memory_mb", "{} MB of memory"),
-             ("cpus", "{} CPUs"), ("job_disk_mb", "{} MB of files"),
+             ("cpus", "{} CPUs"), ("processes", "{} processes"), ("job_disk_mb", "{} MB of files"),
              ("log_mb", "{} MB of output"), ("min_free_mb", "{} MB of disk kept free"),
              ("nice", "nice {}"))
     found = [text.format(f"{given[key]:g}") for key, text in words
