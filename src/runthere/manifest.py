@@ -176,6 +176,12 @@ def _left_out(relative: str, patterns: list[str]) -> bool:
     return ignored(relative, patterns) or ignored(relative.casefold(), SECRETS)
 
 
+def holds_secrets(path: str) -> bool:
+    """Whether a path is kept off the worker because its name, or a folder's, is a secret's."""
+    parts = path.casefold().split("/")
+    return any(ignored("/".join(parts[:end]), SECRETS) for end in range(1, len(parts) + 1))
+
+
 def home_held(root: Path) -> str | None:
     """Where the home directory is inside `root`, unless an upload of `root` leaves it
     out. A home that does not exist has nothing to upload."""

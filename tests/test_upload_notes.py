@@ -6,7 +6,7 @@ import io
 import os
 from unittest import mock
 
-from commandcase import ResultCommandCase
+from commandcase import JsonCase, ResultCommandCase
 
 from runthere import cli, upload
 
@@ -72,3 +72,14 @@ class LargeUpload(ResultCommandCase):
             code = cli.main(["run", "--dir", str(self.project), "--", "true"])
         self.assertEqual(code, 0, err.getvalue())
         return err.getvalue()
+
+
+class ReplacedFile(JsonCase):
+    def test_it_is_named(self):
+        (self.project / ".runthereignore").write_text("dist/\n")
+        (self.project / "dist").mkdir()
+        self.old("dist/app", "built here")
+        result = self.cli("run", "-o", "dist/app", "--", "sh", "-c", "mkdir -p dist; echo new > dist/app")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("replaced files that were here and not uploaded:", result.stderr)
+        self.assertIn("dist/app", result.stderr.split("replaced files")[1])

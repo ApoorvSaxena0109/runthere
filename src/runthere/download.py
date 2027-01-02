@@ -54,6 +54,7 @@ class Report:
     refused: list = field(default_factory=list)  # (path, why): Windows cannot hold the name
     listed: list = field(default_factory=list)  # changed, but the job did not succeed
     deleted: list = field(default_factory=list)  # by the job; never applied
+    replaced: list = field(default_factory=list)  # were here, and the job had not been sent them
     recased: list = field(default_factory=list)  # "old to new", which this disk keeps as old
     unmatched: list = field(default_factory=list)  # asked for, and not there
     too_large: str | None = None
@@ -416,9 +417,14 @@ def _decide(plans: list, report: Report, submitted: float | None,
         elif lost and not plan.size and info.st_size:
             # The worker may have lost power before what the job wrote was on its disk.
             report.conflicts.append((plan.path, "empty on the worker, and the job was lost"))
-        elif (as_sent(plan)
-              or plan.local == cache.written.get(plan.path)
-              or old_result(plan, info)):
+        elif as_sent(plan) or plan.local == cache.written.get(plan.path):
+            fetch.append(plan)
+        elif old_result(plan, info):
+            if manifest.holds_secrets(plan.path):  # nobody keeps results under such a name
+                report.conflicts.append((plan.path, "the file here usually holds secrets and was "
+                                                    "not sent, so the job's is another one"))
+                continue
+            report.replaced.append(plan.path)
             fetch.append(plan)
         else:
             other = _same_file(plan, plans, destination)
@@ -777,6 +783,8 @@ def download(worker, job_id: str, destination: Path, paths=(), changed: bool = F
         if report.written:
             cache.save()
         report.written.sort()
+        written = set(report.written)
+        report.replaced = sorted(path for path in report.replaced if path in written)
         report.conflicts.sort()
         report.skipped.sort()
     return report

@@ -242,7 +242,7 @@ Files a job writes stay on the worker until you ask for them.
 | To see what a finished job changed | `runthere jobs <job-id>` |
 | A file from an earlier job | `runthere pull <job-id> path/to/file` |
 
-**Your work is not overwritten.** If a file differs locally from what the job started with, runthere keeps yours, says so, exits with 125 and prints a command that fetches the job's version into another folder. Files the job deleted are listed, never deleted locally. Dotfiles, agent instruction files such as `CLAUDE.md` and key files are written only when you name them, and nothing is ever written into `.git`. The [reference](reference.md#getting-results) has the exact rules.
+**Your work is not overwritten.** If a file differs locally from what the job started with, runthere keeps yours, says so, exits with 125 and prints a command that fetches the job's version into another folder. The one exception is a file that was not uploaded, because of your ignore rules, and that you name with `-o`: it is taken for an older result, replaced, and named on the screen. A file such as `.env` is kept even then. Files the job deleted are listed, never deleted locally. Dotfiles, agent instruction files such as `CLAUDE.md` and key files are written only when you name them, and nothing is ever written into `.git`. The [reference](reference.md#getting-results) has the exact rules.
 
 Treat what comes back as code from another machine.
 

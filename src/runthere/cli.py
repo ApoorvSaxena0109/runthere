@@ -1396,7 +1396,7 @@ def note(out: report.Outcome, found: download.Report | None) -> None:
                    for path, why in [*found.skipped, *found.refused]]
     out.unchanged = found.unchanged
     out.data["into"] = str(found.into)
-    for key in ("deleted", "recased", "listed", "unmatched", "unreadable", "links", "no_files"):
+    for key in ("replaced", "deleted", "recased", "listed", "unmatched", "unreadable", "links", "no_files"):
         if getattr(found, key):
             out.data[key] = getattr(found, key)
 
@@ -1439,6 +1439,8 @@ def tell(report_: download.Report, job_id: str, host: str | None, outputs: list[
     """What was downloaded, and what was not and why."""
     if report_.written:
         say(f"runthere: downloaded {len(report_.written)} file(s) into {report_.into}")
+    if report_.replaced:
+        say_list("replaced files that were here and not uploaded:", report_.replaced)
     if report_.no_files:
         say_list("no files to download in:", report_.no_files)
     if report_.unchanged:
